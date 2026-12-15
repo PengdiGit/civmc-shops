@@ -2955,7 +2955,7 @@ async function openStoreDeliveryOrderModal(opts) {
   root.id = "ui-modal-root";
   root.className = "modal-overlay ui-modal-overlay";
   root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" style="max-width:480px">
-    <h2 id="ui-modal-title">Order with delivery</h2>
+    <h2 id="ui-modal-title">Order</h2>
     <p class="ui-modal-body" style="margin-bottom:10px">${esc(itemLabel)} × ${esc(String(qty))} · ${esc(orderType.replace("_", " "))}${itemPrice ? ` · listing ${esc(String(itemPrice))}d` : ""}</p>
     <div id="del-order-step"></div>
     <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
@@ -3016,7 +3016,7 @@ async function openStoreDeliveryOrderModal(opts) {
         </div>`;
       actionsEl.innerHTML = `
         <button type="button" class="small" data-ui-cancel>Cancel</button>
-        <button type="button" class="primary small" data-ui-next>Continue</button>`;
+        <button type="button" class="primary small" data-ui-next>See quote</button>`;
       actionsEl.querySelector("[data-ui-cancel]").onclick = cancel;
       actionsEl.querySelector("[data-ui-next]").onclick = () => goQuote();
       const cityInput = stepEl.querySelector("#do-city");
@@ -3130,7 +3130,7 @@ async function openStoreDeliveryOrderModal(opts) {
         </div>`;
       actionsEl.innerHTML = `
         <button type="button" class="small" data-ui-back>Back</button>
-        <button type="button" class="primary small" data-ui-accept>Accept &amp; place order</button>`;
+        <button type="button" class="primary small" data-ui-accept>Order</button>`;
       actionsEl.querySelector("[data-ui-back]").onclick = () => renderDropoff();
       actionsEl.querySelector("[data-ui-accept]").onclick = () => placeOrder();
       actionsEl.querySelector("[data-ui-accept]").focus();

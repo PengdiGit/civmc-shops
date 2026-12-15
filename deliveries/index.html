@@ -133,7 +133,7 @@
           <textarea id="items-summary" rows="2" placeholder="64 diamonds, 1 enchanted book…"></textarea>
         </label>
         <div class="del-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-          <button type="button" class="primary" id="btn-create">Review quote &amp; create</button>
+          <button type="button" class="primary" id="btn-create">Create</button>
         </div>
       </div>
     </section>
@@ -163,7 +163,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=49"></script>
+<script src="../app.js?v=50"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -492,13 +492,14 @@ window.addEventListener("popstate", () => {
 });
 
 function quoteBreakdownHtml(q) {
-  return `<strong>Price breakdown</strong><br>
-    Distance: ${esc(String(q.blocks))} blocks<br>
-    Courier pay: ${diaPay(q.courier_payout)}<br>
-    PFA fee: ${diaPay(q.pfa_fee)}<br>
-    ${q.item_cost ? `Item cost: ${diaPay(q.item_cost)}<br>` : ""}
-    <strong>Total charged: ${diaPay(q.total_charged)}</strong><br>
-    <span class="meta">Mock Monument escrow — accept to create the job.</span>`;
+  return `<div style="padding:4px 0 2px">
+    <p style="margin:0 0 10px;color:var(--dim)">Review the price, then place your order. Escrow is charged when you confirm.</p>
+    <p class="meta" style="margin:0">Distance: ${esc(String(q.blocks))} blocks</p>
+    <p class="meta" style="margin:4px 0 0">Courier pay: ${diaPay(q.courier_payout)}</p>
+    <p class="meta" style="margin:4px 0 0">PFA fee: ${diaPay(q.pfa_fee)}</p>
+    ${q.item_cost ? `<p class="meta" style="margin:4px 0 0">Item cost: ${diaPay(q.item_cost)}</p>` : ""}
+    <p style="margin:12px 0 0;font-size:1.15rem"><strong>Total: ${diaPay(q.total_charged)}</strong></p>
+  </div>`;
 }
 
 document.getElementById("btn-create").onclick = async () => {
@@ -510,24 +511,27 @@ document.getElementById("btn-create").onclick = async () => {
     if (!okCoords) { setMsg(msg, "Pick a pickup P.O. or enter X/Y/Z.", "err"); return; }
   }
   if (!drop.dropoff_city) { setMsg(msg, "Enter a drop-off city.", "err"); return; }
-  setMsg(msg, "Getting quote…");
+  const btn = document.getElementById("btn-create");
+  btn.disabled = true;
+  setMsg(msg, "");
   const qr = await callFn("deliveries", {
     action: "quote",
     ...pickup,
     ...drop
   });
+  btn.disabled = false;
   if (!qr.ok) { setMsg(msg, qr.message, "err"); return; }
-  setMsg(msg, "");
   const q = qr.data.quote;
   const ok = await confirmModal({
-    title: "Accept delivery quote?",
+    title: "Your quote",
     html: true,
     body: quoteBreakdownHtml(q),
-    confirmLabel: "Accept & escrow",
-    cancelLabel: "Back"
+    confirmLabel: "Order",
+    cancelLabel: "Cancel"
   });
   if (!ok) return;
-  setMsg(msg, "Creating…");
+  btn.disabled = true;
+  setMsg(msg, "Placing order…");
   const r = await callFn("deliveries", {
     action: "create_p2p",
     receiver_username: document.getElementById("recv").value.trim(),
@@ -535,8 +539,9 @@ document.getElementById("btn-create").onclick = async () => {
     ...pickup,
     ...drop
   });
+  btn.disabled = false;
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-  setMsg(msg, "Created. Escrow funded. Mark ready after you deposit items.", "ok");
+  setMsg(msg, "Order placed. Mark ready after you deposit items.", "ok");
   const id = r.data.delivery && r.data.delivery.id;
   if (id) {
     currentTab = "mine";
