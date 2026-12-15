@@ -26,7 +26,8 @@ type Settings = {
   sla_after_pickup_minutes?: number;
 };
 
-const STAFF_ALERT_USERNAMES = ["pengdidc", "not_pengdi"];
+/** Discord/site handles to alert when a courier finishes without check-ins. */
+const STAFF_ALERT_HANDLES = ["pengdidc", "not_pengdi"];
 
 function pickupRadius(settings: Settings) {
   return Number(settings.pickup_radius_blocks) || 150;
@@ -451,17 +452,42 @@ async function warn(
   });
 }
 
-async function dmStaff(admin: Admin, title: string, body: string) {
-  for (const username of STAFF_ALERT_USERNAMES) {
-    const { data: p } = await admin
+async function findStaffProfile(admin: Admin, handle: string) {
+  const h = handle.trim().toLowerCase();
+  if (!h) return null;
+  const { data: rows } = await admin
+    .from("profiles")
+    .select("id, discord_id, username, discord_username, mc_username")
+    .or(
+      `username.ilike.${h},discord_username.ilike.${h},mc_username.ilike.${h}`
+    )
+    .limit(5);
+  const exact = (rows || []).find((r) => {
+    const candidates = [r.username, r.discord_username, r.mc_username]
+      .filter(Boolean)
+      .map((s) => String(s).toLowerCase());
+    return candidates.includes(h);
+  });
+  if (exact) return exact;
+  // pengdidc ↔ site username pengdi (discord_username Pengdidc)
+  if (h === "pengdidc" || h === "pengdi") {
+    const { data: pengdi } = await admin
       .from("profiles")
-      .select("id, discord_id, username")
-      .eq("username", username)
+      .select("id, discord_id, username, discord_username, mc_username")
+      .eq("username", "pengdi")
       .maybeSingle();
+    if (pengdi) return pengdi;
+  }
+  return rows?.[0] || null;
+}
+
+async function dmStaff(admin: Admin, title: string, body: string) {
+  for (const handle of STAFF_ALERT_HANDLES) {
+    const p = await findStaffProfile(admin, handle);
     if (p?.id) {
       await notifyUser(admin, p.id, title, body, { dm: true });
     } else {
-      await discordChannelMessage(`**${title}** (@${username})\n${body}`);
+      await discordChannelMessage(`**${title}** (@${handle})\n${body}`);
     }
   }
 }
