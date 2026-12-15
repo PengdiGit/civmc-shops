@@ -3095,20 +3095,50 @@ function basketQuantity(listingId) {
   if (!line) return 0;
   return Math.max(1, Math.floor(Number(line.quantity) || 1));
 }
+/** Buyer pays diamonds (want side); not a diamond↔diamond barter. */
+function listingPaysDiamonds(listing) {
+  if (!listing) return false;
+  const want = norm(listing.want_item || "");
+  const sell = norm(listing.sell_item || "");
+  return CURRENCY[want] != null && CURRENCY[sell] == null;
+}
+/** Max packs orderable from listed stock. Infinity when stock is uncounted. */
+function listingOrderMaxQty(listing) {
+  if (!listing || listing.timed_out || listing.in_stock === false || listing.stock === 0) return 0;
+  if (listing.stock == null) return Number.POSITIVE_INFINITY;
+  const n = Math.floor(Number(listing.stock));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
+function canOrderListingForDelivery(listing) {
+  return !!(listing && !listing.is_unknown && listingPaysDiamonds(listing) && listingOrderMaxQty(listing) > 0);
+}
 /**
  * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
+ * Non-diamond / out-of-stock / unknown → no control (or bulk-request when over stock).
  */
-function basketQtyControlHtml(listingId) {
+function basketQtyControlHtml(listingId, listing) {
   const id = esc(String(listingId));
+  const l = listing || null;
+  if (l && l.is_unknown) return "";
+  if (l && !listingPaysDiamonds(l)) {
+    return `<span class="meta" title="Delivery orders need a diamond price">barter only</span>`;
+  }
+  const max = l ? listingOrderMaxQty(l) : Number.POSITIVE_INFINITY;
+  if (l && max <= 0) {
+    return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
+  }
   const qty = basketQuantity(listingId);
   if (qty <= 0) {
     return `<button type="button" class="small primary" data-act="add-basket" data-id="${id}" title="Add to delivery basket">Add to basket</button>`;
   }
+  const maxAttr = Number.isFinite(max) ? ` max="${max}"` : "";
+  const atMax = Number.isFinite(max) && qty >= max;
   return `<span class="basket-qty-control" data-listing-id="${id}">
     <button type="button" class="small basket-qty-btn" data-act="basket-dec" data-id="${id}" aria-label="Decrease quantity">−</button>
-    <input type="number" class="basket-qty-input" min="1" step="1" value="${qty}" data-id="${id}" aria-label="Basket quantity">
-    <button type="button" class="small basket-qty-btn" data-act="basket-inc" data-id="${id}" aria-label="Increase quantity">+</button>
+    <input type="number" class="basket-qty-input" min="1" step="1"${maxAttr} value="${qty}" data-id="${id}" aria-label="Basket quantity">
+    <button type="button" class="small basket-qty-btn" data-act="basket-inc" data-id="${id}" aria-label="Increase quantity"${atMax ? " disabled" : ""}>+</button>
     <button type="button" class="small" data-act="basket-remove" data-id="${id}" title="Remove from basket">Remove</button>
+    ${atMax ? `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask seller for more than listed stock">Request bulk</button>` : ""}
   </span>`;
 }
 /**
@@ -3118,12 +3148,28 @@ function addToDeliveryBasket(listing, shop, quantity) {
   if (!listing || listing.id == null || !shop || shop.id == null) {
     return { ok: false, message: "Missing listing or shop." };
   }
-  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  if (listing.is_unknown) return { ok: false, message: "Unknown listings can’t be ordered." };
+  if (!listingPaysDiamonds(listing)) {
+    return { ok: false, message: "Only diamond-priced listings can be ordered." };
+  }
+  const max = listingOrderMaxQty(listing);
+  if (max <= 0) return { ok: false, message: "Out of stock — try Request bulk." };
+  const addQty = Math.max(1, Math.floor(Number(quantity) || 1));
   const basket = readBasket();
   const key = basketLineKey(listing.id);
   const existing = basket.items.find(it => basketLineKey(it.listing_id) === key);
+  const have = existing ? Math.max(1, Number(existing.quantity) || 1) : 0;
+  const next = have + addQty;
+  if (Number.isFinite(max) && next > max) {
+    return {
+      ok: false,
+      message: `Only ${max} pack${max === 1 ? "" : "s"} in stock. Use Request bulk for more.`,
+      at_stock_cap: true
+    };
+  }
   if (existing) {
-    existing.quantity = Math.max(1, Number(existing.quantity) || 1) + qty;
+    existing.quantity = next;
+    existing.stock = listing.stock != null ? Number(listing.stock) : null;
   } else {
     if (basket.items.length >= BASKET_MAX_LINES) {
       return { ok: false, message: "Basket is full (max " + BASKET_MAX_LINES + " lines)." };
@@ -3133,7 +3179,7 @@ function addToDeliveryBasket(listing, shop, quantity) {
     const unitPrice = typeof rawCount === "function" ? rawCount(wantAmount, wantUnit) : wantAmount;
     basket.items.push({
       listing_id: listing.id,
-      quantity: qty,
+      quantity: addQty,
       shop_id: shop.id,
       shop_name: shop.name || "Shop",
       shop_city: shop.city || "",
@@ -3147,21 +3193,33 @@ function addToDeliveryBasket(listing, shop, quantity) {
       want_item: listing.want_item || "diamond",
       want_amount: wantAmount,
       want_unit: wantUnit,
-      unit_price_diamonds: unitPrice
+      unit_price_diamonds: unitPrice,
+      stock: listing.stock != null ? Number(listing.stock) : null
     });
   }
   writeBasket(basket);
   return { ok: true, message: "Added to basket.", basket };
 }
-function updateBasketQuantity(listingId, quantity) {
+function updateBasketQuantity(listingId, quantity, maxStock) {
   const basket = readBasket();
   const key = basketLineKey(listingId);
   const line = basket.items.find(it => basketLineKey(it.listing_id) === key);
   if (!line) return basket;
-  const qty = Math.floor(Number(quantity) || 0);
+  let qty = Math.floor(Number(quantity) || 0);
+  const cap = maxStock != null ? maxStock : (line.stock != null ? Number(line.stock) : null);
+  if (cap != null && Number.isFinite(cap) && qty > cap) qty = Math.floor(cap);
   if (qty <= 0) basket.items = basket.items.filter(it => basketLineKey(it.listing_id) !== key);
   else line.quantity = qty;
   return writeBasket(basket);
+}
+async function requestBulkOrder(listing, quantity, note) {
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  return callFn("deliveries", {
+    action: "request_bulk_order",
+    listing_id: listing.id,
+    quantity: qty,
+    note: note || ""
+  });
 }
 function removeFromBasket(listingId) {
   const basket = readBasket();
@@ -3189,6 +3247,14 @@ async function openStoreDeliveryOrderModal(opts) {
   const shop = o.shop;
   const profile = o.profile;
   if (!listing || !profile) return { ok: false, cancelled: true };
+  if (listing.is_unknown) return { ok: false, message: "Unknown listings can’t be ordered." };
+  if (!listingPaysDiamonds(listing)) {
+    return { ok: false, message: "Only diamond-priced listings can be ordered." };
+  }
+  const stockMax = listingOrderMaxQty(listing);
+  if (stockMax <= 0) {
+    return { ok: false, message: "Out of stock — use Request bulk on the listing." };
+  }
 
   const sellItem = listing.sell_item || listing.item_name || listing.item || "Item";
   const sellAmount = Number(listing.sell_amount ?? listing.sell_qty ?? listing.amount) || 1;
@@ -3282,7 +3348,8 @@ async function openStoreDeliveryOrderModal(opts) {
       const out = stepEl.querySelector("#do-receive");
       if (!inp || !out) return;
       const sync = () => {
-        const n = Math.max(1, Math.floor(Number(inp.value) || 1));
+        let n = Math.max(1, Math.floor(Number(inp.value) || 1));
+        if (Number.isFinite(stockMax) && n > stockMax) n = stockMax;
         orderQty = n;
         if (String(inp.value) !== String(n)) inp.value = String(n);
         out.innerHTML = receiveLineHtml();
@@ -3295,10 +3362,15 @@ async function openStoreDeliveryOrderModal(opts) {
     function renderDropoff() {
       setMsgLocal("");
       const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+      const maxAttr = Number.isFinite(stockMax) ? ` max="${stockMax}"` : "";
+      const stockHint = Number.isFinite(stockMax)
+        ? `<p class="meta" style="margin:4px 0 0">${stockMax} pack${stockMax === 1 ? "" : "s"} in stock</p>`
+        : `<p class="meta" style="margin:4px 0 0">Stock uncounted on site</p>`;
       stepEl.innerHTML = `
         <label>How many (listing packs)
-          <input id="do-qty" type="number" min="1" step="1" value="${esc(String(orderQty))}" style="width:100%;max-width:140px">
+          <input id="do-qty" type="number" min="1" step="1"${maxAttr} value="${esc(String(Math.min(orderQty, Number.isFinite(stockMax) ? stockMax : orderQty)))}" style="width:100%;max-width:140px">
         </label>
+        ${stockHint}
         <div id="do-receive">${receiveLineHtml()}</div>
         <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
         <label>Drop-off city

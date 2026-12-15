@@ -16,6 +16,7 @@ type Settings = {
   base_courier_pay: number;
   distance_per_block: number;
   distance_per_1000_bonus: number;
+  max_courier_pay?: number;
   pfa_fee_rate: number;
   sla_start_minutes: number;
   sla_finish_hours: number;
@@ -81,24 +82,77 @@ function blocksDistance(ax: number, az: number, bx: number, bz: number) {
   return Math.floor(Math.hypot(ax - bx, az - bz));
 }
 
+/**
+ * Courier delivery fee (excludes item cost):
+ * - base (default 3◆)
+ * - +1◆ per 500 blocks for the first 5000 blocks
+ * - +1◆ per 1000 blocks after that
+ * - capped at max (default 25◆)
+ */
+function courierDistancePay(blocks: number) {
+  const b = Math.max(0, Math.floor(Number(blocks) || 0));
+  const near = Math.min(b, 5000);
+  const far = Math.max(0, b - 5000);
+  return Math.floor(near / 500) + Math.floor(far / 1000);
+}
+
+function courierDeliveryFee(settings: Settings, blocks: number) {
+  const base = Number(settings.base_courier_pay);
+  const basePay = Number.isFinite(base) ? base : 3;
+  const capRaw = Number(settings.max_courier_pay);
+  const cap = Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 25;
+  const distancePay = courierDistancePay(blocks);
+  return {
+    distance_pay: distancePay,
+    delivery_fee: round4(Math.min(cap, Math.max(0, basePay + distancePay))),
+  };
+}
+
+function listingWantIsDiamond(listing: Record<string, unknown>) {
+  return String(listing.want_item || "").trim().toLowerCase() === "diamond";
+}
+
+/** Reject barter / non-diamond payment and out-of-stock / overstock orders. */
+function assertOrderableListing(
+  listing: Record<string, unknown>,
+  quantity: number
+): string | null {
+  if (!listingWantIsDiamond(listing)) {
+    return "Only listings paid in diamonds can be ordered for delivery.";
+  }
+  const sell = String(listing.sell_item || "").trim().toLowerCase();
+  if (sell === "diamond") {
+    return "Diamond-for-diamond listings can’t be ordered for delivery.";
+  }
+  if (listing.timed_out) return "This listing is timed out.";
+  if (listing.in_stock === false || listing.stock === 0) {
+    return "This listing is out of stock.";
+  }
+  const stock = listing.stock;
+  if (stock != null && Number.isFinite(Number(stock))) {
+    const max = Math.floor(Number(stock));
+    if (quantity > max) {
+      return `Only ${max} pack${max === 1 ? "" : "s"} in stock — request a bulk order from the seller if you need more.`;
+    }
+  }
+  return null;
+}
+
 function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
-  const distancePay =
-    blocks * Number(settings.distance_per_block) +
-    Math.floor(blocks / 1000) * Number(settings.distance_per_1000_bonus);
-  // Escrow before fee: item_cost + base + distance (STORE_BUY courier_payout later includes item_cost reimbursement)
-  const beforeFee = itemCost + Number(settings.base_courier_pay) + distancePay;
+  const { distance_pay: distancePay, delivery_fee: deliveryFee } = courierDeliveryFee(settings, blocks);
+  // Escrow before fee: item_cost + delivery (STORE_BUY courier_payout later includes item_cost reimbursement)
+  const beforeFee = itemCost + deliveryFee;
   const pfaFee = beforeFee * Number(settings.pfa_fee_rate);
   const totalCharged = beforeFee + pfaFee;
   return {
     blocks,
     distance_pay: round4(distancePay),
-    courier_payout: round4(
-      Number(settings.base_courier_pay) + distancePay + (storeBuy ? itemCost : 0)
-    ),
+    courier_payout: round4(deliveryFee + (storeBuy ? itemCost : 0)),
     item_cost: round4(itemCost),
     pfa_fee: round4(pfaFee),
     total_charged: round4(totalCharged),
     before_fee: round4(beforeFee),
+    delivery_fee: deliveryFee,
     self_delivery: false as boolean,
     pricing_mode: "courier" as string,
   };
@@ -121,7 +175,7 @@ function quoteOwnerDelivery(
   } else {
     const pct = Number(prefs.self_delivery_formula_pct);
     const p = Number.isFinite(pct) ? pct : 100;
-    const courierBase = Number(settings.base_courier_pay) + Number(base.distance_pay);
+    const courierBase = Number(base.delivery_fee);
     deliveryPay = round4(courierBase * (p / 100));
   }
   const beforeFee = itemCost + deliveryPay;
@@ -134,6 +188,7 @@ function quoteOwnerDelivery(
     pfa_fee: round4(pfaFee),
     total_charged: round4(beforeFee + pfaFee),
     before_fee: round4(beforeFee),
+    delivery_fee: round4(deliveryPay),
     self_delivery: true,
     pricing_mode: mode,
   };
@@ -963,6 +1018,8 @@ Deno.serve(async (req) => {
       }
 
       const orderQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
+      const orderErr = assertOrderableListing(listing as Record<string, unknown>, orderQty);
+      if (orderErr) return json({ error: orderErr }, 400);
       const sellAmount = Number(listing.sell_amount) || 1;
       const sellUnit = String(listing.sell_unit || "");
       const sellItem = String(listing.sell_item || "item");
@@ -1038,6 +1095,7 @@ Deno.serve(async (req) => {
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
           total_charged: q.total_charged,
+          order_quantity: orderQty,
           items_summary: itemsSummary.slice(0, 500),
           expires_at: expires.toISOString(),
         })
@@ -1129,6 +1187,8 @@ Deno.serve(async (req) => {
         if (lErr || !listing) return json({ error: `Listing not found: ${listingId}` }, 400);
         const shop = listing.shops as Record<string, unknown>;
         if (!shop?.id) return json({ error: `Shop missing for listing ${listingId}` }, 400);
+        const orderErr = assertOrderableListing(listing as Record<string, unknown>, qty);
+        if (orderErr) return json({ error: `${orderErr} (listing ${listingId})` }, 400);
         const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
         const sellAmount = Number(listing.sell_amount) || 1;
         const sellUnit = String(listing.sell_unit || "");
@@ -1552,6 +1612,35 @@ Deno.serve(async (req) => {
         return json({ error: "Job cannot be finished from this status." }, 400);
       }
 
+      const itemCost = Number(d.item_cost) || 0;
+      const orderQty = d.order_quantity != null ? Math.floor(Number(d.order_quantity)) : null;
+      let fulfilledItemCost = itemCost;
+      // Short stock: courier/seller reports packs bought or diamonds of goods obtained.
+      if (body.fulfilled_quantity != null && orderQty != null && orderQty > 0 && itemCost > 0) {
+        const fq = Math.floor(Number(body.fulfilled_quantity));
+        if (!Number.isFinite(fq) || fq < 0) return json({ error: "Bad fulfilled_quantity." }, 400);
+        if (fq > orderQty) return json({ error: "Fulfilled quantity can’t exceed the order." }, 400);
+        if (fq === 0) return json({ error: "Use cancel/refund if nothing could be obtained." }, 400);
+        fulfilledItemCost = round4((fq / orderQty) * itemCost);
+      } else if (body.fulfilled_item_cost != null) {
+        const f = Number(body.fulfilled_item_cost);
+        if (!Number.isFinite(f) || f < 0) return json({ error: "Bad fulfilled_item_cost." }, 400);
+        if (f > itemCost + 1e-9) return json({ error: "Fulfilled item cost can’t exceed the order." }, 400);
+        if (f <= 0 && itemCost > 0) {
+          return json({ error: "Use cancel/refund if nothing could be obtained." }, 400);
+        }
+        fulfilledItemCost = round4(f);
+      }
+      const itemRefund = round4(Math.max(0, itemCost - fulfilledItemCost));
+      const isPartial = itemRefund > 1e-9;
+
+      // Delivery fee portion of courier_payout (STORE_BUY folds item into payout).
+      const originalCourierPay = Number(d.courier_payout) || 0;
+      const deliveryFee =
+        d.type === "STORE_BUY" && !d.self_delivery
+          ? round4(Math.max(0, originalCourierPay - itemCost))
+          : originalCourierPay;
+
       const escrow = await getEscrowAccount(admin);
       const { data: courierProf } = await admin
         .from("profiles")
@@ -1565,49 +1654,67 @@ Deno.serve(async (req) => {
         courierProf.username || courierProf.id
       );
 
-      // Disburse: courier payout from escrow (skip when free / zero self-delivery fee).
-      const courierPay = Number(d.courier_payout) || 0;
-      if (courierPay > 0) {
+      // Network STORE_BUY: courier gets delivery fee + goods they actually bought.
+      // Self-delivery / STORE_DROP: courier gets delivery fee only; seller gets goods.
+      const paySellerItems =
+        d.seller_id &&
+        fulfilledItemCost > 0 &&
+        (d.type === "STORE_DROP" || (d.type === "STORE_BUY" && !!d.self_delivery));
+      const courierDisburse = paySellerItems
+        ? deliveryFee
+        : round4(deliveryFee + (d.type === "STORE_BUY" ? fulfilledItemCost : 0));
+
+      if (courierDisburse > 0) {
         await monumentTransfer(admin, {
           from: escrow.id,
           to: courierAcc,
-          amount: courierPay,
-          memo: `Courier payout ${id}`,
+          amount: courierDisburse,
+          memo: isPartial ? `Courier payout (partial) ${id}` : `Courier payout ${id}`,
           deliveryId: id,
         });
       }
 
-      // Seller item payment:
-      // - STORE_DROP: always (courier did not buy the goods)
-      // - STORE_BUY + self_delivery: owner delivers their own stock; item_cost was escrowed
-      //   but is not folded into courier_payout (unlike network STORE_BUY reimbursement)
-      const itemCost = Number(d.item_cost) || 0;
-      const paySellerItems =
-        d.seller_id &&
-        itemCost > 0 &&
-        (d.type === "STORE_DROP" || (d.type === "STORE_BUY" && !!d.self_delivery));
       if (paySellerItems) {
         const { data: seller } = await admin.from("profiles").select("*").eq("id", d.seller_id).single();
         if (seller) {
           const sellerAcc = await ensureMonumentAccount(admin, seller, seller.username || seller.id);
-          // If seller is also the courier and already received item_cost via courier_payout, skip.
-          // Self-delivery quotes keep item_cost separate, so this path is needed.
           await monumentTransfer(admin, {
             from: escrow.id,
             to: sellerAcc,
-            amount: itemCost,
-            memo: `Seller item payment ${id}`,
+            amount: fulfilledItemCost,
+            memo: isPartial ? `Seller item payment (partial) ${id}` : `Seller item payment ${id}`,
             deliveryId: id,
           });
         }
       }
-      // PFA fee remains in escrow (system keeps it)
 
+      if (itemRefund > 0 && d.sender_id) {
+        const { data: buyer } = await admin.from("profiles").select("*").eq("id", d.sender_id).single();
+        if (buyer) {
+          const buyerAcc = await ensureMonumentAccount(admin, buyer, buyer.username || buyer.id);
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: buyerAcc,
+            amount: itemRefund,
+            memo: `Short-stock refund ${id}`,
+            deliveryId: id,
+          });
+        }
+      }
+      // PFA fee on the original charge remains in escrow (system keeps it)
+
+      const summaryNote = isPartial
+        ? ` · short stock: goods ${fulfilledItemCost}d / ${itemCost}d (refund ${itemRefund}d)`
+        : "";
       const { data: updated, error: uErr } = await admin
         .from("deliveries")
         .update({
           status: "DELIVERED",
           delivered_at: new Date().toISOString(),
+          fulfilled_item_cost: round4(fulfilledItemCost),
+          items_summary: d.items_summary
+            ? String(d.items_summary).slice(0, 420) + summaryNote
+            : summaryNote.trim() || null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
@@ -1615,11 +1722,13 @@ Deno.serve(async (req) => {
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
       const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
-      const doneBody = `Job ${id} delivered. ${jobUrl}`;
+      const doneBody = isPartial
+        ? `Job ${id} delivered with short stock. Goods ${fulfilledItemCost}d of ${itemCost}d — refund ${itemRefund}d.\n${jobUrl}`
+        : `Job ${id} delivered. ${jobUrl}`;
       await notifyUsersOnce(
         admin,
         [d.sender_id, d.receiver_id, d.seller_id],
-        "Delivery complete",
+        isPartial ? "Delivery complete (partial stock)" : "Delivery complete",
         doneBody,
         { dm: true }
       );
@@ -1648,8 +1757,41 @@ Deno.serve(async (req) => {
       }
       return json({
         delivery: updated,
+        partial: isPartial,
+        fulfilled_item_cost: fulfilledItemCost,
+        item_refund: itemRefund,
         missed_checkins: { pickup: missedPickup, dropoff: missedDropoff },
       });
+    }
+
+    if (action === "request_bulk_order") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const listingId = String(body.listing_id || "");
+      const wantQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
+      const note = String(body.note || "").trim().slice(0, 400);
+      const { data: listing, error: lErr } = await admin
+        .from("listings")
+        .select("*, shops(id, owner_id, name, city)")
+        .eq("id", listingId)
+        .single();
+      if (lErr || !listing) return json({ error: "Listing not found." }, 400);
+      if (!listingWantIsDiamond(listing as Record<string, unknown>)) {
+        return json({ error: "Only diamond-priced listings can be requested." }, 400);
+      }
+      const shop = listing.shops as Record<string, unknown>;
+      if (!shop?.owner_id) return json({ error: "Shop owner missing." }, 400);
+      const stock = listing.stock != null ? Math.floor(Number(listing.stock)) : null;
+      const sellItem = String(listing.sell_item || "item");
+      const buyerName = me.username || me.mc_username || me.id;
+      const stockLine = stock != null ? `Listed stock: **${stock}** packs.` : "Listed stock: uncounted.";
+      const bodyDm =
+        `**${buyerName}** wants a bulk delivery order from **${shop.name || "your shop"}**.\n` +
+        `Item: **${sellItem}** · Requested packs: **${wantQty}**\n` +
+        `${stockLine}\n` +
+        (note ? `Note: ${note}\n` : "") +
+        `Update stock on CivShops or reply in Discord if you can fill it.`;
+      await notifyUser(admin, String(shop.owner_id), "Bulk order request", bodyDm, { dm: true });
+      return json({ ok: true });
     }
 
     if (action === "cancel") {

@@ -89,7 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=60"></script>
+<script src="../app.js?v=61"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -268,10 +268,12 @@ function paintListings(staff, isOwner) {
     let end = `<span class="action-cluster">`;
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
-    if (canUseDeliveries(me) && !listingIsOut(l) && !l.timed_out) {
+    if (canUseDeliveries(me) && !l.timed_out) {
       end += typeof basketQtyControlHtml === "function"
-        ? basketQtyControlHtml(l.id)
-        : `<button type="button" class="small primary" data-act="add-basket" data-id="${l.id}" title="Add to delivery basket">Add to basket</button>`;
+        ? basketQtyControlHtml(l.id, l)
+        : (typeof canOrderListingForDelivery === "function" && canOrderListingForDelivery(l)
+          ? `<button type="button" class="small primary" data-act="add-basket" data-id="${l.id}" title="Add to delivery basket">Add to basket</button>`
+          : "");
     }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });
@@ -676,7 +678,9 @@ document.querySelector("main").addEventListener("change", e => {
   const inp = e.target.closest(".basket-qty-input");
   if (!inp || !inp.dataset.id) return;
   if (!canUseDeliveries(me)) return;
-  updateBasketQuantity(inp.dataset.id, inp.value);
+  const listing = allListings.find(x => String(x.id) === String(inp.dataset.id));
+  const max = listing ? listingOrderMaxQty(listing) : null;
+  updateBasketQuantity(inp.dataset.id, inp.value, Number.isFinite(max) ? max : null);
   paintListings(isStaff(me), viewerOwnsShop());
   setMsg(msg, basketQuantity(inp.dataset.id) > 0 ? "Basket updated." : "Removed from basket.", "ok");
 });
@@ -723,6 +727,26 @@ document.querySelector("main").addEventListener("click", async e => {
     renderShopCompare();
     return;
   }
+  if (act === "bulk-request") {
+    if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
+    const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
+    if (!listing || !shop) return;
+    const stock = listingOrderMaxQty(listing);
+    const defQty = Number.isFinite(stock) && stock > 0 ? stock + 1 : Math.max(1, basketQuantity(listing.id) || 1);
+    const raw = await promptModal({
+      title: "Request bulk order",
+      body: "How many listing packs do you want? The seller gets a Discord ping.",
+      defaultValue: String(defQty),
+      confirmLabel: "Send request"
+    });
+    if (raw == null) return;
+    const want = Math.max(1, Math.floor(Number(raw) || 0));
+    if (!(want > 0)) { setMsg(msg, "Enter a pack count.", "err"); return; }
+    setMsg(msg, "Sending…");
+    const r = await requestBulkOrder(listing, want);
+    setMsg(msg, r.ok ? "Bulk request sent to the seller." : (r.message || "Could not send."), r.ok ? "ok" : "err");
+    return;
+  }
   if (act === "add-basket" || act === "basket-inc" || act === "basket-dec" || act === "basket-remove") {
     if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
     const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
@@ -732,7 +756,7 @@ document.querySelector("main").addEventListener("click", async e => {
       setMsg(msg, "Removed from basket.", "ok");
     } else if (act === "basket-dec") {
       const next = basketQuantity(listing.id) - 1;
-      updateBasketQuantity(listing.id, next);
+      updateBasketQuantity(listing.id, next, listingOrderMaxQty(listing));
       setMsg(msg, next > 0 ? "Basket updated." : "Removed from basket.", "ok");
     } else if (act === "basket-inc") {
       const r = addToDeliveryBasket(listing, shop, 1);
