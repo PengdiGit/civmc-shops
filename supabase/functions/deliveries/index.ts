@@ -662,9 +662,10 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
-  const { data: callerAuth } = await admin.auth.getUser(token);
-  if (!callerAuth?.user) return json({ error: "Not logged in." }, 401);
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return json({ error: "Not logged in." }, 401);
+  const { data: callerAuth, error: authErr } = await admin.auth.getUser(token);
+  if (authErr || !callerAuth?.user) return json({ error: "Not logged in." }, 401);
 
   const { data: me } = await admin
     .from("profiles")
