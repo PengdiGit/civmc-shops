@@ -89,7 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=61"></script>
+<script src="../app.js?v=62"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -262,18 +262,17 @@ function paintListings(staff, isOwner) {
     if (stale) tags += ' <span class="tag warn">might be out of date</span>';
     const quietDays = daysAgo(l.updated_at);
     if (l.in_stock && quietDays >= 14) tags += ' <span class="tag warn" title="Listing is old - stock may be stale">quiet + stock</span>';
-    if (typeof deliveryTagHtml === "function") tags += " " + deliveryTagHtml(shop);
+    if (typeof listingDeliveryTagHtml === "function") {
+      const dt = listingDeliveryTagHtml(l, shop);
+      if (dt) tags += " " + dt;
+    }
     const tip = tipDisplayForListing(l.id, tipByListing[String(l.id)] || [], me);
     const pinned = comparePins.some(p => String(p.listing.id) === String(l.id));
     let end = `<span class="action-cluster">`;
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
-    if (canUseDeliveries(me) && !l.timed_out) {
-      end += typeof basketQtyControlHtml === "function"
-        ? basketQtyControlHtml(l.id, l)
-        : (typeof canOrderListingForDelivery === "function" && canOrderListingForDelivery(l)
-          ? `<button type="button" class="small primary" data-act="add-basket" data-id="${l.id}" title="Add to delivery basket">Add to basket</button>`
-          : "");
+    if (canUseDeliveries(me) && typeof basketQtyControlHtml === "function") {
+      end += basketQtyControlHtml(l.id, l);
     }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });
