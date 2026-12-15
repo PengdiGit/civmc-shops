@@ -174,7 +174,10 @@ function siteBase() {
   return Deno.env.get("CIVSHOPS_PUBLIC_URL") || "https://civshops.pengworld.net";
 }
 
-async function discordChannelMessage(content: string) {
+async function discordChannelMessage(
+  content: string,
+  opts: { roleIds?: string[]; userIds?: string[] } = {}
+) {
   const token = Deno.env.get("DISCORD_BOT_TOKEN");
   const channelId =
     Deno.env.get("DISCORD_DELIVERIES_CHANNEL_ID") || "1582389315885858866";
@@ -182,13 +185,18 @@ async function discordChannelMessage(content: string) {
     console.warn("DISCORD_BOT_TOKEN not set; skipping Discord notify");
     return { ok: false, skipped: true };
   }
+  const allowed_mentions: Record<string, unknown> = {
+    parse: [],
+    roles: opts.roleIds || [],
+    users: opts.userIds || [],
+  };
   const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bot ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ content, allowed_mentions: { parse: ["roles", "users"] } }),
+    body: JSON.stringify({ content, allowed_mentions }),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -199,8 +207,12 @@ async function discordChannelMessage(content: string) {
 }
 
 async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
+  if (!delivery?.id) return { ok: false, error: "missing delivery id" };
+  // Avoid double-post if already stamped (edge + bot race).
+  if (delivery.discord_notified_at) return { ok: true, skipped: true };
+
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
-  const claimUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+  const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
   const type = delivery.type;
   const payout = delivery.courier_payout;
   const from = `(${delivery.pickup_x}, ${delivery.pickup_y}, ${delivery.pickup_z})`;
@@ -208,23 +220,28 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   const content =
     `<@&${roleId}> **New delivery job** \`${type}\`\n` +
     `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
-    `Payout: **${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
-    `Claim: ${claimUrl}`;
-  const r = await discordChannelMessage(content);
+    `Pay: **◆ ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    `Open job: ${jobUrl}`;
+  const r = await discordChannelMessage(content, { roleIds: [roleId] });
   if (r.ok) {
     await admin
       .from("deliveries")
       .update({ discord_notified_at: new Date().toISOString() })
-      .eq("id", delivery.id);
+      .eq("id", delivery.id)
+      .is("discord_notified_at", null);
+  } else {
+    console.error("notifyOpenJob failed for", delivery.id, r);
   }
   return r;
 }
 
+/** Site notification always; Discord DM only when opts.dm. On DM fail, ping in deliveries channel. */
 async function notifyUser(
   admin: Admin,
   profileId: string | null | undefined,
   title: string,
-  body: string
+  body: string,
+  opts: { dm?: boolean } = {}
 ) {
   if (!profileId) return;
   try {
@@ -237,32 +254,60 @@ async function notifyUser(
     /* ignore notify failures */
   }
 
-  const { data: p } = await admin.from("profiles").select("discord_id").eq("id", profileId).single();
-  if (p?.discord_id) {
-    const token = Deno.env.get("DISCORD_BOT_TOKEN");
-    if (!token) return;
-    try {
-      const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
-        method: "POST",
-        headers: {
-          Authorization: `Bot ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ recipient_id: p.discord_id }),
+  if (!opts.dm) return;
+
+  const { data: p } = await admin
+    .from("profiles")
+    .select("discord_id, username, mc_username")
+    .eq("id", profileId)
+    .single();
+  const label = p?.username || p?.mc_username || profileId;
+  const channelFallback = async () => {
+    if (p?.discord_id) {
+      await discordChannelMessage(`**${title}** <@${p.discord_id}>\n${body}`, {
+        userIds: [String(p.discord_id)],
       });
-      if (!dm.ok) return;
-      const ch = await dm.json();
-      await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bot ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ content: `**${title}**\n${body}` }),
-      });
-    } catch (e) {
-      console.warn("DM failed", e);
+    } else {
+      await discordChannelMessage(`**${title}** (${label})\n${body}`);
     }
+  };
+
+  if (!p?.discord_id) {
+    await channelFallback();
+    return;
+  }
+
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token) {
+    await channelFallback();
+    return;
+  }
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ recipient_id: p.discord_id }),
+    });
+    if (!dm.ok) {
+      await channelFallback();
+      return;
+    }
+    const ch = await dm.json();
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ content: `**${title}**\n${body}` }),
+    });
+    if (!msg.ok) await channelFallback();
+  } catch (e) {
+    console.warn("DM failed", e);
+    await channelFallback();
   }
 }
 
@@ -311,16 +356,46 @@ async function resolveDropoff(
   };
 }
 
-async function resolvePickup(admin: Admin, pickupPoBoxId: string) {
-  const { data: po, error } = await admin
-    .from("po_boxes")
-    .select("*")
-    .eq("id", pickupPoBoxId)
-    .eq("kind", "PICKUP")
-    .eq("is_active", true)
-    .single();
-  if (error || !po) throw new Error("Pickup P.O. Box not found.");
-  return po;
+/** Resolve pickup from a registered PICKUP P.O. or custom city + coords (same pattern as drop-off). */
+async function resolvePickup(admin: Admin, body: Record<string, unknown>) {
+  const city = String(body.pickup_city || "").trim();
+  const poId = body.pickup_po_box_id ? String(body.pickup_po_box_id) : null;
+
+  if (poId) {
+    const { data: po, error } = await admin
+      .from("po_boxes")
+      .select("*")
+      .eq("id", poId)
+      .eq("kind", "PICKUP")
+      .eq("is_active", true)
+      .single();
+    if (error || !po) throw new Error("Pickup P.O. Box not found.");
+    if (city && po.city !== city) throw new Error("Selected pickup P.O. Box is not in that city.");
+    return {
+      pickup_po_box_id: po.id as string,
+      pickup_city: po.city as string,
+      pickup_label: (po.name as string) || po.code || "Pickup P.O.",
+      pickup_x: po.x as number,
+      pickup_y: po.y as number,
+      pickup_z: po.z as number,
+    };
+  }
+
+  if (!city) throw new Error("Pickup city is required (or select a registered P.O.).");
+  const x = Number(body.pickup_x);
+  const y = Number(body.pickup_y);
+  const z = Number(body.pickup_z);
+  if (![x, y, z].every((n) => Number.isFinite(n))) {
+    throw new Error("No registered pickup P.O. in that city — provide pickup X/Y/Z.");
+  }
+  return {
+    pickup_po_box_id: null as string | null,
+    pickup_city: city,
+    pickup_label: String(body.pickup_label || "Custom pickup").trim() || "Custom pickup",
+    pickup_x: Math.trunc(x),
+    pickup_y: Math.trunc(y),
+    pickup_z: Math.trunc(z),
+  };
 }
 
 async function insertItems(
@@ -407,14 +482,18 @@ Deno.serve(async (req) => {
       const settings = await getSettings(admin);
       const drop = await resolveDropoff(admin, body, me.id);
       let px: number, pz: number;
-      if (body.pickup_po_box_id) {
-        const po = await resolvePickup(admin, String(body.pickup_po_box_id));
-        px = po.x;
-        pz = po.z;
-      } else {
-        px = Number(body.pickup_x);
-        pz = Number(body.pickup_z);
-        if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+      try {
+        if (body.pickup_po_box_id || body.pickup_city || body.pickup_x != null) {
+          const pickup = await resolvePickup(admin, body);
+          px = pickup.pickup_x;
+          pz = pickup.pickup_z;
+        } else {
+          px = Number(body.pickup_x);
+          pz = Number(body.pickup_z);
+          if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+        }
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 400);
       }
       const blocks = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
       const itemCost = Number(body.item_cost) || 0;
@@ -425,7 +504,12 @@ Deno.serve(async (req) => {
     if (action === "create_p2p") {
       if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
       const settings = await getSettings(admin);
-      const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
+      let pickup: Awaited<ReturnType<typeof resolvePickup>>;
+      try {
+        pickup = await resolvePickup(admin, body);
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      }
       const receiverUsername = String(body.receiver_username || "").trim().toLowerCase();
       let receiverId: string | null = null;
       if (receiverUsername) {
@@ -438,7 +522,7 @@ Deno.serve(async (req) => {
         receiverId = recv.id;
       }
       const drop = await resolveDropoff(admin, body, receiverId);
-      const blocks = blocksDistance(pickup.x, pickup.z, drop.dropoff_x, drop.dropoff_z);
+      const blocks = blocksDistance(pickup.pickup_x, pickup.pickup_z, drop.dropoff_x, drop.dropoff_z);
       const q = quoteFrom(settings, blocks, 0, false);
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
@@ -453,10 +537,7 @@ Deno.serve(async (req) => {
           sender_id: me.id,
           receiver_id: receiverId,
           status: "PENDING_DROP",
-          pickup_po_box_id: pickup.id,
-          pickup_x: pickup.x,
-          pickup_y: pickup.y,
-          pickup_z: pickup.z,
+          ...pickup,
           ...drop,
           blocks_distance: blocks,
           item_cost: 0,
@@ -501,22 +582,34 @@ Deno.serve(async (req) => {
       const type = optIn ? "STORE_DROP" : "STORE_BUY";
 
       let pickup_x: number, pickup_y: number, pickup_z: number, pickup_po_box_id: string | null = null;
+      let pickup_city: string | null = null;
+      let pickup_label: string | null = null;
       if (optIn) {
-        const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
-        pickup_po_box_id = pickup.id;
-        pickup_x = pickup.x;
-        pickup_y = pickup.y;
-        pickup_z = pickup.z;
+        const pickup = await resolvePickup(admin, {
+          pickup_po_box_id: body.pickup_po_box_id,
+          pickup_city: body.pickup_city,
+        });
+        pickup_po_box_id = pickup.pickup_po_box_id;
+        pickup_city = pickup.pickup_city;
+        pickup_label = pickup.pickup_label;
+        pickup_x = pickup.pickup_x;
+        pickup_y = pickup.pickup_y;
+        pickup_z = pickup.pickup_z;
       } else {
         pickup_x = Number(listing.x ?? shop.x ?? 0);
         pickup_y = 64;
         pickup_z = Number(listing.z ?? shop.z ?? 0);
         if (body.pickup_po_box_id) {
-          const pickup = await resolvePickup(admin, String(body.pickup_po_box_id));
-          pickup_po_box_id = pickup.id;
-          pickup_x = pickup.x;
-          pickup_y = pickup.y;
-          pickup_z = pickup.z;
+          const pickup = await resolvePickup(admin, {
+            pickup_po_box_id: body.pickup_po_box_id,
+            pickup_city: body.pickup_city,
+          });
+          pickup_po_box_id = pickup.pickup_po_box_id;
+          pickup_city = pickup.pickup_city;
+          pickup_label = pickup.pickup_label;
+          pickup_x = pickup.pickup_x;
+          pickup_y = pickup.pickup_y;
+          pickup_z = pickup.pickup_z;
         }
       }
 
@@ -545,6 +638,8 @@ Deno.serve(async (req) => {
           seller_id: shop.owner_id,
           status,
           pickup_po_box_id,
+          pickup_city,
+          pickup_label,
           pickup_x,
           pickup_y,
           pickup_z,
@@ -628,6 +723,7 @@ Deno.serve(async (req) => {
         .select("*")
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
+      // Site notifications only — Discord DM waits until DELIVERED.
       await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed.`);
       await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed.`);
       return json({ delivery: updated });
@@ -714,9 +810,11 @@ Deno.serve(async (req) => {
         .select("*")
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
-      await notifyUser(admin, d.sender_id, "Delivered", `Job ${id} delivered.`);
-      await notifyUser(admin, d.receiver_id, "Delivered", `Job ${id} delivered.`);
-      await notifyUser(admin, d.seller_id, "Delivered", `Job ${id} delivered.`);
+      const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
+      const doneBody = `Job ${id} delivered. ${jobUrl}`;
+      await notifyUser(admin, d.sender_id, "Delivery complete", doneBody, { dm: true });
+      await notifyUser(admin, d.receiver_id, "Delivery complete", doneBody, { dm: true });
+      await notifyUser(admin, d.seller_id, "Delivery complete", doneBody, { dm: true });
       return json({ delivery: updated });
     }
 
