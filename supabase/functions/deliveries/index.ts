@@ -174,7 +174,10 @@ function siteBase() {
   return Deno.env.get("CIVSHOPS_PUBLIC_URL") || "https://civshops.pengworld.net";
 }
 
-async function discordChannelMessage(content: string) {
+async function discordChannelMessage(
+  content: string,
+  opts: { roleIds?: string[]; userIds?: string[] } = {}
+) {
   const token = Deno.env.get("DISCORD_BOT_TOKEN");
   const channelId =
     Deno.env.get("DISCORD_DELIVERIES_CHANNEL_ID") || "1582389315885858866";
@@ -182,13 +185,18 @@ async function discordChannelMessage(content: string) {
     console.warn("DISCORD_BOT_TOKEN not set; skipping Discord notify");
     return { ok: false, skipped: true };
   }
+  const allowed_mentions: Record<string, unknown> = {
+    parse: [],
+    roles: opts.roleIds || [],
+    users: opts.userIds || [],
+  };
   const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bot ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ content, allowed_mentions: { parse: ["roles", "users"] } }),
+    body: JSON.stringify({ content, allowed_mentions }),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -199,6 +207,10 @@ async function discordChannelMessage(content: string) {
 }
 
 async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
+  if (!delivery?.id) return { ok: false, error: "missing delivery id" };
+  // Avoid double-post if already stamped (edge + bot race).
+  if (delivery.discord_notified_at) return { ok: true, skipped: true };
+
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
   const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
   const type = delivery.type;
@@ -210,12 +222,15 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
     `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
     `Pay: **◆ ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
     `Open job: ${jobUrl}`;
-  const r = await discordChannelMessage(content);
+  const r = await discordChannelMessage(content, { roleIds: [roleId] });
   if (r.ok) {
     await admin
       .from("deliveries")
       .update({ discord_notified_at: new Date().toISOString() })
-      .eq("id", delivery.id);
+      .eq("id", delivery.id)
+      .is("discord_notified_at", null);
+  } else {
+    console.error("notifyOpenJob failed for", delivery.id, r);
   }
   return r;
 }
@@ -249,7 +264,9 @@ async function notifyUser(
   const label = p?.username || p?.mc_username || profileId;
   const channelFallback = async () => {
     if (p?.discord_id) {
-      await discordChannelMessage(`**${title}** <@${p.discord_id}>\n${body}`);
+      await discordChannelMessage(`**${title}** <@${p.discord_id}>\n${body}`, {
+        userIds: [String(p.discord_id)],
+      });
     } else {
       await discordChannelMessage(`**${title}** (${label})\n${body}`);
     }

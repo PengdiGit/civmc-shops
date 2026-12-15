@@ -541,8 +541,20 @@ document.getElementById("btn-create").onclick = async () => {
   });
   btn.disabled = false;
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-  setMsg(msg, "Order placed. Mark ready after you deposit items.", "ok");
   const id = r.data.delivery && r.data.delivery.id;
+  const openNow = await confirmModal({
+    title: "Order placed",
+    body: "Couriers are pinged on Discord only after the job is open for claim. Have you deposited the items at pickup? Mark ready to ping couriers now.",
+    confirmLabel: "Mark ready & ping couriers",
+    cancelLabel: "I’ll mark ready later"
+  });
+  if (openNow && id) {
+    const ready = await callFn("deliveries", { action: "mark_ready", delivery_id: id });
+    if (!ready.ok) setMsg(msg, ready.message, "err");
+    else setMsg(msg, "Open for claim — couriers pinged on Discord.", "ok");
+  } else {
+    setMsg(msg, "Order placed. Use Mark ready after you deposit items (that’s when couriers get pinged).", "ok");
+  }
   if (id) {
     currentTab = "mine";
     await openJobDetail(id);
