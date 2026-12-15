@@ -1717,7 +1717,7 @@ function writeCompareHash(pins) {
 
 // Cross-page compare tray (sessionStorage + optional #cmp=)
 const COMPARE_STORE_KEY = "civmc_compare_pins";
-const COMPARE_LISTING_SELECT = "*, shops(owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))";
+const COMPARE_LISTING_SELECT = "*, shops(owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct))";
 function loadCompareSpecs() {
   try {
     const arr = JSON.parse(sessionStorage.getItem(COMPARE_STORE_KEY) || "[]");
@@ -1790,7 +1790,7 @@ function paintCompareTray(pins, opts) {
     return `<div class="compare-card">
       <div class="meta">${shopIcon(s, "sm")} ${shopName(s)}</div>
       <div class="trade" style="margin:6px 0">${itemText(l.want_amount, l.want_item, l.want_unit)} <span class="arrow">&rarr;</span> ${itemText(l.sell_amount, l.sell_item, l.sell_unit)}</div>
-      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
+      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)}${typeof deliveryTagHtml === "function" ? " \u00b7 " + deliveryTagHtml(s.profiles || s) : ""} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
       <div class="meta">${place || "-"}${dist}</div>
       <div class="action-cluster" style="margin-top:8px">
         ${iconBtn("external", { tag: "a", title: "Open shop", attrs: `href="${l.shops ? shopPath(l.shops, { listing: l.id }) : pageHref("shops", { id: l.shop_id, listing: l.id })}"` })}
@@ -2054,6 +2054,44 @@ function stockHtml(l) {
   if (!l || l.in_stock === false || l.stock === 0) return '<span class="tag bad">out of stock</span>';
   if (l.stock == null) return '<span class="tag ok">in stock</span>';
   return `<span class="tag ok">${l.stock} left</span>`;
+}
+/** Owner profile fields needed for delivery pricing tags on listings. */
+const OWNER_DELIVERY_PROFILE_FIELDS =
+  "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct";
+/**
+ * Resolve owner delivery prefs from a shop row, listing.shops, or a profiles object.
+ * Returns "free" | "cheap" | "paid".
+ * Cheap = self-delivery formula ≤ 30% of the usual courier formula (or free/0).
+ * Shops without self-delivery use the normal courier rate → paid.
+ */
+function deliveryTierFromOwner(ownerOrShop) {
+  if (!ownerOrShop) return "paid";
+  const p = (ownerOrShop.self_delivery_enabled != null || ownerOrShop.self_delivery_pricing_mode != null)
+    ? ownerOrShop
+    : (ownerOrShop.profiles || null);
+  if (!p || !p.self_delivery_enabled) return "paid";
+  const mode = String(p.self_delivery_pricing_mode || "formula");
+  if (mode === "free") return "free";
+  if (mode === "flat") {
+    const flat = Number(p.self_delivery_flat_fee);
+    return Number.isFinite(flat) && flat <= 0 ? "free" : "paid";
+  }
+  let pct = Number(p.self_delivery_formula_pct);
+  if (!Number.isFinite(pct)) pct = 100;
+  if (pct <= 0) return "free";
+  if (pct <= 30) return "cheap";
+  return "paid";
+}
+/** Tag HTML for listing rows: free / cheap / paid delivery. */
+function deliveryTagHtml(ownerOrShop) {
+  const tier = deliveryTierFromOwner(ownerOrShop);
+  if (tier === "free") {
+    return '<span class="tag ok" title="Shop owner delivers for free">free delivery</span>';
+  }
+  if (tier === "cheap") {
+    return '<span class="tag sale" title="Shop owner delivery ≤ 30% of the usual courier rate">cheap delivery</span>';
+  }
+  return '<span class="tag" title="Standard delivery fee">paid delivery</span>';
 }
 function stockMeta(listings) {
   const ls = (listings || []).filter(l => !l.timed_out);
