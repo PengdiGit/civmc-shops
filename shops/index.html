@@ -89,7 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=56"></script>
+<script src="../app.js?v=57"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -262,6 +262,7 @@ function paintListings(staff, isOwner) {
     if (stale) tags += ' <span class="tag warn">might be out of date</span>';
     const quietDays = daysAgo(l.updated_at);
     if (l.in_stock && quietDays >= 14) tags += ' <span class="tag warn" title="Listing is old - stock may be stale">quiet + stock</span>';
+    if (typeof deliveryTagHtml === "function") tags += " " + deliveryTagHtml(shop);
     const tip = tipDisplayForListing(l.id, tipByListing[String(l.id)] || [], me);
     const pinned = comparePins.some(p => String(p.listing.id) === String(l.id));
     let end = `<span class="action-cluster">`;
@@ -409,7 +410,7 @@ async function load() {
 
   const { data: s, error } = await sb
     .from("shops")
-    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
+    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
     .eq("id", shopId)
     .single();
 
