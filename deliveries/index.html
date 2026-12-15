@@ -385,7 +385,7 @@ function paintJobCard(d, opts) {
   const o = opts || {};
   const route = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
   const pay = o.courierView ? d.courier_payout : d.total_charged;
-  const payLabel = o.courierView ? "Pay" : "Total";
+  const payLabel = o.courierView ? "Pay" : "Cost";
   const actions = jobActionsHtml(d, o);
   const href = `?job=${encodeURIComponent(d.id)}`;
   return `<a class="del-card" href="${href}" data-open-job="${d.id}" id="job-${d.id}" aria-label="Open job ${esc(d.type)}">
@@ -415,9 +415,9 @@ function paintDetail(d) {
     d.receiver_id === me.id ||
     d.seller_id === me.id;
   const itemCost = Number(d.item_cost) || 0;
-  // Sender/receiver/seller see total; couriers see their payout.
+  // Sender/receiver/seller see cost; couriers see their payout.
   const payHero = showBilling && (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id)
-    ? { label: "Total", amt: d.total_charged }
+    ? { label: "Cost", amt: d.total_charged }
     : { label: "Pay", amt: d.courier_payout };
   return `<div class="del-detail" id="job-${d.id}">
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
