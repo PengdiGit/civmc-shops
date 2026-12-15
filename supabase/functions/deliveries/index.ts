@@ -480,7 +480,11 @@ Deno.serve(async (req) => {
       if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
       let q = admin.from("po_boxes").select("*").eq("is_active", true).order("city").order("code");
       if (body.kind) q = q.eq("kind", String(body.kind));
-      if (body.city) q = q.eq("city", String(body.city));
+      const cityFilter = String(body.city || "").trim();
+      if (cityFilter) {
+        // Case-insensitive city match (datalist / typed input).
+        q = q.ilike("city", cityFilter);
+      }
       const { data, error } = await q;
       if (error) return json({ error: error.message }, 400);
       return json({ po_boxes: data || [] });

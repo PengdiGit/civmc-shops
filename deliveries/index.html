@@ -246,6 +246,9 @@ function cityOptions() {
   list.innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
 }
 
+let _pickupCityTimer = null;
+let _dropCityTimer = null;
+
 async function refreshPickupOptions() {
   const city = document.getElementById("pickup-city").value.trim();
   const sel = document.getElementById("pickup-po");
@@ -256,11 +259,14 @@ async function refreshPickupOptions() {
     pickupPos = [];
     return;
   }
+  sel.innerHTML = `<option value="">Loading…</option>`;
   const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP", city });
-  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  // Ignore stale responses if the user kept typing
+  if (document.getElementById("pickup-city").value.trim() !== city) return;
+  if (!r.ok) { setMsg(msg, r.message, "err"); sel.innerHTML = `<option value="">Couldn’t load P.O. boxes</option>`; return; }
   pickupPos = r.data.po_boxes || [];
   if (!pickupPos.length) {
-    sel.innerHTML = `<option value="">No registered P.O. — use custom coords</option>`;
+    sel.innerHTML = `<option value="__custom__">No registered P.O. — use custom coords</option>`;
     custom.hidden = false;
     return;
   }
@@ -279,11 +285,13 @@ async function refreshDropoffOptions() {
     custom.hidden = true;
     return;
   }
+  sel.innerHTML = `<option value="">Loading…</option>`;
   const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
-  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  if (document.getElementById("drop-city").value.trim() !== city) return;
+  if (!r.ok) { setMsg(msg, r.message, "err"); sel.innerHTML = `<option value="">Couldn’t load P.O. boxes</option>`; return; }
   dropPos = r.data.po_boxes || [];
   if (!dropPos.length) {
-    sel.innerHTML = `<option value="">No registered P.O. — use custom coords</option>`;
+    sel.innerHTML = `<option value="__custom__">No registered P.O. — use custom coords</option>`;
     custom.hidden = false;
     return;
   }
@@ -293,13 +301,22 @@ async function refreshDropoffOptions() {
   ).join("") + `<option value="__custom__">Other / custom mailbox coords…</option>`;
 }
 
-document.getElementById("pickup-city").addEventListener("change", refreshPickupOptions);
-document.getElementById("pickup-city").addEventListener("blur", refreshPickupOptions);
+function schedulePickupRefresh() {
+  clearTimeout(_pickupCityTimer);
+  _pickupCityTimer = setTimeout(refreshPickupOptions, 150);
+}
+function scheduleDropoffRefresh() {
+  clearTimeout(_dropCityTimer);
+  _dropCityTimer = setTimeout(refreshDropoffOptions, 150);
+}
+
+["input", "change", "blur"].forEach(ev => {
+  document.getElementById("pickup-city").addEventListener(ev, schedulePickupRefresh);
+  document.getElementById("drop-city").addEventListener(ev, scheduleDropoffRefresh);
+});
 document.getElementById("pickup-po").addEventListener("change", () => {
   document.getElementById("pickup-custom").hidden = document.getElementById("pickup-po").value !== "__custom__";
 });
-document.getElementById("drop-city").addEventListener("change", refreshDropoffOptions);
-document.getElementById("drop-city").addEventListener("blur", refreshDropoffOptions);
 document.getElementById("drop-po").addEventListener("change", () => {
   document.getElementById("dropoff-custom").hidden = document.getElementById("drop-po").value !== "__custom__";
 });
