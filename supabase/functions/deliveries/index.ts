@@ -26,8 +26,16 @@ type Settings = {
   sla_after_pickup_minutes?: number;
 };
 
-/** Discord/site handles to alert when a courier finishes without check-ins. */
+/**
+ * Head-admin Discord handles. Both map to the site account `pengdi`
+ * (discord_username may be Pengdidc; not_pengdi is the alt Discord).
+ */
 const STAFF_ALERT_HANDLES = ["pengdidc", "not_pengdi"];
+const STAFF_HANDLE_TO_USERNAME: Record<string, string> = {
+  pengdidc: "pengdi",
+  not_pengdi: "pengdi",
+  pengdi: "pengdi",
+};
 
 function pickupRadius(settings: Settings) {
   return Number(settings.pickup_radius_blocks) || 150;
@@ -455,6 +463,13 @@ async function warn(
 async function findStaffProfile(admin: Admin, handle: string) {
   const h = handle.trim().toLowerCase();
   if (!h) return null;
+  const siteUser = STAFF_HANDLE_TO_USERNAME[h] || h;
+  const { data: byUser } = await admin
+    .from("profiles")
+    .select("id, discord_id, username, discord_username, mc_username")
+    .eq("username", siteUser)
+    .maybeSingle();
+  if (byUser) return byUser;
   const { data: rows } = await admin
     .from("profiles")
     .select("id, discord_id, username, discord_username, mc_username")
@@ -462,33 +477,32 @@ async function findStaffProfile(admin: Admin, handle: string) {
       `username.ilike.${h},discord_username.ilike.${h},mc_username.ilike.${h}`
     )
     .limit(5);
-  const exact = (rows || []).find((r) => {
-    const candidates = [r.username, r.discord_username, r.mc_username]
-      .filter(Boolean)
-      .map((s) => String(s).toLowerCase());
-    return candidates.includes(h);
-  });
-  if (exact) return exact;
-  // pengdidc ↔ site username pengdi (discord_username Pengdidc)
-  if (h === "pengdidc" || h === "pengdi") {
-    const { data: pengdi } = await admin
-      .from("profiles")
-      .select("id, discord_id, username, discord_username, mc_username")
-      .eq("username", "pengdi")
-      .maybeSingle();
-    if (pengdi) return pengdi;
-  }
-  return rows?.[0] || null;
+  return (
+    (rows || []).find((r) => {
+      const candidates = [r.username, r.discord_username, r.mc_username]
+        .filter(Boolean)
+        .map((s) => String(s).toLowerCase());
+      return candidates.includes(h) || candidates.includes(siteUser);
+    }) ||
+    rows?.[0] ||
+    null
+  );
 }
 
 async function dmStaff(admin: Admin, title: string, body: string) {
+  const seen = new Set<string>();
+  let any = false;
   for (const handle of STAFF_ALERT_HANDLES) {
     const p = await findStaffProfile(admin, handle);
-    if (p?.id) {
-      await notifyUser(admin, p.id, title, body, { dm: true });
-    } else {
-      await discordChannelMessage(`**${title}** (@${handle})\n${body}`);
-    }
+    if (!p?.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    any = true;
+    await notifyUser(admin, p.id, title, body, { dm: true });
+  }
+  if (!any) {
+    await discordChannelMessage(
+      `**${title}** (${STAFF_ALERT_HANDLES.map((h) => `@${h}`).join(" / ")})\n${body}`
+    );
   }
 }
 
