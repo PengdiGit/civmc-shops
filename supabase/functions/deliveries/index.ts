@@ -200,7 +200,7 @@ async function discordChannelMessage(content: string) {
 
 async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
-  const claimUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+  const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
   const type = delivery.type;
   const payout = delivery.courier_payout;
   const from = `(${delivery.pickup_x}, ${delivery.pickup_y}, ${delivery.pickup_z})`;
@@ -208,8 +208,8 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   const content =
     `<@&${roleId}> **New delivery job** \`${type}\`\n` +
     `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
-    `Payout: **${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
-    `Claim: ${claimUrl}`;
+    `Pay: **◆ ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    `Open job: ${jobUrl}`;
   const r = await discordChannelMessage(content);
   if (r.ok) {
     await admin
@@ -220,11 +220,13 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   return r;
 }
 
+/** Site notification always; Discord DM only when opts.dm. On DM fail, ping in deliveries channel. */
 async function notifyUser(
   admin: Admin,
   profileId: string | null | undefined,
   title: string,
-  body: string
+  body: string,
+  opts: { dm?: boolean } = {}
 ) {
   if (!profileId) return;
   try {
@@ -237,32 +239,58 @@ async function notifyUser(
     /* ignore notify failures */
   }
 
-  const { data: p } = await admin.from("profiles").select("discord_id").eq("id", profileId).single();
-  if (p?.discord_id) {
-    const token = Deno.env.get("DISCORD_BOT_TOKEN");
-    if (!token) return;
-    try {
-      const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
-        method: "POST",
-        headers: {
-          Authorization: `Bot ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ recipient_id: p.discord_id }),
-      });
-      if (!dm.ok) return;
-      const ch = await dm.json();
-      await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bot ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ content: `**${title}**\n${body}` }),
-      });
-    } catch (e) {
-      console.warn("DM failed", e);
+  if (!opts.dm) return;
+
+  const { data: p } = await admin
+    .from("profiles")
+    .select("discord_id, username, mc_username")
+    .eq("id", profileId)
+    .single();
+  const label = p?.username || p?.mc_username || profileId;
+  const channelFallback = async () => {
+    if (p?.discord_id) {
+      await discordChannelMessage(`**${title}** <@${p.discord_id}>\n${body}`);
+    } else {
+      await discordChannelMessage(`**${title}** (${label})\n${body}`);
     }
+  };
+
+  if (!p?.discord_id) {
+    await channelFallback();
+    return;
+  }
+
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token) {
+    await channelFallback();
+    return;
+  }
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ recipient_id: p.discord_id }),
+    });
+    if (!dm.ok) {
+      await channelFallback();
+      return;
+    }
+    const ch = await dm.json();
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ content: `**${title}**\n${body}` }),
+    });
+    if (!msg.ok) await channelFallback();
+  } catch (e) {
+    console.warn("DM failed", e);
+    await channelFallback();
   }
 }
 
@@ -628,6 +656,7 @@ Deno.serve(async (req) => {
         .select("*")
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
+      // Site notifications only — Discord DM waits until DELIVERED.
       await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed.`);
       await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed.`);
       return json({ delivery: updated });
@@ -714,9 +743,11 @@ Deno.serve(async (req) => {
         .select("*")
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
-      await notifyUser(admin, d.sender_id, "Delivered", `Job ${id} delivered.`);
-      await notifyUser(admin, d.receiver_id, "Delivered", `Job ${id} delivered.`);
-      await notifyUser(admin, d.seller_id, "Delivered", `Job ${id} delivered.`);
+      const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
+      const doneBody = `Job ${id} delivered. ${jobUrl}`;
+      await notifyUser(admin, d.sender_id, "Delivery complete", doneBody, { dm: true });
+      await notifyUser(admin, d.receiver_id, "Delivery complete", doneBody, { dm: true });
+      await notifyUser(admin, d.seller_id, "Delivery complete", doneBody, { dm: true });
       return json({ delivery: updated });
     }
 

@@ -174,7 +174,8 @@ function pickTimeoutDuration(opts) {
 /** Clean folder URLs on GitHub Pages / custom domain (no *.html in the address bar). */
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
-  "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown"
+  "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
+  "deliveries"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -454,8 +455,10 @@ function brandHtml() {
 }
 function navLeftHtml() {
   const k = navPageKey();
+  // Show Deliveries when beta-gated OR already on the page (avoids flash / missing active state).
+  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries";
   let extra = "";
-  if (canUseDeliveries(_navProfileForLinks)) {
+  if (showDel) {
     extra =
       `<a href="${pageHref("deliveries")}"${k === "deliveries" ? ' class="nav-active" aria-current="page"' : ""}>Deliveries</a>`;
   }
@@ -2560,7 +2563,7 @@ async function renderNav() {
       }
     } catch (e) {}
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
-    if (canUseDeliveries(profile)) {
+    if (canUseDeliveries(profile) || navPageKey() === "deliveries") {
       drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "map");
     }
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
@@ -2927,6 +2930,231 @@ function promptModal(opts) {
     });
     input.focus();
     input.select();
+  });
+}
+
+/**
+ * Multi-step store delivery order modal (drop-off → quote accept → create).
+ * Returns { ok, delivery, message } or { ok:false, cancelled:true }.
+ */
+async function openStoreDeliveryOrderModal(opts) {
+  const o = opts || {};
+  const listing = o.listing;
+  const shop = o.shop;
+  const profile = o.profile;
+  if (!listing || !profile) return { ok: false, cancelled: true };
+
+  const itemPrice = Number(listing.want_qty ?? listing.price) || 0;
+  const itemLabel = listing.sell_item || listing.item_name || listing.item || "Item";
+  const qty = Number(listing.sell_qty ?? listing.amount) || 1;
+  const storeDrop = !!(shop && shop.delivery_opt_in);
+  const orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+
+  closeUiModal();
+  const root = document.createElement("div");
+  root.id = "ui-modal-root";
+  root.className = "modal-overlay ui-modal-overlay";
+  root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" style="max-width:480px">
+    <h2 id="ui-modal-title">Order with delivery</h2>
+    <p class="ui-modal-body" style="margin-bottom:10px">${esc(itemLabel)} × ${esc(String(qty))} · ${esc(orderType.replace("_", " "))}${itemPrice ? ` · listing ${esc(String(itemPrice))}d` : ""}</p>
+    <div id="del-order-step"></div>
+    <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
+    <div class="ui-modal-actions row" id="del-order-actions"></div>
+  </div>`;
+  document.body.appendChild(root);
+  document.body.classList.add("ui-modal-open");
+
+  const stepEl = root.querySelector("#del-order-step");
+  const msgEl = root.querySelector("#del-order-msg");
+  const actionsEl = root.querySelector("#del-order-actions");
+
+  const setMsgLocal = (t, kind) => {
+    msgEl.textContent = t || "";
+    msgEl.className = "msg" + (kind ? " " + kind : "");
+  };
+
+  let city = (profile.default_dropoff_city || "").trim();
+  let dropPayload = null;
+  let pickupPoId = null;
+  let quote = null;
+
+  const finish = (result) => {
+    closeUiModal();
+    return result;
+  };
+
+  return await new Promise(resolve => {
+    const cancel = () => resolve(finish({ ok: false, cancelled: true }));
+    root.addEventListener("click", e => { if (e.target === root) cancel(); });
+    root.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    });
+
+    async function loadPickups() {
+      const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
+      const pubs = (r.ok && r.data.po_boxes) || [];
+      if (pubs.length) pickupPoId = pubs[0].id;
+    }
+
+    function renderDropoff() {
+      setMsgLocal("");
+      const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+      stepEl.innerHTML = `
+        <label>Drop-off city
+          <input id="do-city" type="text" list="do-city-list" value="${esc(city)}" placeholder="Brunsvik" autocomplete="off" style="width:100%">
+        </label>
+        <datalist id="do-city-list">${cities.map(c => `<option value="${esc(c)}"></option>`).join("")}</datalist>
+        <label style="display:block;margin-top:10px">P.O. Box / mailbox
+          <select id="do-po" style="width:100%"><option value="">Enter a city…</option></select>
+        </label>
+        <div id="do-custom" hidden style="margin-top:10px">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <label>X <input id="do-x" type="number"></label>
+            <label>Y <input id="do-y" type="number" value="64"></label>
+            <label>Z <input id="do-z" type="number"></label>
+          </div>
+        </div>`;
+      actionsEl.innerHTML = `
+        <button type="button" class="small" data-ui-cancel>Cancel</button>
+        <button type="button" class="primary small" data-ui-next>Continue</button>`;
+      actionsEl.querySelector("[data-ui-cancel]").onclick = cancel;
+      actionsEl.querySelector("[data-ui-next]").onclick = () => goQuote();
+      const cityInput = stepEl.querySelector("#do-city");
+      const refresh = () => refreshPoOptions(cityInput.value.trim());
+      cityInput.addEventListener("change", refresh);
+      cityInput.addEventListener("blur", refresh);
+      stepEl.querySelector("#do-po").addEventListener("change", () => {
+        stepEl.querySelector("#do-custom").hidden = stepEl.querySelector("#do-po").value !== "__custom__";
+      });
+      if (city) refresh();
+      // Prefill custom defaults
+      if (profile.default_dropoff_x != null && !profile.default_dropoff_po_box_id) {
+        stepEl.querySelector("#do-x").value = profile.default_dropoff_x;
+        stepEl.querySelector("#do-y").value = profile.default_dropoff_y ?? 64;
+        stepEl.querySelector("#do-z").value = profile.default_dropoff_z;
+      }
+      cityInput.focus();
+    }
+
+    async function refreshPoOptions(c) {
+      city = c;
+      const sel = stepEl.querySelector("#do-po");
+      const custom = stepEl.querySelector("#do-custom");
+      if (!c) {
+        sel.innerHTML = `<option value="">Enter a city…</option>`;
+        custom.hidden = true;
+        return;
+      }
+      sel.innerHTML = `<option value="">Loading…</option>`;
+      const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city: c });
+      if (!r.ok) {
+        setMsgLocal(r.message, "err");
+        sel.innerHTML = `<option value="__custom__">Custom coords</option>`;
+        custom.hidden = false;
+        return;
+      }
+      const boxes = r.data.po_boxes || [];
+      if (!boxes.length) {
+        sel.innerHTML = `<option value="__custom__">No P.O. — custom coords</option>`;
+        custom.hidden = false;
+        return;
+      }
+      custom.hidden = true;
+      let opts = boxes.map(p =>
+        `<option value="${p.id}"${profile.default_dropoff_po_box_id === p.id ? " selected" : ""}>${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+      ).join("");
+      opts += `<option value="__custom__">Other / custom mailbox…</option>`;
+      sel.innerHTML = opts;
+      if (profile.default_dropoff_po_box_id) sel.value = profile.default_dropoff_po_box_id;
+    }
+
+    function readDropoff() {
+      const c = stepEl.querySelector("#do-city").value.trim();
+      const po = stepEl.querySelector("#do-po").value;
+      if (!c) return null;
+      if (po && po !== "__custom__") return { dropoff_city: c, dropoff_po_box_id: po };
+      const x = Number(stepEl.querySelector("#do-x").value);
+      const y = Number(stepEl.querySelector("#do-y").value);
+      const z = Number(stepEl.querySelector("#do-z").value);
+      if (![x, y, z].every(Number.isFinite)) return null;
+      return { dropoff_city: c, dropoff_x: x, dropoff_y: y, dropoff_z: z };
+    }
+
+    async function goQuote() {
+      dropPayload = readDropoff();
+      if (!dropPayload) {
+        setMsgLocal("Choose a city and P.O. box (or valid x,y,z).", "err");
+        return;
+      }
+      setMsgLocal("Getting quote…");
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      await loadPickups();
+      if (storeDrop && !pickupPoId) {
+        setMsgLocal("No pickup P.O. boxes registered — ask a head admin.", "err");
+        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        return;
+      }
+      const quoteBody = {
+        action: "quote",
+        ...dropPayload,
+        item_cost: itemPrice,
+        type: orderType
+      };
+      if (pickupPoId) quoteBody.pickup_po_box_id = pickupPoId;
+      else if (shop && shop.x != null && shop.z != null) {
+        quoteBody.pickup_x = shop.x;
+        quoteBody.pickup_z = shop.z;
+      } else {
+        setMsgLocal("Shop location missing for quote.", "err");
+        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        return;
+      }
+      const qr = await callFn("deliveries", quoteBody);
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+      if (!qr.ok) { setMsgLocal(qr.message, "err"); return; }
+      quote = qr.data.quote;
+      setMsgLocal("");
+      renderConfirm();
+    }
+
+    function renderConfirm() {
+      stepEl.innerHTML = `
+        <div style="padding:12px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, transparent)">
+          <p style="margin:0 0 8px"><strong>Price breakdown</strong></p>
+          <p class="meta" style="margin:0">Distance: ${esc(String(quote.blocks))} blocks</p>
+          <p class="meta" style="margin:4px 0 0">Item cost: ◆ ${esc(String(quote.item_cost))}d</p>
+          <p class="meta" style="margin:4px 0 0">Courier pay: ◆ ${esc(String(quote.courier_payout))}d</p>
+          <p class="meta" style="margin:4px 0 0">PFA fee: ◆ ${esc(String(quote.pfa_fee))}d</p>
+          <p style="margin:10px 0 0;font-size:1.15rem"><strong>Total: ◆ ${esc(String(quote.total_charged))}d</strong></p>
+          <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
+        </div>`;
+      actionsEl.innerHTML = `
+        <button type="button" class="small" data-ui-back>Back</button>
+        <button type="button" class="primary small" data-ui-accept>Accept &amp; place order</button>`;
+      actionsEl.querySelector("[data-ui-back]").onclick = () => renderDropoff();
+      actionsEl.querySelector("[data-ui-accept]").onclick = () => placeOrder();
+      actionsEl.querySelector("[data-ui-accept]").focus();
+    }
+
+    async function placeOrder() {
+      setMsgLocal("Placing order…");
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const payload = {
+        action: "create_store_order",
+        listing_id: listing.id,
+        ...dropPayload
+      };
+      if (pickupPoId) payload.pickup_po_box_id = pickupPoId;
+      const r = await callFn("deliveries", payload);
+      if (!r.ok) {
+        setMsgLocal(r.message, "err");
+        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        return;
+      }
+      resolve(finish({ ok: true, delivery: r.data.delivery, quote: r.data.quote }));
+    }
+
+    renderDropoff();
   });
 }
 

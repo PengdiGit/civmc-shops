@@ -7,14 +7,51 @@
 <link rel="stylesheet" href="../style.css?v=40">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
-  .del-tabs button { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:8px 14px; border-radius:6px; cursor:pointer; }
-  .del-tabs button.active { background:var(--accent); color:#111; border-color:transparent; font-weight:600; }
-  .del-card { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:0 0 10px; background:var(--panel); }
-  .del-card h3 { margin:0 0 6px; font-size:1rem; }
-  .del-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .del-tabs button {
+    border:1px solid var(--line); background:var(--panel); color:var(--text);
+    padding:8px 14px; border-radius:6px; cursor:pointer; font:inherit;
+  }
+  .del-tabs button.active {
+    background:var(--accent); color:#111; border-color:transparent; font-weight:600;
+  }
+  .del-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .del-section-title { margin:18px 0 10px; font-size:1.05rem; }
+  .del-card {
+    display:grid; grid-template-columns:auto 1fr; gap:12px 16px; align-items:start;
+    border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:0 0 12px;
+    background:var(--panel); cursor:pointer; transition:border-color .15s, box-shadow .15s;
+  }
+  .del-card:hover, .del-card:focus-visible {
+    border-color:color-mix(in srgb, var(--accent) 55%, var(--line));
+    box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    outline:none;
+  }
+  .del-card-pay {
+    grid-row:1 / span 2; min-width:4.5rem; text-align:center;
+    padding:10px 8px; border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .del-card-pay .pay-label { display:block; font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); }
+  .del-card-pay .pay-amt { display:block; font-size:1.35rem; font-weight:700; line-height:1.2; margin-top:2px; }
+  .del-card-pay .pay-amt .dia { opacity:.85; margin-right:2px; }
+  .del-card-body h3 { margin:0 0 4px; font-size:1rem; }
+  .del-card-body .meta { margin:0; }
+  .del-card-actions { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
   .del-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
   .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
-  #dropoff-custom[hidden], #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden] { display:none !important; }
+  .del-detail { border:1px solid var(--line); border-radius:10px; padding:18px 20px; background:var(--panel); }
+  .del-detail-pay {
+    display:inline-flex; align-items:baseline; gap:6px; margin:8px 0 14px;
+    padding:8px 14px; border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 18%, transparent); font-size:1.25rem; font-weight:700;
+  }
+  .del-detail dl { display:grid; grid-template-columns:140px 1fr; gap:8px 12px; margin:0 0 16px; }
+  .del-detail dt { color:var(--dim); margin:0; }
+  .del-detail dd { margin:0; }
+  .del-detail-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  #dropoff-custom[hidden],
+  #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden],
+  #panel-detail[hidden], #tabs[hidden] { display:none !important; }
 </style>
 </head>
 <body class="settings-page">
@@ -32,12 +69,17 @@
     <p>Deliveries are in private beta. Ask a head admin for access.</p>
   </div>
   <div id="app" hidden>
-    <div class="del-tabs" id="tabs">
-      <button type="button" data-tab="mine" class="active">My deliveries</button>
-      <button type="button" data-tab="new">New delivery</button>
-      <button type="button" data-tab="board" id="tab-board" hidden>Courier board</button>
-      <button type="button" data-tab="apply" id="tab-apply">Apply to be a courier</button>
+    <div class="del-tabs" id="tabs" role="tablist">
+      <button type="button" data-tab="mine" class="active" role="tab" aria-selected="true">My deliveries</button>
+      <button type="button" data-tab="new" role="tab" aria-selected="false">New delivery</button>
+      <button type="button" data-tab="board" id="tab-board" hidden role="tab" aria-selected="false">Courier board</button>
+      <button type="button" data-tab="apply" id="tab-apply" role="tab" aria-selected="false">Apply to be a courier</button>
     </div>
+
+    <section id="panel-detail" hidden>
+      <p><button type="button" class="small" id="btn-back-list">&larr; Back</button></p>
+      <div id="detail-body"></div>
+    </section>
 
     <section id="panel-mine">
       <div id="mine-list"></div>
@@ -77,16 +119,17 @@
         <label style="display:block;margin-top:10px">Items summary
           <textarea id="items-summary" rows="2" placeholder="64 diamonds, 1 enchanted book…"></textarea>
         </label>
-        <div class="del-quote" id="quote-box" hidden></div>
-        <div class="del-actions">
-          <button type="button" class="small" id="btn-quote">Get quote</button>
-          <button type="button" class="primary" id="btn-create">Create & escrow</button>
+        <div class="del-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button type="button" class="primary" id="btn-create">Review quote &amp; create</button>
         </div>
       </div>
     </section>
 
     <section id="panel-board" hidden>
-      <div id="board-list"></div>
+      <h2 class="del-section-title" style="margin-top:0">Open for claim</h2>
+      <div id="board-open"></div>
+      <h2 class="del-section-title">My active jobs</h2>
+      <div id="board-mine"></div>
     </section>
 
     <section id="panel-apply" hidden>
@@ -96,7 +139,7 @@
         <label>Why should we accept you?
           <textarea id="apply-statement" rows="4" placeholder="IGN, experience, availability…"></textarea>
         </label>
-        <div class="del-actions">
+        <div class="del-actions" style="display:flex;gap:8px;margin-top:12px">
           <button type="button" class="primary" id="btn-apply">Submit application</button>
         </div>
       </div>
@@ -107,17 +150,31 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=47"></script>
+<script src="../app.js?v=48"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
 let pickupPos = [];
 let dropPos = [];
 let currentTab = "mine";
+let viewingJobId = null;
+
+function diaPay(amount) {
+  const n = Number(amount);
+  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  return `<span class="dia" aria-hidden="true">◆</span>${esc(s)}d`;
+}
 
 function showTab(name) {
   currentTab = name;
-  document.querySelectorAll(".del-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  viewingJobId = null;
+  document.getElementById("tabs").hidden = false;
+  document.getElementById("panel-detail").hidden = true;
+  document.querySelectorAll(".del-tabs button").forEach(b => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
   ["mine", "new", "board", "apply"].forEach(t => {
     const el = document.getElementById("panel-" + t);
     if (el) el.hidden = t !== name;
@@ -125,12 +182,22 @@ function showTab(name) {
   if (name === "mine") loadMine();
   if (name === "board") loadBoard();
   if (name === "new") refreshDropoffOptions();
+  const url = new URL(location.href);
+  if (url.searchParams.has("job")) {
+    url.searchParams.delete("job");
+    history.replaceState({}, "", url.pathname + url.search + url.hash);
+  }
 }
 
-document.getElementById("tabs").onclick = (e) => {
+document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
-  if (!btn) return;
+  if (!btn || btn.hidden) return;
+  e.preventDefault();
   showTab(btn.dataset.tab);
+});
+
+document.getElementById("btn-back-list").onclick = () => {
+  showTab(currentTab === "board" || (me && (me.is_courier || me.is_head)) ? currentTab : "mine");
 };
 
 function cityOptions() {
@@ -175,8 +242,7 @@ async function refreshDropoffOptions() {
 document.getElementById("drop-city").addEventListener("change", refreshDropoffOptions);
 document.getElementById("drop-city").addEventListener("blur", refreshDropoffOptions);
 document.getElementById("drop-po").addEventListener("change", () => {
-  const custom = document.getElementById("dropoff-custom");
-  custom.hidden = document.getElementById("drop-po").value !== "__custom__";
+  document.getElementById("dropoff-custom").hidden = document.getElementById("drop-po").value !== "__custom__";
 });
 
 function dropoffPayload() {
@@ -192,10 +258,8 @@ function dropoffPayload() {
   };
 }
 
-function paintDelivery(d, opts) {
+function jobActionsHtml(d, opts) {
   const o = opts || {};
-  const coords = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
-  const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
   let actions = "";
   if (o.board && d.status === "OPEN_FOR_CLAIM") {
     actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
@@ -212,17 +276,76 @@ function paintDelivery(d, opts) {
   if ((d.sender_id === me.id || me.is_head) && (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")) {
     actions += `<button type="button" class="small" data-act="cancel" data-id="${d.id}">Cancel / refund</button>`;
   }
-  return `<article class="del-card" id="job-${d.id}">
-    <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
-    <p class="meta">${esc(coords)} · ${esc(d.dropoff_city || "")} · ${d.blocks_distance} blocks
-      · <a href="${mapUrl}" target="_blank" rel="noopener">map</a>
-      ${["CLAIMED","IN_TRANSIT"].includes(d.status) ? ` · <button type="button" class="small" data-act="track" data-id="${d.id}">live path</button>` : ""}
-    </p>
-    <p class="meta">Pay courier ${d.courier_payout}d · Fee ${d.pfa_fee}d · Charged ${d.total_charged}d</p>
-    ${d.items_summary ? `<p>${esc(d.items_summary)}</p>` : ""}
-    <pre class="meta" id="track-${d.id}" hidden style="max-height:120px;overflow:auto"></pre>
-    <div class="del-actions">${actions}</div>
+  return actions;
+}
+
+function paintJobCard(d, opts) {
+  const o = opts || {};
+  const route = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
+  const pay = o.courierView ? d.courier_payout : d.total_charged;
+  const payLabel = o.courierView ? "Pay" : "Total";
+  const actions = jobActionsHtml(d, o);
+  return `<article class="del-card" tabindex="0" role="button" data-open-job="${d.id}" id="job-${d.id}" aria-label="Open job ${esc(d.type)}">
+    <div class="del-card-pay">
+      <span class="pay-label">${payLabel}</span>
+      <span class="pay-amt">${diaPay(pay)}</span>
+    </div>
+    <div class="del-card-body">
+      <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
+      <p class="meta">${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
+      <p class="meta">${esc(route)}</p>
+      ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
+      ${!o.courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
+    </div>
+    ${actions ? `<div class="del-card-actions">${actions}</div>` : ""}
   </article>`;
+}
+
+function paintDetail(d) {
+  const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
+  const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" });
+  const showCourierPay = me.is_courier || me.is_head || d.courier_id === me.id;
+  return `<div class="del-detail" id="job-${d.id}">
+    <p class="meta">Job · <code>${esc(d.id)}</code></p>
+    <h2 style="margin:4px 0 0">${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h2>
+    <div class="del-detail-pay" title="Courier payout">Pay: ${diaPay(d.courier_payout)}</div>
+    <dl>
+      <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
+      <dt>City</dt><dd>${esc(d.dropoff_city || "—")}${d.dropoff_label ? ` · ${esc(d.dropoff_label)}` : ""}</dd>
+      <dt>Distance</dt><dd>${d.blocks_distance} blocks</dd>
+      <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
+      <dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>
+      <dt>Item cost</dt><dd>${diaPay(d.item_cost || 0)}</dd>
+      <dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>
+      ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
+      ${showCourierPay && ["CLAIMED","IN_TRANSIT"].includes(d.status) ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
+    </dl>
+    <div class="del-detail-actions">${actions}</div>
+  </div>`;
+}
+
+async function openJobDetail(id, { push = true } = {}) {
+  viewingJobId = id;
+  document.getElementById("tabs").hidden = true;
+  ["mine", "new", "board", "apply"].forEach(t => {
+    const el = document.getElementById("panel-" + t);
+    if (el) el.hidden = true;
+  });
+  const panel = document.getElementById("panel-detail");
+  const body = document.getElementById("detail-body");
+  panel.hidden = false;
+  body.innerHTML = `<p class="meta">Loading…</p>`;
+  const r = await callFn("deliveries", { action: "get", delivery_id: id });
+  if (!r.ok) {
+    body.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
+    return;
+  }
+  body.innerHTML = paintDetail(r.data.delivery);
+  if (push) {
+    const url = new URL(location.href);
+    url.searchParams.set("job", id);
+    history.pushState({ job: id }, "", url.pathname + url.search + url.hash);
+  }
 }
 
 async function loadMine() {
@@ -230,71 +353,142 @@ async function loadMine() {
   const el = document.getElementById("mine-list");
   if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
   const rows = r.data.deliveries || [];
-  el.innerHTML = rows.length ? rows.map(d => paintDelivery(d)).join("") : `<p class="meta">No deliveries yet.</p>`;
+  el.innerHTML = rows.length
+    ? rows.map(d => paintJobCard(d, { courierView: d.courier_id === me.id && d.sender_id !== me.id }))
+        .join("")
+    : `<p class="meta">No deliveries yet.</p>`;
 }
 
 async function loadBoard() {
-  const r = await callFn("deliveries", { action: "list", scope: "board" });
-  const el = document.getElementById("board-list");
-  if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
-  const rows = r.data.deliveries || [];
-  el.innerHTML = rows.length ? rows.map(d => paintDelivery(d, { board: true })).join("") : `<p class="meta">No open jobs.</p>`;
+  const [openR, mineR] = await Promise.all([
+    callFn("deliveries", { action: "list", scope: "board" }),
+    callFn("deliveries", { action: "list", scope: "courier" })
+  ]);
+  const openEl = document.getElementById("board-open");
+  const mineEl = document.getElementById("board-mine");
+  if (!openR.ok) {
+    openEl.innerHTML = `<p class="msg err">${esc(openR.message)}</p>`;
+  } else {
+    const rows = openR.data.deliveries || [];
+    openEl.innerHTML = rows.length
+      ? rows.map(d => paintJobCard(d, { board: true, courierView: true })).join("")
+      : `<p class="meta">No open jobs right now.</p>`;
+  }
+  if (!mineR.ok) {
+    mineEl.innerHTML = `<p class="msg err">${esc(mineR.message)}</p>`;
+  } else {
+    const active = (mineR.data.deliveries || []).filter(d =>
+      ["CLAIMED", "IN_TRANSIT"].includes(d.status)
+    );
+    mineEl.innerHTML = active.length
+      ? active.map(d => paintJobCard(d, { courierView: true })).join("")
+      : `<p class="meta">No active jobs. Claim one above — it stays here until you finish.</p>`;
+  }
 }
 
 document.getElementById("app").addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-act]");
-  if (!btn) return;
-  const id = btn.dataset.id;
-  const act = btn.dataset.act;
-  if (act === "track") {
-    const pre = document.getElementById("track-" + id);
-    const r = await callFn("deliveries", { action: "track", delivery_id: id });
+  const actBtn = e.target.closest("[data-act]");
+  if (actBtn) {
+    e.stopPropagation();
+    const id = actBtn.dataset.id;
+    const act = actBtn.dataset.act;
+    if (act === "track") {
+      const pre = document.getElementById("track-" + id);
+      const r = await callFn("deliveries", { action: "track", delivery_id: id });
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      const rows = r.data.pings || [];
+      pre.hidden = false;
+      pre.textContent = rows.length
+        ? rows.map(p => `${p.created_at}  ${p.x},${p.y},${p.z}`).join("\n")
+        : "(no pings yet — courier mod heartbeat)";
+      return;
+    }
+    const map = { claim: "claim", start: "start", finish: "finish", ready: "mark_ready", cancel: "cancel" };
+    if (!map[act]) return;
+    actBtn.disabled = true;
+    const r = await callFn("deliveries", { action: map[act], delivery_id: id });
+    actBtn.disabled = false;
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-    const rows = r.data.pings || [];
-    pre.hidden = false;
-    pre.textContent = rows.length
-      ? rows.map(p => `${p.created_at}  ${p.x},${p.y},${p.z}`).join("\n")
-      : "(no pings yet — courier mod heartbeat)";
+    if (act === "claim") {
+      setMsg(msg, "Job claimed — it’s under My active jobs. Opening details…", "ok");
+      currentTab = "board";
+      await openJobDetail(id);
+      return;
+    }
+    setMsg(msg, "Updated.", "ok");
+    if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+    else if (currentTab === "board") loadBoard();
+    else loadMine();
     return;
   }
-  const map = { claim: "claim", start: "start", finish: "finish", ready: "mark_ready", cancel: "cancel" };
-  btn.disabled = true;
-  const r = await callFn("deliveries", { action: map[act], delivery_id: id });
-  btn.disabled = false;
-  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-  setMsg(msg, "Updated.", "ok");
-  if (currentTab === "board") loadBoard(); else loadMine();
+
+  const card = e.target.closest("[data-open-job]");
+  if (card && !e.target.closest("a, button")) {
+    openJobDetail(card.dataset.openJob);
+  }
 });
 
-document.getElementById("btn-quote").onclick = async () => {
-  const pickup = document.getElementById("pickup-po").value;
-  if (!pickup) { setMsg(msg, "Pick a pickup P.O.", "err"); return; }
-  const r = await callFn("deliveries", {
-    action: "quote",
-    pickup_po_box_id: pickup,
-    ...dropoffPayload()
-  });
-  const box = document.getElementById("quote-box");
-  if (!r.ok) { setMsg(msg, r.message, "err"); box.hidden = true; return; }
-  const q = r.data.quote;
-  box.hidden = false;
-  box.innerHTML = `<strong>Quote</strong>: ${q.blocks} blocks · courier ${q.courier_payout}d · PFA fee ${q.pfa_fee}d · <strong>total ${q.total_charged}d</strong> (mock Monument escrow)`;
-};
+document.getElementById("app").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const card = e.target.closest("[data-open-job]");
+  if (!card || e.target.closest("button, a, input, select, textarea")) return;
+  e.preventDefault();
+  openJobDetail(card.dataset.openJob);
+});
+
+window.addEventListener("popstate", () => {
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) openJobDetail(job, { push: false });
+  else showTab(currentTab || "mine");
+});
+
+function quoteBreakdownHtml(q) {
+  return `<strong>Price breakdown</strong><br>
+    Distance: ${esc(String(q.blocks))} blocks<br>
+    Courier pay: ${diaPay(q.courier_payout)}<br>
+    PFA fee: ${diaPay(q.pfa_fee)}<br>
+    ${q.item_cost ? `Item cost: ${diaPay(q.item_cost)}<br>` : ""}
+    <strong>Total charged: ${diaPay(q.total_charged)}</strong><br>
+    <span class="meta">Mock Monument escrow — accept to create the job.</span>`;
+}
 
 document.getElementById("btn-create").onclick = async () => {
   const pickup = document.getElementById("pickup-po").value;
   if (!pickup) { setMsg(msg, "Pick a pickup P.O.", "err"); return; }
+  const drop = dropoffPayload();
+  if (!drop.dropoff_city) { setMsg(msg, "Enter a drop-off city.", "err"); return; }
+  setMsg(msg, "Getting quote…");
+  const qr = await callFn("deliveries", {
+    action: "quote",
+    pickup_po_box_id: pickup,
+    ...drop
+  });
+  if (!qr.ok) { setMsg(msg, qr.message, "err"); return; }
+  setMsg(msg, "");
+  const q = qr.data.quote;
+  const ok = await confirmModal({
+    title: "Accept delivery quote?",
+    html: true,
+    body: quoteBreakdownHtml(q),
+    confirmLabel: "Accept & escrow",
+    cancelLabel: "Back"
+  });
+  if (!ok) return;
   setMsg(msg, "Creating…");
   const r = await callFn("deliveries", {
     action: "create_p2p",
     pickup_po_box_id: pickup,
     receiver_username: document.getElementById("recv").value.trim(),
     items_summary: document.getElementById("items-summary").value.trim(),
-    ...dropoffPayload()
+    ...drop
   });
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
   setMsg(msg, "Created. Escrow funded. Mark ready after you deposit items.", "ok");
-  showTab("mine");
+  const id = r.data.delivery && r.data.delivery.id;
+  if (id) {
+    currentTab = "mine";
+    await openJobDetail(id);
+  } else showTab("mine");
 };
 
 document.getElementById("btn-apply").onclick = async () => {
@@ -334,8 +528,8 @@ async function load() {
   }
   const job = new URLSearchParams(location.search).get("job");
   if (job) {
-    showTab(me.is_courier ? "board" : "mine");
-    setTimeout(() => document.getElementById("job-" + job)?.scrollIntoView({ behavior: "smooth" }), 400);
+    currentTab = (me.is_courier || me.is_head) ? "board" : "mine";
+    await openJobDetail(job, { push: false });
   } else {
     showTab("mine");
   }

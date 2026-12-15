@@ -89,7 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=47"></script>
+<script src="../app.js?v=48"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -715,49 +715,14 @@ document.querySelector("main").addEventListener("click", async e => {
     if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
     const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
     if (!listing) return;
-    let cityStr = (me.default_dropoff_city || "").trim();
-    if (!cityStr) {
-      cityStr = String(await promptModal({ title: "Drop-off city", label: "City", defaultValue: "" }) || "").trim();
-    }
-    if (!cityStr) { setMsg(msg, "City required.", "err"); return; }
-    const pos = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city: cityStr });
-    if (!pos.ok) { setMsg(msg, pos.message, "err"); return; }
-    const boxes = pos.data.po_boxes || [];
-    let payload = { action: "create_store_order", listing_id: listing.id, dropoff_city: cityStr };
-    if (boxes.length) {
-      const labels = boxes.map((p, i) => `${i + 1}. ${p.code} — ${p.name}`).join("\n");
-      const pick = await promptModal({
-        title: "Select your P.O. Box",
-        label: "Number (or 0 for custom coords)",
-        defaultValue: "1",
-        body: labels
-      });
-      if (pick == null) return;
-      const n = Number(pick);
-      if (n > 0 && boxes[n - 1]) payload.dropoff_po_box_id = boxes[n - 1].id;
-      else {
-        const xyz = await promptModal({ title: "Mailbox coords", label: "x,y,z", defaultValue: "" });
-        if (!xyz) return;
-        const parts = String(xyz).split(",").map(s => Number(s.trim()));
-        if (parts.length < 3 || parts.some(x => !Number.isFinite(x))) { setMsg(msg, "Bad coords.", "err"); return; }
-        payload.dropoff_x = parts[0]; payload.dropoff_y = parts[1]; payload.dropoff_z = parts[2];
-      }
-    } else {
-      const xyz = await promptModal({ title: "No P.O. in city — mailbox coords", label: "x,y,z", defaultValue: "" });
-      if (!xyz) return;
-      const parts = String(xyz).split(",").map(s => Number(s.trim()));
-      if (parts.length < 3 || parts.some(x => !Number.isFinite(x))) { setMsg(msg, "Bad coords.", "err"); return; }
-      payload.dropoff_x = parts[0]; payload.dropoff_y = parts[1]; payload.dropoff_z = parts[2];
-    }
-    if (shop && shop.delivery_opt_in) {
-      const pickups = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
-      const pubs = (pickups.ok && pickups.data.po_boxes) || [];
-      if (pubs.length) payload.pickup_po_box_id = pubs[0].id;
-    }
-    setMsg(msg, "Placing order…");
-    const r = await callFn("deliveries", payload);
-    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-    setMsg(msg, "Order placed (mock escrow). Open Deliveries to track.", "ok");
+    const result = await openStoreDeliveryOrderModal({ listing, shop, profile: me });
+    if (result.cancelled) return;
+    if (!result.ok) { setMsg(msg, result.message || "Order failed.", "err"); return; }
+    const id = result.delivery && result.delivery.id;
+    setMsg(msg, id
+      ? `Order placed (mock escrow). Opening job…`
+      : "Order placed (mock escrow). Open Deliveries to track.", "ok");
+    if (id) location.href = pageHref("deliveries") + "?job=" + encodeURIComponent(id);
     return;
   }
   if (act === "jump-feedback") {
