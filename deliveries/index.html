@@ -40,6 +40,21 @@
   .del-card-body .meta { margin:0; }
   .del-card-actions { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
   .del-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+  .del-form-block { margin:0 0 18px; }
+  .del-form-block h3 { margin:0 0 10px; font-size:1.05rem; }
+  .del-form-row {
+    display:grid; gap:12px 16px;
+    grid-template-columns:1fr 1fr;
+    align-items:end;
+  }
+  @media (max-width:560px) {
+    .del-form-row { grid-template-columns:1fr; }
+  }
+  .del-form-row label { display:flex; flex-direction:column; gap:4px; margin:0; font-size:.92rem; color:var(--dim); }
+  .del-form-row input, .del-form-row select, .del-form-block textarea {
+    width:100%; box-sizing:border-box; font:inherit; color:var(--text);
+  }
+  .del-form-block > label { display:flex; flex-direction:column; gap:4px; font-size:.92rem; color:var(--dim); }
   .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
   .del-detail { border:1px solid var(--line); border-radius:10px; padding:18px 20px; background:var(--panel); }
   .del-detail-pay {
@@ -89,52 +104,58 @@
 
     <section id="panel-new" hidden>
       <div class="panel">
-        <h2 style="margin-top:0">Custom P2P delivery</h2>
-        <p class="meta">Deposit items at a pickup P.O. (or custom chest), then mark ready so couriers can claim.</p>
-        <label>Receiver username (optional)
-          <input id="recv" type="text" placeholder="receiver1" autocomplete="off" style="width:100%;max-width:320px">
-        </label>
-        <h3>Pickup</h3>
-        <div class="del-grid">
-          <label>City
-            <input id="pickup-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
-          </label>
-          <label>P.O. Box in that city
-            <select id="pickup-po"><option value="">Enter a city first</option></select>
-          </label>
-        </div>
-        <div id="pickup-custom" hidden>
-          <p class="meta">No registered pickup P.O. in that city — enter chest / drop coordinates.</p>
-          <div class="del-grid">
-            <label>Label <input id="pickup-label" type="text" placeholder="My deposit chest"></label>
-            <label>X <input id="pickup-x" type="number"></label>
-            <label>Y <input id="pickup-y" type="number" value="64"></label>
-            <label>Z <input id="pickup-z" type="number"></label>
-          </div>
-        </div>
-        <h3>Drop-off</h3>
-        <div class="del-grid">
-          <label>City
-            <input id="drop-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
-          </label>
-          <label>Your P.O. Box in that city
-            <select id="drop-po"><option value="">Enter a city first</option></select>
-          </label>
-        </div>
+        <h2 style="margin-top:0">New delivery</h2>
         <datalist id="city-list"></datalist>
-        <div id="dropoff-custom" hidden>
-          <p class="meta">No registered drop-off P.O. in that city — enter mailbox coordinates.</p>
-          <div class="del-grid">
-            <label>Label <input id="drop-label" type="text" placeholder="My mailbox"></label>
-            <label>X <input id="drop-x" type="number"></label>
-            <label>Y <input id="drop-y" type="number" value="64"></label>
-            <label>Z <input id="drop-z" type="number"></label>
+
+        <div class="del-form-block">
+          <h3>Pickup</h3>
+          <div class="del-form-row">
+            <label>City
+              <input id="pickup-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
+            </label>
+            <label>P.O. Box
+              <select id="pickup-po"><option value="">Enter a city first</option></select>
+            </label>
+          </div>
+          <div id="pickup-custom" hidden style="margin-top:10px">
+            <p class="meta">No registered pickup P.O. — enter label and coordinates.</p>
+            <div class="del-grid">
+              <label>Label <input id="pickup-label" type="text" placeholder="Deposit chest"></label>
+              <label>X <input id="pickup-x" type="number"></label>
+              <label>Y <input id="pickup-y" type="number" value="64"></label>
+              <label>Z <input id="pickup-z" type="number"></label>
+            </div>
           </div>
         </div>
-        <label style="display:block;margin-top:10px">Items summary
-          <textarea id="items-summary" rows="2" placeholder="64 diamonds, 1 enchanted book…"></textarea>
-        </label>
-        <div class="del-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+
+        <div class="del-form-block">
+          <h3>Drop-off</h3>
+          <div class="del-form-row">
+            <label>City
+              <input id="drop-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
+            </label>
+            <label>P.O. Box
+              <select id="drop-po"><option value="">Enter a city first</option></select>
+            </label>
+          </div>
+          <div id="dropoff-custom" hidden style="margin-top:10px">
+            <p class="meta">No registered drop-off P.O. — enter label and coordinates.</p>
+            <div class="del-grid">
+              <label>Label <input id="drop-label" type="text" placeholder="Mailbox"></label>
+              <label>X <input id="drop-x" type="number"></label>
+              <label>Y <input id="drop-y" type="number" value="64"></label>
+              <label>Z <input id="drop-z" type="number"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="del-form-block">
+          <label>Items summary
+            <textarea id="items-summary" rows="3" placeholder="64 diamonds, 1 enchanted book…"></textarea>
+          </label>
+        </div>
+
+        <div class="del-actions" style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="primary" id="btn-create">Create</button>
         </div>
       </div>
@@ -530,7 +551,6 @@ document.getElementById("btn-create").onclick = async () => {
   setMsg(msg, "Placing order…");
   const r = await callFn("deliveries", {
     action: "create_p2p",
-    receiver_username: document.getElementById("recv").value.trim(),
     items_summary: document.getElementById("items-summary").value.trim(),
     ...pickup,
     ...drop
