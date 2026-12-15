@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=58"></script>
+<script src="../app.js?v=59"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -380,19 +380,36 @@ function dropoffPayload() {
   };
 }
 
+function isStoreDelivery(d) {
+  return !!(d && (d.type === "STORE_BUY" || d.type === "STORE_DROP" || d.self_delivery));
+}
+function iAmCourierOn(d) {
+  return !!(d && me && d.courier_id === me.id);
+}
+function canClaimJob(d) {
+  if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
+  // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
+  if (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id) return false;
+  return !!(me.is_courier || me.is_head);
+}
 function jobActionsHtml(d, opts) {
   const o = opts || {};
   let actions = "";
-  if (o.board && d.status === "OPEN_FOR_CLAIM") {
+  if (o.board && canClaimJob(d)) {
     actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
   }
-  if ((d.courier_id === me.id || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+  if ((iAmCourierOn(d) || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
   }
   if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
     actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
   }
-  if ((d.sender_id === me.id || me.is_head) && (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")) {
+  // Store deliveries are not cancellable/refundable.
+  if (
+    !isStoreDelivery(d) &&
+    (d.sender_id === me.id || me.is_head) &&
+    (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")
+  ) {
     actions += `<button type="button" class="small" data-act="cancel" data-id="${d.id}">Cancel / refund</button>`;
   }
   return actions;
@@ -400,8 +417,10 @@ function jobActionsHtml(d, opts) {
 
 function paintJobCard(d, opts) {
   const o = opts || {};
-  const pay = o.courierView ? d.courier_payout : d.total_charged;
-  const payLabel = o.courierView ? "Pay" : "Cost";
+  // Courier (incl. shop owner delivering) sees Pay; buyers see Cost.
+  const courierView = o.courierView != null ? !!o.courierView : iAmCourierOn(d);
+  const pay = courierView ? d.courier_payout : d.total_charged;
+  const payLabel = courierView ? "Pay" : "Cost";
   const actions = jobActionsHtml(d, o);
   const href = `?job=${encodeURIComponent(d.id)}`;
   // Plain text in the card link (no nested <a>); shop link lives outside.
@@ -421,7 +440,7 @@ function paintJobCard(d, opts) {
         <p class="meta">Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
         <p class="meta">Pickup ${pickupText}</p>
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
-        ${!o.courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
+        ${!courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
       </div>
     </a>
     <div class="del-card-actions">${shopLink}${actions || ""}</div>
@@ -493,17 +512,20 @@ function placeLine(city, label, x, y, z, opts) {
 
 function paintDetail(d) {
   const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
-  const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" });
-  const showCourierPay = me.is_courier || me.is_head || d.courier_id === me.id;
+  const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" && canClaimJob(d) });
+  const showCourierPay = me.is_courier || me.is_head || iAmCourierOn(d);
   const showBilling =
     me.is_head ||
     d.sender_id === me.id ||
     d.receiver_id === me.id ||
     d.seller_id === me.id;
   const itemCost = Number(d.item_cost) || 0;
-  const payHero = showBilling && (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id)
-    ? { label: "Cost", amt: d.total_charged }
-    : { label: "Pay", amt: d.courier_payout };
+  // Seller/courier delivering the job sees Pay; buyer/receiver sees Cost.
+  const payHero = iAmCourierOn(d)
+    ? { label: "Pay", amt: d.courier_payout }
+    : (d.sender_id === me.id || d.receiver_id === me.id)
+      ? { label: "Cost", amt: d.total_charged }
+      : { label: "Pay", amt: d.courier_payout };
   const stage = jobStageInfo(d);
   const showLive =
     showCourierPay ||
@@ -613,7 +635,7 @@ async function loadMine() {
   const rows = r.data.deliveries || [];
   const active = rows.filter(d => ACTIVE_STATUSES.includes(d.status));
   const past = rows.filter(d => !ACTIVE_STATUSES.includes(d.status));
-  const card = d => paintJobCard(d, { courierView: d.courier_id === me.id && d.sender_id !== me.id });
+  const card = d => paintJobCard(d, { courierView: iAmCourierOn(d) });
   activeEl.innerHTML = active.length
     ? active.map(card).join("")
     : `<p class="meta">No active deliveries.</p>`;
