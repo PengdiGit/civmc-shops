@@ -19,8 +19,9 @@
   <div id="notifications" class="owner-alerts dash-notifications" hidden></div>
 
   <div class="panel" id="owner-global-prefs" style="margin:14px 0 18px" hidden>
-    <h2 style="margin-top:0;font-size:1.1rem">All shops</h2>
-    <div id="auto-stock-all-wrap" hidden style="margin-bottom:16px">
+    <h2 style="margin-top:0;font-size:1.15rem">Shop settings</h2>
+    <p class="meta" style="margin:0 0 14px">These apply to every shop you own.</p>
+    <div id="auto-stock-all-wrap" hidden style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--line)">
       <label class="settings-toggle" style="display:flex;align-items:center;gap:10px;cursor:pointer">
         <input type="checkbox" id="auto-stock-all">
         <span><strong>Auto stock updates</strong> — apply to every shop you own</span>
@@ -321,11 +322,15 @@ function syncSelfDeliveryPricingUi() {
 
 async function setupOwnerGlobalPrefs() {
   const wrap = document.getElementById("owner-global-prefs");
+  if (!wrap) return;
   const profile = me.profile || me;
-  let show = false;
+  const showAuto = autoStockUi();
+  const showDelivery = typeof canUseDeliveries === "function" && canUseDeliveries(profile);
+  // Always unhide the shell first so a prefs API failure can't leave the whole block invisible.
+  wrap.hidden = !(showAuto || showDelivery);
+  if (wrap.hidden) return;
 
-  if (autoStockUi()) {
-    show = true;
+  if (showAuto) {
     document.getElementById("auto-stock-all-wrap").hidden = false;
     const on = profile.auto_stock_all_shops !== false;
     document.getElementById("auto-stock-all").checked = on;
@@ -344,16 +349,18 @@ async function setupOwnerGlobalPrefs() {
     };
   }
 
-  if (canUseDeliveries(profile)) {
-    show = true;
+  if (showDelivery) {
     document.getElementById("self-delivery-wrap").hidden = false;
-    const pr = await callFn("deliveries", { action: "get_owner_delivery_prefs" });
-    const prefs = (pr.ok && pr.data.prefs) || {
+    let prefs = {
       self_delivery_enabled: !!profile.self_delivery_enabled,
       self_delivery_pricing_mode: profile.self_delivery_pricing_mode || "formula",
       self_delivery_flat_fee: profile.self_delivery_flat_fee || 0,
       self_delivery_formula_pct: profile.self_delivery_formula_pct ?? 100
     };
+    try {
+      const pr = await callFn("deliveries", { action: "get_owner_delivery_prefs" });
+      if (pr.ok && pr.data && pr.data.prefs) prefs = pr.data.prefs;
+    } catch (_) { /* keep local defaults */ }
     document.getElementById("self-delivery-enabled").checked = !!prefs.self_delivery_enabled;
     const mode = prefs.self_delivery_pricing_mode || "formula";
     const radio = document.querySelector(`input[name="sd-mode"][value="${mode}"]`);
@@ -381,8 +388,6 @@ async function setupOwnerGlobalPrefs() {
       setMsg(sdMsg, "Saved.", "ok");
     };
   }
-
-  wrap.hidden = !show;
 }
 
 function refreshNewIconPrev() {
