@@ -3089,6 +3089,28 @@ function clearBasket() {
 function basketLineKey(listingId) {
   return String(listingId);
 }
+/** Packs of a listing currently in the basket (0 if absent). */
+function basketQuantity(listingId) {
+  const line = readBasket().items.find(it => basketLineKey(it.listing_id) === basketLineKey(listingId));
+  if (!line) return 0;
+  return Math.max(1, Math.floor(Number(line.quantity) || 1));
+}
+/**
+ * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
+ */
+function basketQtyControlHtml(listingId) {
+  const id = esc(String(listingId));
+  const qty = basketQuantity(listingId);
+  if (qty <= 0) {
+    return `<button type="button" class="small primary" data-act="add-basket" data-id="${id}" title="Add to delivery basket">Add to basket</button>`;
+  }
+  return `<span class="basket-qty-control" data-listing-id="${id}">
+    <button type="button" class="small basket-qty-btn" data-act="basket-dec" data-id="${id}" aria-label="Decrease quantity">−</button>
+    <input type="number" class="basket-qty-input" min="1" step="1" value="${qty}" data-id="${id}" aria-label="Basket quantity">
+    <button type="button" class="small basket-qty-btn" data-act="basket-inc" data-id="${id}" aria-label="Increase quantity">+</button>
+    <button type="button" class="small" data-act="basket-remove" data-id="${id}" title="Remove from basket">Remove</button>
+  </span>`;
+}
 /**
  * Add a listing to the delivery basket. Returns { ok, message, basket }.
  */
