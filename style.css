@@ -3999,6 +3999,16 @@ a[data-basket-link].has-items{color:var(--accent)}
 .basket-qty-input,.bk-qty.basket-qty-input{
   width:3.2rem;text-align:center;padding:.35rem .25rem;
   border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);color:var(--text);
+  /* Plain field — qty is stepped with the − / + buttons, not native spinners. */
+  -moz-appearance:textfield;
+  appearance:textfield;
+}
+.basket-qty-input::-webkit-outer-spin-button,
+.basket-qty-input::-webkit-inner-spin-button,
+.bk-qty.basket-qty-input::-webkit-outer-spin-button,
+.bk-qty.basket-qty-input::-webkit-inner-spin-button{
+  -webkit-appearance:none;
+  margin:0;
 }
 .btns-end .basket-qty-control{margin-left:2px}
 .basket-job-quote{padding:10px 0;border-top:1px solid var(--line)}
