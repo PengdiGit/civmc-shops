@@ -198,9 +198,13 @@ async function paintNotifications() {
     </div>`;
   });
   others.forEach(n => {
+    const p = n.payload || {};
+    const body = n.type === "delivery"
+      ? `<b>${esc(p.title || "Delivery")}</b> — ${esc(p.body || "")}`
+      : esc(JSON.stringify(p));
     html += `<div class="owner-alert" data-note="${n.id}">
       <span class="tag">${esc(n.type)}</span>
-      <span class="owner-alert-body">${esc(JSON.stringify(n.payload || {}))}</span>
+      <span class="owner-alert-body">${body}</span>
       <button type="button" class="small" data-act="note-read" data-note="${n.id}">Dismiss</button>
     </div>`;
   });

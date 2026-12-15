@@ -330,7 +330,17 @@ create policy "courier_apps_own" on courier_applications
 drop policy if exists "telemetry_staff_or_self" on telemetry_logs;
 create policy "telemetry_staff_or_self" on telemetry_logs
   for select to authenticated
-  using (courier_id = auth.uid() or (select is_head()) or (select is_admin()));
+  using (
+    courier_id = auth.uid()
+    or (select is_head())
+    or (select is_admin())
+    or exists (
+      select 1 from deliveries d
+      where d.id = delivery_id
+        and (d.sender_id = auth.uid() or d.receiver_id = auth.uid() or d.seller_id = auth.uid())
+        and event_type = 'PING'
+    )
+  );
 
 drop policy if exists "admin_warnings_head" on admin_warnings;
 create policy "admin_warnings_head" on admin_warnings

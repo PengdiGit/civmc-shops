@@ -195,6 +195,7 @@ function dropoffPayload() {
 function paintDelivery(d, opts) {
   const o = opts || {};
   const coords = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
+  const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
   let actions = "";
   if (o.board && d.status === "OPEN_FOR_CLAIM") {
     actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
@@ -213,9 +214,13 @@ function paintDelivery(d, opts) {
   }
   return `<article class="del-card" id="job-${d.id}">
     <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
-    <p class="meta">${esc(coords)} · ${esc(d.dropoff_city || "")} · ${d.blocks_distance} blocks</p>
+    <p class="meta">${esc(coords)} · ${esc(d.dropoff_city || "")} · ${d.blocks_distance} blocks
+      · <a href="${mapUrl}" target="_blank" rel="noopener">map</a>
+      ${["CLAIMED","IN_TRANSIT"].includes(d.status) ? ` · <button type="button" class="small" data-act="track" data-id="${d.id}">live path</button>` : ""}
+    </p>
     <p class="meta">Pay courier ${d.courier_payout}d · Fee ${d.pfa_fee}d · Charged ${d.total_charged}d</p>
     ${d.items_summary ? `<p>${esc(d.items_summary)}</p>` : ""}
+    <pre class="meta" id="track-${d.id}" hidden style="max-height:120px;overflow:auto"></pre>
     <div class="del-actions">${actions}</div>
   </article>`;
 }
@@ -241,6 +246,17 @@ document.getElementById("app").addEventListener("click", async (e) => {
   if (!btn) return;
   const id = btn.dataset.id;
   const act = btn.dataset.act;
+  if (act === "track") {
+    const pre = document.getElementById("track-" + id);
+    const r = await callFn("deliveries", { action: "track", delivery_id: id });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    const rows = r.data.pings || [];
+    pre.hidden = false;
+    pre.textContent = rows.length
+      ? rows.map(p => `${p.created_at}  ${p.x},${p.y},${p.z}`).join("\n")
+      : "(no pings yet — courier mod heartbeat)";
+    return;
+  }
   const map = { claim: "claim", start: "start", finish: "finish", ready: "mark_ready", cancel: "cancel" };
   btn.disabled = true;
   const r = await callFn("deliveries", { action: map[act], delivery_id: id });

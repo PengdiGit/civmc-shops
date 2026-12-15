@@ -946,6 +946,28 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (action === "track") {
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Not found." }, 404);
+      const allowed =
+        me.is_head ||
+        me.is_admin ||
+        d.sender_id === me.id ||
+        d.receiver_id === me.id ||
+        d.seller_id === me.id ||
+        d.courier_id === me.id;
+      if (!allowed) return json({ error: "Forbidden." }, 403);
+      const { data: pings } = await admin
+        .from("telemetry_logs")
+        .select("x,y,z,dimension,created_at")
+        .eq("delivery_id", id)
+        .eq("event_type", "PING")
+        .order("created_at", { ascending: true })
+        .limit(300);
+      return json({ pings: pings || [] });
+    }
+
     if (action === "admin_warnings") {
       if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
       const { data, error } = await admin
