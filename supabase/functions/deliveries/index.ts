@@ -21,7 +21,19 @@ type Settings = {
   sla_finish_hours: number;
   refund_days: number;
   shared_pickup_namelayer: string;
+  pickup_radius_blocks?: number;
+  dropoff_radius_blocks?: number;
+  sla_after_pickup_minutes?: number;
 };
+
+const STAFF_ALERT_USERNAMES = ["pengdidc", "not_pengdi"];
+
+function pickupRadius(settings: Settings) {
+  return Number(settings.pickup_radius_blocks) || 150;
+}
+function dropoffRadius(settings: Settings) {
+  return Number(settings.dropoff_radius_blocks) || 150;
+}
 
 type Profile = {
   id: string;
@@ -439,6 +451,169 @@ async function warn(
   });
 }
 
+async function dmStaff(admin: Admin, title: string, body: string) {
+  for (const username of STAFF_ALERT_USERNAMES) {
+    const { data: p } = await admin
+      .from("profiles")
+      .select("id, discord_id, username")
+      .eq("username", username)
+      .maybeSingle();
+    if (p?.id) {
+      await notifyUser(admin, p.id, title, body, { dm: true });
+    } else {
+      await discordChannelMessage(`**${title}** (@${username})\n${body}`);
+    }
+  }
+}
+
+async function markPickupArrived(admin: Admin, d: Record<string, unknown>, at = new Date()) {
+  if (d.pickup_arrived_at) return d;
+  const settings = await getSettings(admin);
+  const afterMin = Number(settings.sla_after_pickup_minutes) || 150;
+  // Finish window: max(claim+3h, now+2.5h) so total stays ~3h from claim when arrived late in the 30m window.
+  const claimAt = d.claimed_at ? new Date(String(d.claimed_at)) : at;
+  const fromClaim = new Date(claimAt.getTime() + Number(settings.sla_finish_hours) * 3600_000);
+  const fromNow = new Date(at.getTime() + afterMin * 60_000);
+  const finishDl = fromClaim.getTime() >= fromNow.getTime() ? fromClaim : fromNow;
+  const { data: updated } = await admin
+    .from("deliveries")
+    .update({
+      pickup_arrived_at: at.toISOString(),
+      status: "IN_TRANSIT",
+      started_at: d.started_at || at.toISOString(),
+      sla_finish_deadline: finishDl.toISOString(),
+      updated_at: at.toISOString(),
+    })
+    .eq("id", d.id)
+    .select("*")
+    .single();
+  await notifyUser(admin, d.sender_id as string, "Courier at pickup", `Job ${d.id} — courier reached pickup.`);
+  await notifyUser(admin, d.receiver_id as string, "Courier at pickup", `Job ${d.id} — courier reached pickup.`);
+  return updated || d;
+}
+
+async function markDropoffArrived(admin: Admin, d: Record<string, unknown>, at = new Date()) {
+  if (d.dropoff_arrived_at) return d;
+  const { data: updated } = await admin
+    .from("deliveries")
+    .update({
+      dropoff_arrived_at: at.toISOString(),
+      updated_at: at.toISOString(),
+    })
+    .eq("id", d.id)
+    .select("*")
+    .single();
+  await notifyUser(admin, d.sender_id as string, "Courier at drop-off", `Job ${d.id} — courier reached drop-off.`);
+  await notifyUser(admin, d.receiver_id as string, "Courier at drop-off", `Job ${d.id} — courier reached drop-off.`);
+  return updated || d;
+}
+
+async function recordCourierCoords(
+  admin: Admin,
+  deliveryId: string,
+  courierId: string,
+  x: number,
+  y: number,
+  z: number,
+  dimension?: string | null
+) {
+  const now = new Date().toISOString();
+  await admin
+    .from("deliveries")
+    .update({
+      last_courier_x: x,
+      last_courier_y: y,
+      last_courier_z: z,
+      last_courier_at: now,
+      updated_at: now,
+    })
+    .eq("id", deliveryId);
+  await admin.from("telemetry_logs").insert({
+    delivery_id: deliveryId,
+    courier_id: courierId,
+    event_type: "PING",
+    x,
+    y,
+    z,
+    dimension: dimension || null,
+  });
+}
+
+/** Apply proximity rules for an active job given courier coords. */
+async function applyCourierProximity(
+  admin: Admin,
+  d: Record<string, unknown>,
+  x: number,
+  y: number,
+  z: number,
+  settings: Settings
+) {
+  await recordCourierCoords(admin, String(d.id), String(d.courier_id), x, y, z);
+  let cur = { ...d, last_courier_x: x, last_courier_y: y, last_courier_z: z };
+  if (!cur.pickup_arrived_at && cur.pickup_x != null && cur.pickup_z != null) {
+    const dist = blocksDistance(x, z, Number(cur.pickup_x), Number(cur.pickup_z));
+    if (dist <= pickupRadius(settings)) {
+      cur = (await markPickupArrived(admin, cur)) as Record<string, unknown>;
+    }
+  }
+  if (cur.pickup_arrived_at && !cur.dropoff_arrived_at && cur.dropoff_x != null && cur.dropoff_z != null) {
+    const dist = blocksDistance(x, z, Number(cur.dropoff_x), Number(cur.dropoff_z));
+    if (dist <= dropoffRadius(settings)) {
+      cur = (await markDropoffArrived(admin, cur)) as Record<string, unknown>;
+    }
+  }
+  return cur;
+}
+
+async function unclaimMissedPickup(admin: Admin, d: Record<string, unknown>, now = new Date()) {
+  const courierId = d.courier_id ? String(d.courier_id) : null;
+  await admin
+    .from("deliveries")
+    .update({
+      status: "OPEN_FOR_CLAIM",
+      courier_id: null,
+      claimed_at: null,
+      started_at: null,
+      pickup_arrived_at: null,
+      dropoff_arrived_at: null,
+      sla_start_deadline: null,
+      sla_finish_deadline: null,
+      last_courier_x: null,
+      last_courier_y: null,
+      last_courier_z: null,
+      last_courier_at: null,
+      discord_notified_at: null,
+      updated_at: now.toISOString(),
+    })
+    .eq("id", d.id);
+
+  if (courierId) {
+    await admin.from("delivery_reclaim_bans").upsert({
+      delivery_id: d.id,
+      courier_id: courierId,
+      reason: "Missed 30m pickup window (not within radius)",
+    });
+    const { data: c } = await admin.from("profiles").select("courier_strikes").eq("id", courierId).single();
+    await admin
+      .from("profiles")
+      .update({ courier_strikes: (c?.courier_strikes || 0) + 1 })
+      .eq("id", courierId);
+    await warn(admin, "SLA_MISSED", `30m pickup missed; job ${d.id} reopened; reclaim banned`, {
+      courier_id: courierId,
+      delivery_id: String(d.id),
+    });
+    const jobUrl = `${siteBase()}/deliveries/?job=${d.id}`;
+    await notifyUser(
+      admin,
+      courierId,
+      "Job unclaimed — missed pickup",
+      `You didn’t reach pickup within 30 minutes. Job ${d.id} was released and you can’t reclaim it. ${jobUrl}`,
+      { dm: true }
+    );
+  }
+  await notifyOpenJob(admin, { ...d, status: "OPEN_FOR_CLAIM", courier_id: null, discord_notified_at: null });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
@@ -737,15 +912,29 @@ Deno.serve(async (req) => {
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.status !== "OPEN_FOR_CLAIM") return json({ error: "Job is not open for claim." }, 400);
+      const { data: banned } = await admin
+        .from("delivery_reclaim_bans")
+        .select("delivery_id")
+        .eq("delivery_id", id)
+        .eq("courier_id", me.id)
+        .maybeSingle();
+      if (banned) {
+        return json({ error: "You can’t reclaim this job (missed pickup window earlier)." }, 403);
+      }
       const now = new Date();
-      const startDl = new Date(now.getTime() + settings.sla_start_minutes * 60_000);
-      const finishDl = new Date(now.getTime() + settings.sla_finish_hours * 3600_000);
+      const startMin = Number(settings.sla_start_minutes) || 30;
+      const finishH = Number(settings.sla_finish_hours) || 3;
+      const startDl = new Date(now.getTime() + startMin * 60_000);
+      const finishDl = new Date(now.getTime() + finishH * 3600_000);
       const { data: updated, error: uErr } = await admin
         .from("deliveries")
         .update({
           status: "CLAIMED",
           courier_id: me.id,
           claimed_at: now.toISOString(),
+          started_at: null,
+          pickup_arrived_at: null,
+          dropoff_arrived_at: null,
           sla_start_deadline: startDl.toISOString(),
           sla_finish_deadline: finishDl.toISOString(),
           updated_at: now.toISOString(),
@@ -755,32 +944,23 @@ Deno.serve(async (req) => {
         .select("*")
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
-      // Site notifications only — Discord DM waits until DELIVERED.
-      await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed.`);
-      await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed.`);
-      return json({ delivery: updated });
+      // Tracking starts automatically via mod heartbeats — no Start step.
+      await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed. Tracking started.`);
+      await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed. Tracking started.`);
+      return json({ delivery: updated, tracking: true });
     }
 
+    // Legacy "start" = mark arrived at pickup (auto happens via proximity / Discord code 1).
     if (action === "start") {
       if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
-      if (d.status !== "CLAIMED") return json({ error: "Job must be CLAIMED to start." }, 400);
-      const { data: updated, error: uErr } = await admin
-        .from("deliveries")
-        .update({
-          status: "IN_TRANSIT",
-          started_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id)
-        .select("*")
-        .single();
-      if (uErr) return json({ error: uErr.message }, 400);
-      await notifyUser(admin, d.sender_id, "Delivery in transit", `Job ${id} is on the way.`);
-      await notifyUser(admin, d.receiver_id, "Delivery in transit", `Job ${id} is on the way.`);
+      if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
+        return json({ error: "Job is not active." }, 400);
+      }
+      const updated = await markPickupArrived(admin, d);
       return json({ delivery: updated });
     }
 
@@ -847,7 +1027,33 @@ Deno.serve(async (req) => {
       await notifyUser(admin, d.sender_id, "Delivery complete", doneBody, { dm: true });
       await notifyUser(admin, d.receiver_id, "Delivery complete", doneBody, { dm: true });
       await notifyUser(admin, d.seller_id, "Delivery complete", doneBody, { dm: true });
-      return json({ delivery: updated });
+
+      const missedPickup = !d.pickup_arrived_at;
+      const missedDropoff = !d.dropoff_arrived_at;
+      if (missedPickup || missedDropoff) {
+        const bits = [
+          missedPickup ? "pickup arrival" : null,
+          missedDropoff ? "drop-off arrival" : null,
+        ]
+          .filter(Boolean)
+          .join(" + ");
+        const courierName = courierProf.username || courierProf.mc_username || d.courier_id;
+        await dmStaff(
+          admin,
+          "Delivery finished without check-ins",
+          `Courier **${courierName}** finished job \`${id}\` but missed: **${bits}**.\n${jobUrl}`
+        );
+        await warn(
+          admin,
+          "MISSED_CHECKIN",
+          `Finish without ${bits} on job ${id}`,
+          { courier_id: d.courier_id, delivery_id: id, severity: "critical" }
+        );
+      }
+      return json({
+        delivery: updated,
+        missed_checkins: { pickup: missedPickup, dropoff: missedDropoff },
+      });
     }
 
     if (action === "cancel") {
@@ -1063,12 +1269,17 @@ Deno.serve(async (req) => {
       const y = body.y != null ? Math.trunc(Number(body.y)) : null;
       const z = body.z != null ? Math.trunc(Number(body.z)) : null;
       const dimension = body.dimension ? String(body.dimension) : null;
+      const settings = await getSettings(admin);
       const { data: active } = await admin
         .from("deliveries")
-        .select("id")
+        .select("*")
         .eq("courier_id", me.id)
         .in("status", ["CLAIMED", "IN_TRANSIT"]);
-      if (active?.length && x != null) {
+      if (active?.length && x != null && Number.isFinite(x) && Number.isFinite(z)) {
+        for (const d of active) {
+          await applyCourierProximity(admin, d, x, y ?? 64, z, settings);
+        }
+      } else if (active?.length && x != null) {
         const rows = active.map((d) => ({
           delivery_id: d.id,
           courier_id: me.id,
@@ -1081,6 +1292,50 @@ Deno.serve(async (req) => {
         await admin.from("telemetry_logs").insert(rows);
       }
       return json({ ok: true, active_jobs: active?.length || 0 });
+    }
+
+    /** Discord / test harness: username signal codes 1 / 2 / 3 coords */
+    if (action === "signal_code") {
+      if (!me.is_head && !me.is_admin && !me.is_courier) {
+        return json({ error: "Forbidden." }, 403);
+      }
+      const code = String(body.code || "").trim();
+      const targetUsername = String(body.username || me.username || "").trim().toLowerCase();
+      const { data: courier } = await admin
+        .from("profiles")
+        .select("id, username")
+        .eq("username", targetUsername)
+        .maybeSingle();
+      if (!courier) return json({ error: "Courier username not found." }, 404);
+      const { data: job } = await admin
+        .from("deliveries")
+        .select("*")
+        .eq("courier_id", courier.id)
+        .in("status", ["CLAIMED", "IN_TRANSIT"])
+        .order("claimed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!job) return json({ error: "No active job for that courier." }, 404);
+      const settings = await getSettings(admin);
+      if (code === "1") {
+        const updated = await markPickupArrived(admin, job);
+        return json({ delivery: updated, signal: "pickup" });
+      }
+      if (code === "2") {
+        let cur = job;
+        if (!cur.pickup_arrived_at) cur = (await markPickupArrived(admin, cur)) as typeof job;
+        const updated = await markDropoffArrived(admin, cur);
+        return json({ delivery: updated, signal: "dropoff" });
+      }
+      if (code === "3") {
+        const x = Math.trunc(Number(body.x));
+        const y = Math.trunc(Number(body.y ?? 64));
+        const z = Math.trunc(Number(body.z));
+        if (![x, y, z].every(Number.isFinite)) return json({ error: "Need x y z for code 3." }, 400);
+        const updated = await applyCourierProximity(admin, job, x, y, z, settings);
+        return json({ delivery: updated, signal: "coords" });
+      }
+      return json({ error: "code must be 1, 2, or 3." }, 400);
     }
 
     if (action === "telemetry") {
@@ -1225,36 +1480,15 @@ async function runTick(admin: Admin) {
   let refunded = 0;
   let refundSoon = 0;
 
-  // 30m start SLA: CLAIMED past sla_start_deadline without started_at
+  // 30m pickup SLA: CLAIMED past deadline without pickup_arrived_at → unclaim + reclaim ban
   const { data: lateStart } = await admin
     .from("deliveries")
     .select("*")
     .eq("status", "CLAIMED")
+    .is("pickup_arrived_at", null)
     .lt("sla_start_deadline", now.toISOString());
   for (const d of lateStart || []) {
-    await admin
-      .from("deliveries")
-      .update({
-        status: "OPEN_FOR_CLAIM",
-        courier_id: null,
-        claimed_at: null,
-        sla_start_deadline: null,
-        sla_finish_deadline: null,
-        updated_at: now.toISOString(),
-      })
-      .eq("id", d.id);
-    if (d.courier_id) {
-      const { data: c } = await admin.from("profiles").select("courier_strikes").eq("id", d.courier_id).single();
-      await admin
-        .from("profiles")
-        .update({ courier_strikes: (c?.courier_strikes || 0) + 1 })
-        .eq("id", d.courier_id);
-      await warn(admin, "SLA_MISSED", `30m start missed; job ${d.id} reopened`, {
-        courier_id: d.courier_id,
-        delivery_id: d.id,
-      });
-      await notifyOpenJob(admin, { ...d, status: "OPEN_FOR_CLAIM", courier_id: null });
-    }
+    await unclaimMissedPickup(admin, d, now);
     unclaimed++;
   }
 
