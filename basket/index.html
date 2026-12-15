@@ -58,7 +58,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=60"></script>
+<script src="../app.js?v=61"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -87,19 +87,22 @@ function lineHtml(it) {
   const qty = Math.max(1, Number(it.quantity) || 1);
   const wa = Number(it.want_amount) || 0;
   const sa = Number(it.sell_amount) || 1;
+  const stockCap = it.stock != null && Number.isFinite(Number(it.stock)) ? Math.floor(Number(it.stock)) : null;
+  const maxAttr = stockCap != null ? ` max="${stockCap}"` : "";
+  const atMax = stockCap != null && qty >= stockCap;
   const trade = `${itemText(wa, it.want_item || "diamond", it.want_unit || "", true)}
     <span class="arrow">&rarr;</span>
     ${itemText(sa, it.sell_item || "item", it.sell_unit || "", true)}`;
-  return `<div class="basket-line" data-listing="${esc(String(it.listing_id))}">
+  return `<div class="basket-line" data-listing="${esc(String(it.listing_id))}" data-stock="${stockCap != null ? stockCap : ""}">
     <div class="basket-line-trade">${trade}</div>
     <div class="basket-line-main">
       <div class="meta"><a href="${esc(shopHref)}">${esc(it.shop_name || "Shop")}</a>${it.shop_city ? ` · ${esc(it.shop_city)}` : ""}</div>
-      <div class="meta">Packs in basket</div>
+      <div class="meta">Packs in basket${stockCap != null ? ` · ${stockCap} in stock` : ""}</div>
     </div>
     <span class="basket-qty-control">
       <button type="button" class="small basket-qty-btn" data-act="dec" aria-label="Decrease quantity">−</button>
-      <input type="number" class="bk-qty basket-qty-input" min="1" step="1" value="${qty}" aria-label="Quantity">
-      <button type="button" class="small basket-qty-btn" data-act="inc" aria-label="Increase quantity">+</button>
+      <input type="number" class="bk-qty basket-qty-input" min="1" step="1"${maxAttr} value="${qty}" aria-label="Quantity">
+      <button type="button" class="small basket-qty-btn" data-act="inc" aria-label="Increase quantity"${atMax ? " disabled" : ""}>+</button>
     </span>
     <button type="button" class="small" data-act="remove">Remove</button>
   </div>`;
@@ -274,12 +277,19 @@ async function doPlace() {
   }
 }
 
+function lineStockCap(lineEl) {
+  const raw = lineEl && lineEl.dataset.stock;
+  if (raw === "" || raw == null) return null;
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) ? n : null;
+}
+
 document.getElementById("basket-groups").addEventListener("change", e => {
   const inp = e.target.closest(".bk-qty");
   if (!inp) return;
   const line = inp.closest("[data-listing]");
   if (!line) return;
-  updateBasketQuantity(line.dataset.listing, inp.value);
+  updateBasketQuantity(line.dataset.listing, inp.value, lineStockCap(line));
   renderBasket();
 });
 
@@ -288,7 +298,7 @@ document.getElementById("basket-groups").addEventListener("input", e => {
   if (!inp) return;
   const line = inp.closest("[data-listing]");
   if (!line) return;
-  updateBasketQuantity(line.dataset.listing, inp.value);
+  updateBasketQuantity(line.dataset.listing, inp.value, lineStockCap(line));
   scheduleQuote(450);
 });
 
@@ -299,9 +309,13 @@ document.getElementById("basket-groups").addEventListener("click", e => {
   if (!line) return;
   const id = line.dataset.listing;
   const act = btn.dataset.act;
+  const cap = lineStockCap(line);
   if (act === "remove") removeFromBasket(id);
-  else if (act === "inc") updateBasketQuantity(id, basketQuantity(id) + 1);
-  else if (act === "dec") updateBasketQuantity(id, basketQuantity(id) - 1);
+  else if (act === "inc") {
+    const next = basketQuantity(id) + 1;
+    if (cap != null && next > cap) return;
+    updateBasketQuantity(id, next, cap);
+  } else if (act === "dec") updateBasketQuantity(id, basketQuantity(id) - 1, cap);
   else return;
   renderBasket();
 });

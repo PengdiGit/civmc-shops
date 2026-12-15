@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=60"></script>
+<script src="../app.js?v=61"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -417,6 +417,9 @@ function jobActionsHtml(d, opts) {
   }
   if ((iAmCourierOn(d) || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
+    if (Number(d.item_cost) > 0) {
+      actions += `<button type="button" class="small" data-act="finish-partial" data-id="${d.id}" title="Store had less stock than ordered">Short stock…</button>`;
+    }
   }
   if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
     actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
@@ -705,6 +708,64 @@ document.getElementById("app").addEventListener("click", async (e) => {
       pre.textContent = rows.length
         ? rows.map(p => `${p.created_at}  ${p.x},${p.y},${p.z}`).join("\n")
         : "(no pings yet — courier mod heartbeat)";
+      return;
+    }
+    if (act === "finish-partial") {
+      actBtn.disabled = true;
+      const jobR = await callFn("deliveries", { action: "get", delivery_id: id });
+      const d = jobR.ok && jobR.data && jobR.data.delivery;
+      if (!d) {
+        actBtn.disabled = false;
+        setMsg(msg, jobR.message || "Could not load job.", "err");
+        return;
+      }
+      const itemCost = Number(d.item_cost) || 0;
+      const orderQty = d.order_quantity != null ? Math.floor(Number(d.order_quantity)) : null;
+      let body = { action: "finish", delivery_id: id };
+      if (orderQty != null && orderQty > 0) {
+        const raw = await promptModal({
+          title: "Short stock",
+          body: `Ordered ${orderQty} pack${orderQty === 1 ? "" : "s"} (${itemCost}◆ goods). How many packs could you actually buy/deliver?`,
+          defaultValue: String(Math.max(1, orderQty - 1)),
+          confirmLabel: "Finish with refund"
+        });
+        actBtn.disabled = false;
+        if (raw == null) return;
+        const fq = Math.floor(Number(raw) || 0);
+        if (!(fq > 0) || fq > orderQty) {
+          setMsg(msg, `Enter a pack count between 1 and ${orderQty}.`, "err");
+          return;
+        }
+        if (fq === orderQty) {
+          body = { action: "finish", delivery_id: id };
+        } else {
+          body.fulfilled_quantity = fq;
+        }
+      } else {
+        const raw = await promptModal({
+          title: "Short stock",
+          body: `Ordered goods cost ${itemCost}◆. How many diamonds of goods could you actually buy/deliver?`,
+          defaultValue: String(Math.max(0, itemCost - 1)),
+          confirmLabel: "Finish with refund"
+        });
+        actBtn.disabled = false;
+        if (raw == null) return;
+        const f = Number(raw);
+        if (!Number.isFinite(f) || f <= 0 || f > itemCost) {
+          setMsg(msg, `Enter a goods amount between 0 and ${itemCost}.`, "err");
+          return;
+        }
+        body.fulfilled_item_cost = f;
+      }
+      actBtn.disabled = true;
+      const r = await callFn("deliveries", body);
+      actBtn.disabled = false;
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      const refund = r.data && r.data.item_refund;
+      setMsg(msg, refund > 0 ? `Delivered with short stock — refunded ${refund}◆ to buyer.` : "Updated.", "ok");
+      if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+      else if (currentTab === "board") loadBoard();
+      else loadMine();
       return;
     }
     const map = { claim: "claim", finish: "finish", ready: "mark_ready", cancel: "cancel" };
