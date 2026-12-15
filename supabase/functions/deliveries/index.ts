@@ -309,6 +309,17 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   // Avoid double-post if already stamped (edge + bot race).
   if (delivery.discord_notified_at) return { ok: true, skipped: true };
 
+  // Claim the notify slot atomically so edge + bot cannot both post.
+  const stamp = new Date().toISOString();
+  const { data: claimed, error: claimErr } = await admin
+    .from("deliveries")
+    .update({ discord_notified_at: stamp })
+    .eq("id", delivery.id)
+    .is("discord_notified_at", null)
+    .select("id")
+    .maybeSingle();
+  if (claimErr || !claimed) return { ok: true, skipped: true };
+
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
   const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
   const type = delivery.type;
@@ -321,13 +332,13 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
     `Pay: **${DISCORD_DIAMOND} ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
     `Open job: ${jobUrl}`;
   const r = await discordChannelMessage(content, { roleIds: [roleId] });
-  if (r.ok) {
+  if (!r.ok) {
+    // Allow a retry later if Discord rejected the message.
     await admin
       .from("deliveries")
-      .update({ discord_notified_at: new Date().toISOString() })
+      .update({ discord_notified_at: null })
       .eq("id", delivery.id)
-      .is("discord_notified_at", null);
-  } else {
+      .eq("discord_notified_at", stamp);
     console.error("notifyOpenJob failed for", delivery.id, r);
   }
   return r;
@@ -356,44 +367,39 @@ async function notifyUser(
 
   const { data: p } = await admin
     .from("profiles")
-    .select("discord_id, username, mc_username, is_head")
+    .select("discord_id, username, mc_username")
     .eq("id", profileId)
     .single();
   const label = p?.username || p?.mc_username || profileId;
-  const channelFallback = async (discordId?: string | null) => {
-    const id = discordId || p?.discord_id;
-    if (id) {
-      await discordChannelMessage(`**${title}** <@${id}>\n${body}`, {
-        userIds: [String(id)],
-      });
-    } else {
-      await discordChannelMessage(`**${title}** (${label})\n${body}`);
-    }
-  };
+  const discordId = p?.discord_id ? String(p.discord_id) : null;
 
-  // Head-admin Discord accounts (pengdidc + not_pengdi) both get DMs for head alerts.
-  const staffIds = STAFF_DISCORD_ALERTS.map((s) => s.discordId);
-  const isHeadStaff =
-    !!p?.is_head ||
-    String(p?.username || "").toLowerCase() === "pengdi" ||
-    (p?.discord_id != null && staffIds.includes(String(p.discord_id)));
-
-  const recipients = new Set<string>();
-  if (p?.discord_id) recipients.add(String(p.discord_id));
-  if (isHeadStaff) {
-    for (const id of staffIds) recipients.add(id);
-  }
-
-  if (!recipients.size) {
-    await channelFallback();
+  // One DM to the user's linked Discord only.
+  // Staff dual-account fan-out belongs in dmStaff(), not every user notify.
+  if (!discordId) {
+    await discordChannelMessage(`**${title}** (${label})\n${body}`);
     return;
   }
+  const ok = await discordDmById(discordId, title, body);
+  if (!ok) {
+    await discordChannelMessage(`**${title}** <@${discordId}>\n${body}`, {
+      userIds: [discordId],
+    });
+  }
+}
 
-  for (const discordId of recipients) {
-    const ok = await discordDmById(discordId, title, body);
-    if (!ok) await channelFallback(discordId);
-    // Small gap so Discord doesn't drop the second staff DM.
-    await new Promise((r) => setTimeout(r, 400));
+/** Notify each distinct profile id once (avoids sender===receiver store-order dupes). */
+async function notifyUsersOnce(
+  admin: Admin,
+  profileIds: Array<string | null | undefined>,
+  title: string,
+  body: string,
+  opts: { dm?: boolean } = {}
+) {
+  const seen = new Set<string>();
+  for (const id of profileIds) {
+    if (!id || seen.has(String(id))) continue;
+    seen.add(String(id));
+    await notifyUser(admin, id, title, body, opts);
   }
 }
 
@@ -612,8 +618,12 @@ async function markPickupArrived(admin: Admin, d: Record<string, unknown>, at = 
     .eq("id", d.id)
     .select("*")
     .single();
-  await notifyUser(admin, d.sender_id as string, "Courier at pickup", `Job ${d.id} — courier reached pickup.`);
-  await notifyUser(admin, d.receiver_id as string, "Courier at pickup", `Job ${d.id} — courier reached pickup.`);
+  await notifyUsersOnce(
+    admin,
+    [d.sender_id as string, d.receiver_id as string],
+    "Courier at pickup",
+    `Job ${d.id} — courier reached pickup.`
+  );
   return updated || d;
 }
 
@@ -628,8 +638,12 @@ async function markDropoffArrived(admin: Admin, d: Record<string, unknown>, at =
     .eq("id", d.id)
     .select("*")
     .single();
-  await notifyUser(admin, d.sender_id as string, "Courier at drop-off", `Job ${d.id} — courier reached drop-off.`);
-  await notifyUser(admin, d.receiver_id as string, "Courier at drop-off", `Job ${d.id} — courier reached drop-off.`);
+  await notifyUsersOnce(
+    admin,
+    [d.sender_id as string, d.receiver_id as string],
+    "Courier at drop-off",
+    `Job ${d.id} — courier reached drop-off.`
+  );
   return updated || d;
 }
 
@@ -1459,6 +1473,13 @@ Deno.serve(async (req) => {
       if (d.self_delivery && !sellerSelf && !me.is_head) {
         return json({ error: "This job is for the shop owner only." }, 403);
       }
+      // Never claim a job you placed / are receiving / are selling (unless self-delivery owner).
+      if (
+        !sellerSelf &&
+        (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id)
+      ) {
+        return json({ error: "You can’t claim your own delivery." }, 403);
+      }
       const { data: banned } = await admin
         .from("delivery_reclaim_bans")
         .select("delivery_id")
@@ -1494,8 +1515,12 @@ Deno.serve(async (req) => {
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
       // Tracking starts automatically via mod heartbeats — no Start step.
-      await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed. Tracking started.`);
-      await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed. Tracking started.`);
+      await notifyUsersOnce(
+        admin,
+        [d.sender_id, d.receiver_id],
+        "Courier claimed your delivery",
+        `Job ${id} claimed. Tracking started.`
+      );
       return json({ delivery: updated, tracking: true });
     }
 
@@ -1577,9 +1602,13 @@ Deno.serve(async (req) => {
       if (uErr) return json({ error: uErr.message }, 400);
       const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
       const doneBody = `Job ${id} delivered. ${jobUrl}`;
-      await notifyUser(admin, d.sender_id, "Delivery complete", doneBody, { dm: true });
-      await notifyUser(admin, d.receiver_id, "Delivery complete", doneBody, { dm: true });
-      await notifyUser(admin, d.seller_id, "Delivery complete", doneBody, { dm: true });
+      await notifyUsersOnce(
+        admin,
+        [d.sender_id, d.receiver_id, d.seller_id],
+        "Delivery complete",
+        doneBody,
+        { dm: true }
+      );
 
       const missedPickup = !d.pickup_arrived_at;
       const missedDropoff = !d.dropoff_arrived_at;
@@ -1614,6 +1643,10 @@ Deno.serve(async (req) => {
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (!(me.is_head || d.sender_id === me.id)) return json({ error: "Cannot cancel." }, 403);
+      // Store orders (courier or shop-owner self-delivery) are not cancellable/refundable by the buyer.
+      if (d.type === "STORE_BUY" || d.type === "STORE_DROP" || d.self_delivery) {
+        return json({ error: "Store deliveries can’t be cancelled or refunded." }, 400);
+      }
       if (!["PENDING_DROP", "OPEN_FOR_CLAIM"].includes(d.status)) {
         return json({ error: "Can only cancel before claim." }, 400);
       }
