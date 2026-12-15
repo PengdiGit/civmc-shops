@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My shops - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=41">
+<link rel="stylesheet" href="../style.css?v=42">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav>
@@ -17,6 +17,51 @@
   <div id="verify"></div>
   <div id="owner-alerts" class="owner-alerts" hidden></div>
   <div id="notifications" class="owner-alerts dash-notifications" hidden></div>
+
+  <div class="panel" id="owner-global-prefs" style="margin:14px 0 18px" hidden>
+    <h2 style="margin-top:0;font-size:1.1rem">All shops</h2>
+    <div id="auto-stock-all-wrap" hidden style="margin-bottom:16px">
+      <label class="settings-toggle" style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" id="auto-stock-all">
+        <span><strong>Auto stock updates</strong> — apply to every shop you own</span>
+      </label>
+      <p class="meta" style="margin:6px 0 0">When on, the mod updates stock for all your shops near you.</p>
+    </div>
+    <div id="self-delivery-wrap" hidden>
+      <label class="settings-toggle" style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" id="self-delivery-enabled">
+        <span><strong>Deliver my store orders myself</strong></span>
+      </label>
+      <p class="meta" style="margin:6px 0 12px">You get a Discord ping and the job on the courier board. Default window is 48 hours (buyer can offer more).</p>
+      <div id="self-delivery-pricing" hidden>
+        <p style="margin:0 0 8px;font-weight:600">Delivery fee</p>
+        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="free"> Free (0◆)
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="flat"> Flat fee
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="formula" checked> Formula %
+          </label>
+        </div>
+        <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
+          <label id="sd-flat-wrap" hidden>Flat fee (◆)
+            <input type="number" id="sd-flat" min="0" step="0.01" value="0" style="width:100px">
+          </label>
+          <label id="sd-pct-wrap">Formula % of usual courier pay
+            <input type="number" id="sd-pct" min="0" max="500" step="1" value="100" style="width:100px">
+          </label>
+        </div>
+        <p class="meta" style="margin:8px 0 0">Formula uses the normal distance + base pay, multiplied by your %. 100% = standard rate.</p>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="primary small" id="save-self-delivery">Save delivery settings</button>
+        <span class="msg" id="self-delivery-msg" style="margin:0"></span>
+      </div>
+    </div>
+  </div>
 
   <div class="dash-new-shop-bar">
     <button type="button" class="dash-new-shop-toggle" id="toggle-new-shop" data-ico="plus">New shop</button>
@@ -71,7 +116,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=53"></script>
+<script src="../app.js?v=56"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -262,7 +307,82 @@ async function load() {
   setupNewShopForm();
   await loadMarketForAlerts();
   await paintNotifications();
+  await setupOwnerGlobalPrefs();
   render();
+}
+
+function syncSelfDeliveryPricingUi() {
+  const mode = (document.querySelector('input[name="sd-mode"]:checked') || {}).value || "formula";
+  document.getElementById("sd-flat-wrap").hidden = mode !== "flat";
+  document.getElementById("sd-pct-wrap").hidden = mode !== "formula";
+  document.getElementById("self-delivery-pricing").hidden =
+    !document.getElementById("self-delivery-enabled").checked;
+}
+
+async function setupOwnerGlobalPrefs() {
+  const wrap = document.getElementById("owner-global-prefs");
+  const profile = me.profile || me;
+  let show = false;
+
+  if (autoStockUi()) {
+    show = true;
+    document.getElementById("auto-stock-all-wrap").hidden = false;
+    const on = profile.auto_stock_all_shops !== false;
+    document.getElementById("auto-stock-all").checked = on;
+    document.getElementById("auto-stock-all").onchange = async (e) => {
+      const enabled = !!e.target.checked;
+      const r = await callFn("deliveries", { action: "set_auto_stock_all", auto_stock_all_shops: enabled });
+      if (!r.ok) {
+        setMsg(msg, r.message, "err");
+        e.target.checked = !enabled;
+        return;
+      }
+      profile.auto_stock_all_shops = enabled;
+      Object.values(shopsData).forEach(s => { s.auto_stock_enabled = enabled; });
+      setMsg(msg, enabled ? "Auto stock on for all your shops." : "Auto stock off for all your shops.", "ok");
+      render();
+    };
+  }
+
+  if (canUseDeliveries(profile)) {
+    show = true;
+    document.getElementById("self-delivery-wrap").hidden = false;
+    const pr = await callFn("deliveries", { action: "get_owner_delivery_prefs" });
+    const prefs = (pr.ok && pr.data.prefs) || {
+      self_delivery_enabled: !!profile.self_delivery_enabled,
+      self_delivery_pricing_mode: profile.self_delivery_pricing_mode || "formula",
+      self_delivery_flat_fee: profile.self_delivery_flat_fee || 0,
+      self_delivery_formula_pct: profile.self_delivery_formula_pct ?? 100
+    };
+    document.getElementById("self-delivery-enabled").checked = !!prefs.self_delivery_enabled;
+    const mode = prefs.self_delivery_pricing_mode || "formula";
+    const radio = document.querySelector(`input[name="sd-mode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+    document.getElementById("sd-flat").value = String(prefs.self_delivery_flat_fee ?? 0);
+    document.getElementById("sd-pct").value = String(prefs.self_delivery_formula_pct ?? 100);
+    syncSelfDeliveryPricingUi();
+    document.getElementById("self-delivery-enabled").onchange = syncSelfDeliveryPricingUi;
+    document.querySelectorAll('input[name="sd-mode"]').forEach(el => {
+      el.onchange = syncSelfDeliveryPricingUi;
+    });
+    document.getElementById("save-self-delivery").onclick = async () => {
+      const sdMsg = document.getElementById("self-delivery-msg");
+      const modeNow = (document.querySelector('input[name="sd-mode"]:checked') || {}).value || "formula";
+      setMsg(sdMsg, "Saving…");
+      const r = await callFn("deliveries", {
+        action: "set_owner_delivery_prefs",
+        self_delivery_enabled: document.getElementById("self-delivery-enabled").checked,
+        self_delivery_pricing_mode: modeNow,
+        self_delivery_flat_fee: Number(document.getElementById("sd-flat").value) || 0,
+        self_delivery_formula_pct: Number(document.getElementById("sd-pct").value)
+      });
+      if (!r.ok) { setMsg(sdMsg, r.message, "err"); return; }
+      Object.assign(profile, r.data.prefs || {});
+      setMsg(sdMsg, "Saved.", "ok");
+    };
+  }
+
+  wrap.hidden = !show;
 }
 
 function refreshNewIconPrev() {
@@ -339,15 +459,6 @@ function panelHtml(s) {
       <div><label>X</label><input type="number" class="p-x" value="${s.x ?? ""}" style="width:90px"></div>
       <div><label>Z</label><input type="number" class="p-z" value="${s.z ?? ""}" style="width:90px"></div>
     </div>
-    ${autoStockUi() ? `
-    <div class="dash-auto-stock" style="margin-top:10px">
-      <label class="find-filter-check" style="display:flex;align-items:center;gap:8px">
-        <input type="checkbox" class="p-auto-stock" ${s.auto_stock_enabled !== false ? "checked" : ""}>
-        Auto stock updates (CivShops Mod)
-      </label>
-      <p class="meta" style="margin:4px 0 0">When enabled, trades near your shop X/Z update listing stock from the mod. Set shop coordinates below.</p>
-    </div>` : ""}
-
     <label>Fancy name (optional). Minecraft colour codes: <b>&amp;6</b> gold, <b>&amp;l</b> bold, <b>&amp;r</b> reset...</label>
     <div class="palette">${paletteHtml()}</div>
     <input type="text" class="mcfield p-styled" maxlength="120" placeholder="&6&lBob's &r&eBakery" value="${esc(s.styled_name || "")}" style="width:100%">
@@ -807,7 +918,7 @@ async function render(resetShop) {
           ${s.is_open === false
             ? iconBtn("eye", { primary: true, title: "Open shop", attrs: 'data-act="open-shop"' })
             : iconBtn("eyeOff", { title: "Close shop", attrs: 'data-act="close-shop"' })}
-          ${typeof canUseDeliveries === "function" && canUseDeliveries(me)
+          ${typeof canUseDeliveries === "function" && canUseDeliveries(me.profile || me)
             ? `<button type="button" class="small ${s.delivery_opt_in ? "primary" : ""}" data-act="delivery-opt" title="When on, buyers order STORE_DROP (you deposit at a pickup PO). When off, concierge STORE_BUY.">${s.delivery_opt_in ? "Delivery: drop-off" : "Delivery: concierge"}</button>`
             : ""}
           ${creator ? iconBtn("share", { title: "Copy a 1-hour co-owner invite link", attrs: 'data-act="share-shop"' }) : ""}
@@ -1672,14 +1783,11 @@ document.getElementById("shops").addEventListener("click", async e => {
     const x = panel.querySelector(".p-x").value, z = panel.querySelector(".p-z").value;
     const shopX = x === "" ? null : parseInt(x, 10);
     const shopZ = z === "" ? null : parseInt(z, 10);
-    let auto_stock_enabled = shop.auto_stock_enabled !== false;
-    if (autoStockUi()) {
-      const autoEl = panel.querySelector(".p-auto-stock");
-      auto_stock_enabled = !!(autoEl && autoEl.checked);
-      if (auto_stock_enabled && (shopX == null || shopZ == null || Number.isNaN(shopX) || Number.isNaN(shopZ))) {
-        setMsg(msg, "Auto stock needs shop X and Z coordinates.", "err");
-        return;
-      }
+    const profile = me.profile || me;
+    const auto_stock_enabled = autoStockUi() ? profile.auto_stock_all_shops !== false : shop.auto_stock_enabled !== false;
+    if (autoStockUi() && auto_stock_enabled && (shopX == null || shopZ == null || Number.isNaN(shopX) || Number.isNaN(shopZ))) {
+      setMsg(msg, "Auto stock needs shop X and Z coordinates. Set them here, or turn auto stock off under All shops.", "err");
+      return;
     }
     let icon_path = panel.dataset.removePic ? null : shop.icon_path;
     const file = panel.querySelector(".p-file").files[0];
@@ -1714,7 +1822,7 @@ document.getElementById("shops").addEventListener("click", async e => {
 
   // ---- deliveries opt-in / open / close / sales
   if (act === "delivery-opt") {
-    if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
+    if (!canUseDeliveries(me.profile || me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
     const next = !shop.delivery_opt_in;
     const r = await callFn("deliveries", { action: "set_delivery_opt_in", shop_id: shopId, delivery_opt_in: next });
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }

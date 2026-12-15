@@ -24,6 +24,15 @@ type Settings = {
   pickup_radius_blocks?: number;
   dropoff_radius_blocks?: number;
   sla_after_pickup_minutes?: number;
+  self_delivery_hours?: number;
+};
+
+type OwnerDeliveryPrefs = {
+  self_delivery_enabled: boolean;
+  self_delivery_pricing_mode: "free" | "flat" | "formula";
+  self_delivery_flat_fee: number;
+  self_delivery_formula_pct: number;
+  auto_stock_all_shops?: boolean;
 };
 
 /**
@@ -60,6 +69,11 @@ type Profile = {
   default_dropoff_x?: number | null;
   default_dropoff_y?: number | null;
   default_dropoff_z?: number | null;
+  self_delivery_enabled?: boolean;
+  self_delivery_pricing_mode?: string;
+  self_delivery_flat_fee?: number;
+  self_delivery_formula_pct?: number;
+  auto_stock_all_shops?: boolean;
 };
 
 /** Horizontal (X/Z) distance only — Y is ignored for quotes and proximity. */
@@ -85,6 +99,61 @@ function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = 
     pfa_fee: round4(pfaFee),
     total_charged: round4(totalCharged),
     before_fee: round4(beforeFee),
+    self_delivery: false as boolean,
+    pricing_mode: "courier" as string,
+  };
+}
+
+/** Shop-owner self-delivery quote: free / flat fee / formula × percentage (default 100%). */
+function quoteOwnerDelivery(
+  settings: Settings,
+  blocks: number,
+  itemCost: number,
+  prefs: OwnerDeliveryPrefs
+) {
+  const base = quoteFrom(settings, blocks, itemCost, false);
+  const mode = prefs.self_delivery_pricing_mode || "formula";
+  let deliveryPay = 0;
+  if (mode === "free") {
+    deliveryPay = 0;
+  } else if (mode === "flat") {
+    deliveryPay = Math.max(0, Number(prefs.self_delivery_flat_fee) || 0);
+  } else {
+    const pct = Number(prefs.self_delivery_formula_pct);
+    const p = Number.isFinite(pct) ? pct : 100;
+    const courierBase = Number(settings.base_courier_pay) + Number(base.distance_pay);
+    deliveryPay = round4(courierBase * (p / 100));
+  }
+  const beforeFee = itemCost + deliveryPay;
+  const pfaFee = beforeFee * Number(settings.pfa_fee_rate);
+  return {
+    blocks,
+    distance_pay: base.distance_pay,
+    courier_payout: round4(deliveryPay),
+    item_cost: round4(itemCost),
+    pfa_fee: round4(pfaFee),
+    total_charged: round4(beforeFee + pfaFee),
+    before_fee: round4(beforeFee),
+    self_delivery: true,
+    pricing_mode: mode,
+  };
+}
+
+async function getOwnerDeliveryPrefs(admin: Admin, ownerId: string): Promise<OwnerDeliveryPrefs> {
+  const { data } = await admin
+    .from("profiles")
+    .select(
+      "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+    )
+    .eq("id", ownerId)
+    .maybeSingle();
+  return {
+    self_delivery_enabled: !!data?.self_delivery_enabled,
+    self_delivery_pricing_mode: (data?.self_delivery_pricing_mode as OwnerDeliveryPrefs["self_delivery_pricing_mode"]) || "formula",
+    self_delivery_flat_fee: Number(data?.self_delivery_flat_fee) || 0,
+    self_delivery_formula_pct:
+      data?.self_delivery_formula_pct == null ? 100 : Number(data.self_delivery_formula_pct),
+    auto_stock_all_shops: data?.auto_stock_all_shops !== false,
   };
 }
 
@@ -686,7 +755,7 @@ Deno.serve(async (req) => {
   const { data: me } = await admin
     .from("profiles")
     .select(
-      "id, username, mc_username, discord_id, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z"
+      "id, username, mc_username, discord_id, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
     )
     .eq("id", callerAuth.user.id)
     .single();
@@ -743,6 +812,25 @@ Deno.serve(async (req) => {
       const blocks = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
       const itemCost = Number(body.item_cost) || 0;
       const storeBuy = String(body.type || "") === "STORE_BUY";
+      // Optional: quote against a shop owner's self-delivery pricing
+      const ownerId = body.shop_owner_id ? String(body.shop_owner_id) : "";
+      if (ownerId || body.self_delivery) {
+        const prefs = ownerId
+          ? await getOwnerDeliveryPrefs(admin, ownerId)
+          : {
+              self_delivery_enabled: true,
+              self_delivery_pricing_mode: "formula" as const,
+              self_delivery_flat_fee: 0,
+              self_delivery_formula_pct: 100,
+            };
+        if (prefs.self_delivery_enabled || body.self_delivery) {
+          return json({
+            quote: quoteOwnerDelivery(settings, blocks, itemCost, prefs),
+            dropoff: drop,
+            self_delivery_hours: Number(settings.self_delivery_hours) || 48,
+          });
+        }
+      }
       return json({ quote: quoteFrom(settings, blocks, itemCost, storeBuy), dropoff: drop });
     }
 
@@ -816,20 +904,31 @@ Deno.serve(async (req) => {
       const listingId = String(body.listing_id || "");
       const { data: listing, error: lErr } = await admin
         .from("listings")
-        .select("*, shops(id, owner_id, x, z, delivery_opt_in, name)")
+        .select("*, shops(id, owner_id, x, z, delivery_opt_in, name, city)")
         .eq("id", listingId)
         .single();
       if (lErr || !listing) return json({ error: "Listing not found." }, 400);
       const shop = listing.shops as Record<string, unknown>;
       const settings = await getSettings(admin);
       const drop = await resolveDropoff(admin, body, me.id);
+      const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
+      const selfDelivery = !!ownerPrefs.self_delivery_enabled;
       const optIn = !!shop.delivery_opt_in;
-      const type = optIn ? "STORE_DROP" : "STORE_BUY";
+      // Self-delivery: owner fulfills from shop (STORE_DROP semantics). Else existing drop-off/concierge.
+      const type = selfDelivery || optIn ? "STORE_DROP" : "STORE_BUY";
 
       let pickup_x: number, pickup_y: number, pickup_z: number, pickup_po_box_id: string | null = null;
       let pickup_city: string | null = null;
       let pickup_label: string | null = null;
-      if (optIn) {
+      if (selfDelivery) {
+        // Owner delivers from their store.
+        pickup_x = Number(listing.x ?? shop.x ?? 0);
+        pickup_y = 64;
+        pickup_z = Number(listing.z ?? shop.z ?? 0);
+        pickup_city = shop.city ? String(shop.city) : null;
+        pickup_label = String(shop.name || "Shop");
+      } else if (optIn) {
+        // Seller stocks a registered pickup PO — courier collects from the PO.
         const pickup = await resolvePickup(admin, {
           pickup_po_box_id: body.pickup_po_box_id,
           pickup_city: body.pickup_city,
@@ -841,21 +940,12 @@ Deno.serve(async (req) => {
         pickup_y = pickup.pickup_y;
         pickup_z = pickup.pickup_z;
       } else {
+        // Concierge buy: courier goes to the store (city · name · coords). Never swap for a PO.
         pickup_x = Number(listing.x ?? shop.x ?? 0);
         pickup_y = 64;
         pickup_z = Number(listing.z ?? shop.z ?? 0);
-        if (body.pickup_po_box_id) {
-          const pickup = await resolvePickup(admin, {
-            pickup_po_box_id: body.pickup_po_box_id,
-            pickup_city: body.pickup_city,
-          });
-          pickup_po_box_id = pickup.pickup_po_box_id;
-          pickup_city = pickup.pickup_city;
-          pickup_label = pickup.pickup_label;
-          pickup_x = pickup.pickup_x;
-          pickup_y = pickup.pickup_y;
-          pickup_z = pickup.pickup_z;
-        }
+        pickup_city = shop.city ? String(shop.city) : null;
+        pickup_label = String(shop.name || "Shop");
       }
 
       const orderQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
@@ -866,20 +956,43 @@ Deno.serve(async (req) => {
       const wantUnit = String(listing.want_unit || "");
       const receiveRaw = orderQty * rawItemCount(sellAmount, sellUnit);
 
-      // Item cost: order qty × listing want (diamonds); body.item_cost may precompute
       let itemCost = Number(body.item_cost);
       if (!Number.isFinite(itemCost) || itemCost < 0) {
         itemCost = orderQty * rawItemCount(wantAmount, wantUnit);
       }
 
       const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
-      const q = quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
+      const q = selfDelivery
+        ? quoteOwnerDelivery(settings, blocks, itemCost, ownerPrefs)
+        : quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
       const expires = new Date();
       expires.setDate(expires.getDate() + Number(settings.refund_days));
 
-      const status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+      const defaultHours = Number(settings.self_delivery_hours) || 48;
+      let slaHours = Number(body.sla_hours);
+      if (!Number.isFinite(slaHours) || slaHours <= 0) slaHours = defaultHours;
+      // Cap buyer extension at 7 days
+      if (slaHours > 168) slaHours = 168;
+      if (slaHours < defaultHours && selfDelivery) slaHours = defaultHours;
+
+      const now = new Date();
+      let status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+      let courierId: string | null = null;
+      let claimedAt: string | null = null;
+      let slaFinish: string | null = null;
+      let slaStart: string | null = null;
+      if (selfDelivery) {
+        // Owner is the courier — claim immediately, finish window from now.
+        status = "CLAIMED";
+        courierId = String(shop.owner_id);
+        claimedAt = now.toISOString();
+        slaFinish = new Date(now.getTime() + slaHours * 3600_000).toISOString();
+        // Generous pickup window = same as finish (owner starts at their shop).
+        slaStart = slaFinish;
+      }
+
       const itemsSummary =
         `${receiveRaw} ${sellItem}` +
         (orderQty > 1 ? ` (${orderQty}× ${sellAmount}${sellUnit ? " " + sellUnit.toUpperCase() : ""})` : "");
@@ -892,7 +1005,13 @@ Deno.serve(async (req) => {
           sender_id: me.id,
           receiver_id: me.id,
           seller_id: shop.owner_id,
+          courier_id: courierId,
           status,
+          self_delivery: selfDelivery,
+          sla_hours: selfDelivery ? slaHours : null,
+          claimed_at: claimedAt,
+          sla_start_deadline: slaStart,
+          sla_finish_deadline: slaFinish,
           pickup_po_box_id,
           pickup_city,
           pickup_label,
@@ -929,15 +1048,380 @@ Deno.serve(async (req) => {
       });
       await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
 
-      if (status === "OPEN_FOR_CLAIM") await notifyOpenJob(admin, { ...delivery, escrow_tx_id: tx.id });
-      await notifyUser(
-        admin,
-        shop.owner_id as string,
-        type === "STORE_DROP" ? "Delivery order — drop items at PO" : "Concierge buy order placed",
-        `Buyer ordered from your shop. Delivery ${delivery.id}.`
-      );
+      const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+      if (selfDelivery) {
+        await notifyUser(
+          admin,
+          shop.owner_id as string,
+          "Store delivery — you are the courier",
+          `New order from your shop **${shop.name || "shop"}**. You have **${slaHours}h** to finish.\n${jobUrl}`,
+          { dm: true }
+        );
+      } else {
+        if (status === "OPEN_FOR_CLAIM") await notifyOpenJob(admin, { ...delivery, escrow_tx_id: tx.id });
+        await notifyUser(
+          admin,
+          shop.owner_id as string,
+          type === "STORE_DROP" ? "Delivery order — drop items at PO" : "Concierge buy order placed",
+          `Buyer ordered from your shop. Delivery ${delivery.id}.\n${jobUrl}`
+        );
+      }
 
-      return json({ delivery: { ...delivery, escrow_tx_id: tx.id }, quote: q });
+      return json({
+        delivery: { ...delivery, escrow_tx_id: tx.id },
+        quote: q,
+        self_delivery: selfDelivery,
+        sla_hours: selfDelivery ? slaHours : null,
+      });
+    }
+
+    // Basket checkout: group line items into jobs (one network job per city;
+    // self-delivery / PO-drop shops get their own jobs).
+    if (action === "quote_basket" || action === "create_basket_order") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const linesIn = Array.isArray(body.items) ? body.items : [];
+      if (!linesIn.length) return json({ error: "Basket is empty." }, 400);
+      if (linesIn.length > 40) return json({ error: "Basket is too large (max 40 lines)." }, 400);
+
+      const settings = await getSettings(admin);
+      const drop = await resolveDropoff(admin, body, me.id);
+      const defaultHours = Number(settings.self_delivery_hours) || 48;
+      let basketSla = Number(body.sla_hours);
+      if (!Number.isFinite(basketSla) || basketSla <= 0) basketSla = defaultHours;
+      if (basketSla > 168) basketSla = 168;
+      if (basketSla < defaultHours) basketSla = defaultHours;
+
+      type BasketLine = {
+        listing: Record<string, unknown>;
+        shop: Record<string, unknown>;
+        quantity: number;
+        itemCost: number;
+        receiveRaw: number;
+        sellItem: string;
+        ownerPrefs: OwnerDeliveryPrefs;
+        selfDelivery: boolean;
+        optIn: boolean;
+      };
+      const lines: BasketLine[] = [];
+      for (const raw of linesIn) {
+        const row = raw as Record<string, unknown>;
+        const listingId = String(row.listing_id || "");
+        const qty = Math.max(1, Math.floor(Number(row.quantity) || 1));
+        const { data: listing, error: lErr } = await admin
+          .from("listings")
+          .select("*, shops(id, owner_id, x, z, delivery_opt_in, name, city)")
+          .eq("id", listingId)
+          .single();
+        if (lErr || !listing) return json({ error: `Listing not found: ${listingId}` }, 400);
+        const shop = listing.shops as Record<string, unknown>;
+        if (!shop?.id) return json({ error: `Shop missing for listing ${listingId}` }, 400);
+        const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
+        const sellAmount = Number(listing.sell_amount) || 1;
+        const sellUnit = String(listing.sell_unit || "");
+        const sellItem = String(listing.sell_item || "item");
+        const wantAmount = Number(listing.want_amount) || 0;
+        const wantUnit = String(listing.want_unit || "");
+        const receiveRaw = qty * rawItemCount(sellAmount, sellUnit);
+        let itemCost = Number(row.item_cost);
+        if (!Number.isFinite(itemCost) || itemCost < 0) {
+          itemCost = qty * rawItemCount(wantAmount, wantUnit);
+        }
+        lines.push({
+          listing,
+          shop,
+          quantity: qty,
+          itemCost: round4(itemCost),
+          receiveRaw,
+          sellItem,
+          ownerPrefs,
+          selfDelivery: !!ownerPrefs.self_delivery_enabled,
+          optIn: !!shop.delivery_opt_in,
+        });
+      }
+
+      type JobPlan = {
+        key: string;
+        cityKey: string;
+        cityLabel: string;
+        kind: "self" | "po" | "buy";
+        lines: BasketLine[];
+      };
+      const plans: JobPlan[] = [];
+      const byCity = new Map<string, BasketLine[]>();
+      for (const line of lines) {
+        const cityLabel = String(line.shop.city || "").trim() || "Unknown";
+        const cityKey = cityLabel.toLowerCase();
+        if (!byCity.has(cityKey)) byCity.set(cityKey, []);
+        byCity.get(cityKey)!.push(line);
+      }
+      for (const [cityKey, cityLines] of byCity) {
+        const cityLabel = String(cityLines[0].shop.city || "").trim() || "Unknown";
+        const selfByOwner = new Map<string, BasketLine[]>();
+        const poByShop = new Map<string, BasketLine[]>();
+        const buyLines: BasketLine[] = [];
+        for (const line of cityLines) {
+          if (line.selfDelivery) {
+            const oid = String(line.shop.owner_id);
+            if (!selfByOwner.has(oid)) selfByOwner.set(oid, []);
+            selfByOwner.get(oid)!.push(line);
+          } else if (line.optIn) {
+            const sid = String(line.shop.id);
+            if (!poByShop.has(sid)) poByShop.set(sid, []);
+            poByShop.get(sid)!.push(line);
+          } else {
+            buyLines.push(line);
+          }
+        }
+        for (const [oid, group] of selfByOwner) {
+          plans.push({ key: `self:${cityKey}:${oid}`, cityKey, cityLabel, kind: "self", lines: group });
+        }
+        for (const [sid, group] of poByShop) {
+          plans.push({ key: `po:${cityKey}:${sid}`, cityKey, cityLabel, kind: "po", lines: group });
+        }
+        if (buyLines.length) {
+          plans.push({ key: `buy:${cityKey}`, cityKey, cityLabel, kind: "buy", lines: buyLines });
+        }
+      }
+
+      const jobQuotes: Array<Record<string, unknown>> = [];
+      for (const plan of plans) {
+        const first = plan.lines[0];
+        let pickup_x = 0, pickup_y = 64, pickup_z = 0;
+        let pickup_city: string | null = plan.cityLabel === "Unknown" ? null : plan.cityLabel;
+        let pickup_label: string | null = null;
+        let pickup_po_box_id: string | null = null;
+        const shopIds = [...new Set(plan.lines.map((l) => String(l.shop.id)))];
+
+        if (plan.kind === "po") {
+          const poId = body.pickup_po_box_id ? String(body.pickup_po_box_id) : "";
+          let resolved = false;
+          if (poId) {
+            try {
+              const pickup = await resolvePickup(admin, {
+                pickup_po_box_id: poId,
+                pickup_city: plan.cityLabel,
+              });
+              pickup_po_box_id = pickup.pickup_po_box_id;
+              pickup_city = pickup.pickup_city;
+              pickup_label = pickup.pickup_label;
+              pickup_x = pickup.pickup_x;
+              pickup_y = pickup.pickup_y;
+              pickup_z = pickup.pickup_z;
+              resolved = true;
+            } catch (_) {
+              /* fall through to city lookup */
+            }
+          }
+          if (!resolved) {
+            const { data: po } = await admin
+              .from("po_boxes")
+              .select("*")
+              .eq("kind", "PICKUP")
+              .eq("is_active", true)
+              .ilike("city", plan.cityLabel)
+              .limit(1)
+              .maybeSingle();
+            if (!po) {
+              return json({
+                error: `No registered pickup P.O. in ${plan.cityLabel} for shop drop-off orders.`,
+              }, 400);
+            }
+            pickup_po_box_id = po.id as string;
+            pickup_city = po.city as string;
+            pickup_label = (po.name as string) || po.code || "Pickup P.O.";
+            pickup_x = po.x as number;
+            pickup_y = po.y as number;
+            pickup_z = po.z as number;
+          }
+        } else {
+          // Store pickup: use furthest shop from drop-off so the fee covers the run.
+          let bestBlocks = -1;
+          let best = first;
+          for (const line of plan.lines) {
+            const px = Number(line.listing.x ?? line.shop.x ?? 0);
+            const pz = Number(line.listing.z ?? line.shop.z ?? 0);
+            const b = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
+            if (b > bestBlocks) {
+              bestBlocks = b;
+              best = line;
+            }
+          }
+          pickup_x = Number(best.listing.x ?? best.shop.x ?? 0);
+          pickup_y = 64;
+          pickup_z = Number(best.listing.z ?? best.shop.z ?? 0);
+          pickup_city = best.shop.city ? String(best.shop.city) : pickup_city;
+          if (shopIds.length === 1) {
+            pickup_label = String(best.shop.name || "Shop");
+          } else {
+            pickup_label = `${shopIds.length} shops in ${plan.cityLabel}`;
+          }
+        }
+
+        const itemCost = round4(plan.lines.reduce((s, l) => s + l.itemCost, 0));
+        const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
+        const q =
+          plan.kind === "self"
+            ? quoteOwnerDelivery(settings, blocks, itemCost, first.ownerPrefs)
+            : quoteFrom(settings, blocks, itemCost, plan.kind === "buy");
+        const itemsSummary = plan.lines
+          .map((l) => `${l.receiveRaw} ${l.sellItem}`)
+          .join("; ")
+          .slice(0, 500);
+
+        jobQuotes.push({
+          key: plan.key,
+          city: plan.cityLabel,
+          kind: plan.kind,
+          shop_ids: shopIds,
+          shop_id: String(first.shop.id),
+          seller_id: String(first.shop.owner_id),
+          self_delivery: plan.kind === "self",
+          pickup_x,
+          pickup_y,
+          pickup_z,
+          pickup_city,
+          pickup_label,
+          pickup_po_box_id,
+          items_summary: itemsSummary,
+          line_count: plan.lines.length,
+          quote: q,
+          sla_hours: plan.kind === "self" ? basketSla : null,
+        });
+      }
+
+      const totals = {
+        item_cost: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { item_cost: number }).item_cost), 0)),
+        courier_payout: round4(
+          jobQuotes.reduce((s, j) => s + Number((j.quote as { courier_payout: number }).courier_payout), 0)
+        ),
+        pfa_fee: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_fee: number }).pfa_fee), 0)),
+        total_charged: round4(
+          jobQuotes.reduce((s, j) => s + Number((j.quote as { total_charged: number }).total_charged), 0)
+        ),
+        jobs: jobQuotes.length,
+        cities: [...new Set(jobQuotes.map((j) => String(j.city)))].length,
+      };
+
+      if (action === "quote_basket") {
+        return json({ jobs: jobQuotes, totals, dropoff: drop, self_delivery_hours: defaultHours });
+      }
+
+      const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+      const escrow = await getEscrowAccount(admin);
+      const expires = new Date();
+      expires.setDate(expires.getDate() + Number(settings.refund_days));
+      const created: Record<string, unknown>[] = [];
+
+      for (let i = 0; i < plans.length; i++) {
+        const plan = plans[i];
+        const jq = jobQuotes[i];
+        const q = jq.quote as {
+          courier_payout: number;
+          pfa_fee: number;
+          total_charged: number;
+          item_cost: number;
+        };
+        const selfDelivery = plan.kind === "self";
+        const type = selfDelivery || plan.kind === "po" ? "STORE_DROP" : "STORE_BUY";
+        const now = new Date();
+        let status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+        let courierId: string | null = null;
+        let claimedAt: string | null = null;
+        let slaFinish: string | null = null;
+        let slaStart: string | null = null;
+        const sellerId = String(plan.lines[0].shop.owner_id);
+        if (selfDelivery) {
+          status = "CLAIMED";
+          courierId = sellerId;
+          claimedAt = now.toISOString();
+          slaFinish = new Date(now.getTime() + basketSla * 3600_000).toISOString();
+          slaStart = slaFinish;
+        }
+
+        // Same seller for all lines in self/po plans; buy plans may mix sellers.
+        const sellers = [...new Set(plan.lines.map((l) => String(l.shop.owner_id)))];
+        const primarySeller = sellers.length === 1 ? sellers[0] : sellerId;
+
+        const { data: delivery, error } = await admin
+          .from("deliveries")
+          .insert({
+            type,
+            listing_id: plan.lines[0].listing.id,
+            shop_id: jq.shop_id,
+            sender_id: me.id,
+            receiver_id: me.id,
+            seller_id: primarySeller,
+            courier_id: courierId,
+            status,
+            self_delivery: selfDelivery,
+            sla_hours: selfDelivery ? basketSla : null,
+            claimed_at: claimedAt,
+            sla_start_deadline: slaStart,
+            sla_finish_deadline: slaFinish,
+            pickup_po_box_id: jq.pickup_po_box_id,
+            pickup_city: jq.pickup_city,
+            pickup_label: jq.pickup_label,
+            pickup_x: jq.pickup_x,
+            pickup_y: jq.pickup_y,
+            pickup_z: jq.pickup_z,
+            ...drop,
+            blocks_distance: (jq.quote as { blocks: number }).blocks,
+            item_cost: round4(q.item_cost),
+            courier_payout: q.courier_payout,
+            pfa_fee: q.pfa_fee,
+            total_charged: q.total_charged,
+            items_summary: jq.items_summary,
+            expires_at: expires.toISOString(),
+          })
+          .select("*")
+          .single();
+        if (error) return json({ error: error.message, created }, 400);
+
+        await insertItems(
+          admin,
+          delivery.id,
+          plan.lines.map((l) => ({
+            item_name: l.sellItem,
+            quantity: l.receiveRaw,
+            notes: `order_qty=${l.quantity}; listing_id=${l.listing.id}; shop_id=${l.shop.id}; item_cost=${l.itemCost}`,
+          }))
+        );
+
+        const tx = await monumentTransfer(admin, {
+          from: fromAcc,
+          to: escrow.id,
+          amount: q.total_charged,
+          memo: `Escrow basket ${type} ${delivery.id}`,
+          deliveryId: delivery.id,
+        });
+        await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
+
+        const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+        if (selfDelivery) {
+          await notifyUser(
+            admin,
+            primarySeller,
+            "Store delivery — you are the courier",
+            `Basket order from **${jq.pickup_label || plan.cityLabel}**. You have **${basketSla}h** to finish.\n${jobUrl}`,
+            { dm: true }
+          );
+        } else {
+          if (status === "OPEN_FOR_CLAIM") {
+            await notifyOpenJob(admin, { ...delivery, escrow_tx_id: tx.id });
+          }
+          for (const sid of sellers) {
+            await notifyUser(
+              admin,
+              sid,
+              plan.kind === "po" ? "Delivery order — drop items at PO" : "Concierge buy order placed",
+              `Buyer ordered from your shop (basket · ${plan.cityLabel}). Delivery ${delivery.id}.\n${jobUrl}`
+            );
+          }
+        }
+        created.push({ ...delivery, escrow_tx_id: tx.id });
+      }
+
+      return json({ deliveries: created, jobs: jobQuotes, totals, dropoff: drop });
     }
 
     if (action === "mark_ready") {
@@ -963,12 +1447,18 @@ Deno.serve(async (req) => {
     }
 
     if (action === "claim") {
-      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
       const id = String(body.delivery_id || "");
       const settings = await getSettings(admin);
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.status !== "OPEN_FOR_CLAIM") return json({ error: "Job is not open for claim." }, 400);
+      const sellerSelf = !!d.self_delivery && d.seller_id === me.id;
+      if (!me.is_courier && !me.is_head && !sellerSelf) {
+        return json({ error: "Couriers only." }, 403);
+      }
+      if (d.self_delivery && !sellerSelf && !me.is_head) {
+        return json({ error: "This job is for the shop owner only." }, 403);
+      }
       const { data: banned } = await admin
         .from("delivery_reclaim_bans")
         .select("delivery_id")
@@ -979,8 +1469,10 @@ Deno.serve(async (req) => {
         return json({ error: "You can’t reclaim this job (missed pickup window earlier)." }, 403);
       }
       const now = new Date();
-      const startMin = Number(settings.sla_start_minutes) || 30;
-      const finishH = Number(settings.sla_finish_hours) || 3;
+      const finishH = d.self_delivery
+        ? Number(d.sla_hours) || Number(settings.self_delivery_hours) || 48
+        : Number(settings.sla_finish_hours) || 3;
+      const startMin = d.self_delivery ? finishH * 60 : Number(settings.sla_start_minutes) || 30;
       const startDl = new Date(now.getTime() + startMin * 60_000);
       const finishDl = new Date(now.getTime() + finishH * 3600_000);
       const { data: updated, error: uErr } = await admin
@@ -1009,11 +1501,13 @@ Deno.serve(async (req) => {
 
     // Legacy "start" = mark arrived at pickup (auto happens via proximity / Discord code 1).
     if (action === "start") {
-      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
+      if (!me.is_courier && !me.is_head && !(d.self_delivery && d.seller_id === me.id)) {
+        return json({ error: "Couriers only." }, 403);
+      }
       if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
         return json({ error: "Job is not active." }, 400);
       }
@@ -1022,11 +1516,13 @@ Deno.serve(async (req) => {
     }
 
     if (action === "finish") {
-      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
+      if (!me.is_courier && !me.is_head && !(d.self_delivery && d.seller_id === me.id)) {
+        return json({ error: "Couriers only." }, 403);
+      }
       if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
         return json({ error: "Job cannot be finished from this status." }, 400);
       }
@@ -1134,12 +1630,23 @@ Deno.serve(async (req) => {
     if (action === "list") {
       if (!canUseDeliveries(me) && !me.is_courier) return json({ error: "Deliveries beta only." }, 403);
       const scope = String(body.scope || "mine");
+      const ownerSelf = !!me.self_delivery_enabled;
       let q = admin.from("deliveries").select("*, delivery_items(*)").order("created_at", { ascending: false }).limit(100);
       if (scope === "board") {
-        if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
-        q = q.eq("status", "OPEN_FOR_CLAIM");
+        // Couriers/head: open network jobs (exclude shop-owner-only self-delivery).
+        // Self-delivery shop owners: their store's open self-delivery jobs only.
+        if (me.is_courier || me.is_head) {
+          q = q.eq("status", "OPEN_FOR_CLAIM").eq("self_delivery", false);
+        } else if (ownerSelf || canUseDeliveries(me)) {
+          q = q.eq("status", "OPEN_FOR_CLAIM").eq("self_delivery", true).eq("seller_id", me.id);
+        } else {
+          return json({ error: "Couriers only." }, 403);
+        }
       } else if (scope === "courier") {
-        if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+        // Active jobs where I'm the courier (includes shop-owner self-delivery).
+        if (!me.is_courier && !me.is_head && !ownerSelf && !canUseDeliveries(me)) {
+          return json({ error: "Couriers only." }, 403);
+        }
         q = q.eq("courier_id", me.id);
       } else if (scope === "admin") {
         if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
@@ -1481,6 +1988,62 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (action === "get_owner_delivery_prefs") {
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      const prefs = await getOwnerDeliveryPrefs(admin, me.id);
+      const settings = await getSettings(admin);
+      return json({
+        prefs,
+        self_delivery_hours: Number(settings.self_delivery_hours) || 48,
+        me,
+      });
+    }
+
+    if (action === "set_owner_delivery_prefs") {
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      const mode = String(body.self_delivery_pricing_mode || "formula");
+      if (!["free", "flat", "formula"].includes(mode)) {
+        return json({ error: "pricing_mode must be free, flat, or formula." }, 400);
+      }
+      let pct = Number(body.self_delivery_formula_pct);
+      if (!Number.isFinite(pct)) pct = 100;
+      pct = Math.min(500, Math.max(0, pct));
+      let flat = Number(body.self_delivery_flat_fee);
+      if (!Number.isFinite(flat) || flat < 0) flat = 0;
+      const patch = {
+        self_delivery_enabled: !!body.self_delivery_enabled,
+        self_delivery_pricing_mode: mode,
+        self_delivery_flat_fee: round4(flat),
+        self_delivery_formula_pct: round4(pct),
+      };
+      const { data, error } = await admin
+        .from("profiles")
+        .update(patch)
+        .eq("id", me.id)
+        .select(
+          "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+        )
+        .single();
+      if (error) return json({ error: error.message }, 400);
+      return json({ prefs: data });
+    }
+
+    if (action === "set_auto_stock_all") {
+      const enabled = !!body.auto_stock_all_shops;
+      const { error: pErr } = await admin
+        .from("profiles")
+        .update({ auto_stock_all_shops: enabled })
+        .eq("id", me.id);
+      if (pErr) return json({ error: pErr.message }, 400);
+      const { error: sErr } = await admin
+        .from("shops")
+        .update({ auto_stock_enabled: enabled })
+        .eq("owner_id", me.id)
+        .eq("archived", false);
+      if (sErr) return json({ error: sErr.message }, 400);
+      return json({ ok: true, auto_stock_all_shops: enabled });
+    }
+
     if (action === "mb_topup") {
       if (!me.is_head) return json({ error: "Head admin only." }, 403);
       const username = String(body.username || "").trim().toLowerCase();
@@ -1538,10 +2101,12 @@ async function runTick(admin: Admin) {
   let refundSoon = 0;
 
   // 30m pickup SLA: CLAIMED past deadline without pickup_arrived_at → unclaim + reclaim ban
+  // Skip shop-owner self-delivery (they use a single finish window, not the 30m pickup race).
   const { data: lateStart } = await admin
     .from("deliveries")
     .select("*")
     .eq("status", "CLAIMED")
+    .eq("self_delivery", false)
     .is("pickup_arrived_at", null)
     .lt("sla_start_deadline", now.toISOString());
   for (const d of lateStart || []) {
@@ -1549,13 +2114,40 @@ async function runTick(admin: Admin) {
     unclaimed++;
   }
 
-  // 3h finish SLA
+  // Finish SLA: network couriers get a strike + flag; shop-owner self-delivery refunds the buyer.
   const { data: lateFinish } = await admin
     .from("deliveries")
     .select("*")
     .in("status", ["CLAIMED", "IN_TRANSIT"])
     .lt("sla_finish_deadline", now.toISOString());
   for (const d of lateFinish || []) {
+    if (d.self_delivery) {
+      await refundDelivery(admin, d, "Shop owner missed delivery window");
+      await admin
+        .from("deliveries")
+        .update({ status: "REFUNDED", updated_at: now.toISOString() })
+        .eq("id", d.id);
+      await notifyUser(
+        admin,
+        d.sender_id as string,
+        "Delivery refunded",
+        `Shop owner did not finish job ${d.id} in time. You were refunded.`
+      );
+      await notifyUser(
+        admin,
+        d.seller_id as string,
+        "Self-delivery missed",
+        `You missed the window for job ${d.id}. The buyer was refunded.`,
+        { dm: true }
+      );
+      await warn(admin, "SLA_MISSED", `Self-delivery finish missed on job ${d.id}`, {
+        courier_id: d.courier_id,
+        delivery_id: d.id,
+        severity: "critical",
+      });
+      refunded++;
+      continue;
+    }
     if (d.courier_id) {
       const { data: c } = await admin.from("profiles").select("courier_strikes").eq("id", d.courier_id).single();
       await admin

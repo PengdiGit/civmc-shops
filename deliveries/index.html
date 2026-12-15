@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deliveries - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=41">
+<link rel="stylesheet" href="../style.css?v=42">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=53"></script>
+<script src="../app.js?v=56"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -400,12 +400,16 @@ function jobActionsHtml(d, opts) {
 
 function paintJobCard(d, opts) {
   const o = opts || {};
-  const route = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
   const pay = o.courierView ? d.courier_payout : d.total_charged;
   const payLabel = o.courierView ? "Pay" : "Cost";
   const actions = jobActionsHtml(d, o);
   const href = `?job=${encodeURIComponent(d.id)}`;
-  // Actions stay outside the <a> so Finish/Claim don't navigate to the job page.
+  // Plain text in the card link (no nested <a>); shop link lives outside.
+  const pickupText = placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z);
+  const shopLink = (d.shop_id && !d.pickup_po_box_id && d.pickup_label)
+    ? `<a class="small" href="${esc(shopPath({ id: d.shop_id, name: d.pickup_label }))}">Open store</a>`
+    : "";
+  // Actions stay outside the job <a> so Finish/Claim don't navigate to the job page.
   return `<article class="del-card" id="job-${d.id}">
     <a class="del-card-main" href="${href}" data-open-job="${d.id}" aria-label="Open job ${esc(d.type)}">
       <div class="del-card-pay">
@@ -413,20 +417,28 @@ function paintJobCard(d, opts) {
         <span class="pay-amt">${diaPay(pay)}</span>
       </div>
       <div class="del-card-body">
-        <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
-        <p class="meta">${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
-        <p class="meta">${esc(route)}</p>
+        <h3>${esc(d.type)}${d.self_delivery ? " · owner" : ""} · <span class="tag">${esc(d.status)}</span></h3>
+        <p class="meta">Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
+        <p class="meta">Pickup ${pickupText}</p>
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
         ${!o.courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
       </div>
     </a>
-    ${actions ? `<div class="del-card-actions">${actions}</div>` : ""}
+    <div class="del-card-actions">${shopLink}${actions || ""}</div>
   </article>`;
 }
 
 function jobStageInfo(d) {
   if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
     return { label: esc(d.status), deadline: null, hint: "" };
+  }
+  if (d.self_delivery) {
+    const hours = Number(d.sla_hours) || 48;
+    return {
+      label: "Shop owner delivery",
+      deadline: d.sla_finish_deadline,
+      hint: `Deliver and press Finish within ${hours} hours or the buyer is refunded.`
+    };
   }
   if (!d.pickup_arrived_at) {
     return {
@@ -463,10 +475,18 @@ function formatDeadline(iso) {
   return `${h ? h + "h " : ""}${rem}m left · ${esc(clock)}`;
 }
 
-function placeLine(city, label, x, y, z) {
+function placeLine(city, label, x, y, z, opts) {
+  const o = opts || {};
   const bits = [];
   if (city) bits.push(esc(city));
-  if (label) bits.push(esc(label));
+  if (label) {
+    if (o.shopId) {
+      const href = shopPath({ id: o.shopId, name: label });
+      bits.push(`<a href="${esc(href)}">${esc(label)}</a>`);
+    } else {
+      bits.push(esc(label));
+    }
+  }
   if (x != null && z != null) bits.push(`(${x}, ${y ?? "?"}, ${z})`);
   return bits.length ? bits.join(" · ") : "—";
 }
@@ -509,7 +529,7 @@ function paintDetail(d) {
       </div>` : ""}
     <dl>
       <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
-      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z)}</dd>
+      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z, { shopId: d.shop_id && !d.pickup_po_box_id ? d.shop_id : null })}</dd>
       <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>
       <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
@@ -777,7 +797,7 @@ async function load() {
     return;
   }
   document.getElementById("app").hidden = false;
-  if (me.is_courier || me.is_head) {
+  if (me.is_courier || me.is_head || me.self_delivery_enabled) {
     document.getElementById("tab-board").hidden = false;
   }
   if (me.is_courier) document.getElementById("tab-apply").hidden = true;
@@ -796,10 +816,10 @@ async function load() {
   }
   const job = new URLSearchParams(location.search).get("job");
   if (job) {
-    currentTab = (me.is_courier || me.is_head) ? "board" : "mine";
+    currentTab = (me.is_courier || me.is_head || me.self_delivery_enabled) ? "board" : "mine";
     await openJobDetail(job, { push: false });
   } else {
-    showTab("mine");
+    showTab(me.self_delivery_enabled && !me.is_courier ? "board" : "mine");
   }
 }
 load();

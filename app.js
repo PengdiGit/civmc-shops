@@ -175,7 +175,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries"
+  "deliveries", "basket"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -442,6 +442,7 @@ function navPageKey() {
   if (slug === "home") return "find";
   if (slug === "market") return "market";
   if (slug === "deliveries") return "deliveries";
+  if (slug === "basket") return "basket";
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
@@ -456,11 +457,20 @@ function brandHtml() {
 function navLeftHtml() {
   const k = navPageKey();
   // Show Deliveries when beta-gated OR already on the page (avoids flash / missing active state).
-  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries";
+  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries" || k === "basket";
   let extra = "";
   if (showDel) {
+    const n = typeof basketCount === "function" ? basketCount() : 0;
+    const delCls = k === "deliveries" ? ' class="nav-active" aria-current="page"' : "";
+    const basketCls = [
+      k === "basket" ? "nav-active" : "",
+      n > 0 ? "has-items" : ""
+    ].filter(Boolean).join(" ");
+    const basketAttrs = (basketCls ? ` class="${basketCls}"` : "") +
+      (k === "basket" ? ' aria-current="page"' : "");
     extra =
-      `<a href="${pageHref("deliveries")}"${k === "deliveries" ? ' class="nav-active" aria-current="page"' : ""}>Deliveries</a>`;
+      `<a href="${pageHref("deliveries")}"${delCls}>Deliveries</a>` +
+      `<a href="${pageHref("basket")}" data-basket-link${basketAttrs}>Basket <span class="nav-basket-count" data-basket-count${n <= 0 ? " hidden" : ""}>${n > 0 ? (n > 99 ? "99+" : n) : ""}</span></a>`;
   }
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
@@ -2625,8 +2635,13 @@ async function renderNav() {
       }
     } catch (e) {}
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
-    if (canUseDeliveries(profile) || navPageKey() === "deliveries") {
+    if (canUseDeliveries(profile) || navPageKey() === "deliveries" || navPageKey() === "basket") {
       drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "map");
+      const bn = basketCount();
+      const basketLabel = bn > 0
+        ? `Basket <span class="tag">${bn > 99 ? "99+" : bn}</span>`
+        : "Basket";
+      drawer += navDrawerLink(pageHref("basket"), "Basket", "bookmark", "", basketLabel);
     }
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
     drawer += navDrawerLink(pageHref("settings"), "Settings", "settings");
@@ -2687,6 +2702,7 @@ async function renderNav() {
   }
   // Don't nag the impersonated user to change "their" password.
   if (nagProfile && !isImpersonating()) maybeNagPassword(nagProfile);
+  refreshBasketBadges();
 }
 
 /** Fixed top banner for logged-in accounts that still need Discord + Minecraft linking. */
@@ -3005,6 +3021,104 @@ function promptModal(opts) {
   });
 }
 
+/** ---- Delivery basket (localStorage) ---- */
+const BASKET_KEY = "civshops_delivery_basket_v1";
+const BASKET_MAX_LINES = 40;
+
+function readBasket() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BASKET_KEY) || "null");
+    const items = Array.isArray(raw && raw.items) ? raw.items : [];
+    return { items };
+  } catch (_) {
+    return { items: [] };
+  }
+}
+function writeBasket(basket) {
+  const items = (basket && basket.items) || [];
+  try {
+    localStorage.setItem(BASKET_KEY, JSON.stringify({ items, updated_at: Date.now() }));
+  } catch (_) { /* ignore quota */ }
+  refreshBasketBadges();
+  return { items };
+}
+function basketCount() {
+  return readBasket().items.reduce((n, it) => n + Math.max(1, Number(it.quantity) || 1), 0);
+}
+function clearBasket() {
+  return writeBasket({ items: [] });
+}
+function basketLineKey(listingId) {
+  return String(listingId);
+}
+/**
+ * Add a listing to the delivery basket. Returns { ok, message, basket }.
+ */
+function addToDeliveryBasket(listing, shop, quantity) {
+  if (!listing || listing.id == null || !shop || shop.id == null) {
+    return { ok: false, message: "Missing listing or shop." };
+  }
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const basket = readBasket();
+  const key = basketLineKey(listing.id);
+  const existing = basket.items.find(it => basketLineKey(it.listing_id) === key);
+  if (existing) {
+    existing.quantity = Math.max(1, Number(existing.quantity) || 1) + qty;
+  } else {
+    if (basket.items.length >= BASKET_MAX_LINES) {
+      return { ok: false, message: "Basket is full (max " + BASKET_MAX_LINES + " lines)." };
+    }
+    const wantAmount = Number(listing.want_amount) || 0;
+    const wantUnit = String(listing.want_unit || "").toLowerCase();
+    const unitPrice = typeof rawCount === "function" ? rawCount(wantAmount, wantUnit) : wantAmount;
+    basket.items.push({
+      listing_id: listing.id,
+      quantity: qty,
+      shop_id: shop.id,
+      shop_name: shop.name || "Shop",
+      shop_city: shop.city || "",
+      shop_x: shop.x ?? null,
+      shop_z: shop.z ?? null,
+      owner_id: shop.owner_id || null,
+      delivery_opt_in: !!shop.delivery_opt_in,
+      sell_item: listing.sell_item || "item",
+      sell_amount: Number(listing.sell_amount) || 1,
+      sell_unit: listing.sell_unit || "",
+      want_item: listing.want_item || "diamond",
+      want_amount: wantAmount,
+      want_unit: wantUnit,
+      unit_price_diamonds: unitPrice
+    });
+  }
+  writeBasket(basket);
+  return { ok: true, message: "Added to basket.", basket };
+}
+function updateBasketQuantity(listingId, quantity) {
+  const basket = readBasket();
+  const key = basketLineKey(listingId);
+  const line = basket.items.find(it => basketLineKey(it.listing_id) === key);
+  if (!line) return basket;
+  const qty = Math.floor(Number(quantity) || 0);
+  if (qty <= 0) basket.items = basket.items.filter(it => basketLineKey(it.listing_id) !== key);
+  else line.quantity = qty;
+  return writeBasket(basket);
+}
+function removeFromBasket(listingId) {
+  const basket = readBasket();
+  basket.items = basket.items.filter(it => basketLineKey(it.listing_id) !== basketLineKey(listingId));
+  return writeBasket(basket);
+}
+function refreshBasketBadges() {
+  const n = basketCount();
+  document.querySelectorAll("[data-basket-count]").forEach(el => {
+    el.textContent = n > 0 ? String(n > 99 ? "99+" : n) : "";
+    el.hidden = n <= 0;
+  });
+  document.querySelectorAll("[data-basket-link]").forEach(el => {
+    el.classList.toggle("has-items", n > 0);
+  });
+}
+
 /**
  * Multi-step store delivery order modal (qty + drop-off → quote → create).
  * Returns { ok, delivery, message } or { ok:false, cancelled:true }.
@@ -3025,7 +3139,10 @@ async function openStoreDeliveryOrderModal(opts) {
   const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
   const perListingRaw = rawCount(sellAmount, sellUnit);
   const storeDrop = !!(shop && shop.delivery_opt_in);
-  const orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+  let ownerSelfDelivery = false;
+  let selfDeliveryHours = 48;
+  let orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+  let orderSlaHours = 48;
 
   closeUiModal();
   const root = document.createElement("div");
@@ -3039,7 +3156,7 @@ async function openStoreDeliveryOrderModal(opts) {
         <span class="arrow">&rarr;</span>
         ${itemText(sellAmount, sellItem, sellUnit, true)}
       </div>
-      <p class="meta" style="margin:8px 0 0">${esc(orderType.replace("_", " "))}</p>
+      <p class="meta" style="margin:8px 0 0" id="do-order-type">${esc(orderType.replace("_", " "))}</p>
     </div>
     <div id="del-order-step"></div>
     <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
@@ -3090,6 +3207,11 @@ async function openStoreDeliveryOrderModal(opts) {
     });
 
     async function loadPickups() {
+      // Only PO-drop shops need a registered pickup PO. Concierge / self-delivery use the store.
+      if (!storeDrop) {
+        pickupPoId = null;
+        return;
+      }
       const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
       const pubs = (r.ok && r.data.po_boxes) || [];
       if (pubs.length) pickupPoId = pubs[0].id;
@@ -3210,57 +3332,95 @@ async function openStoreDeliveryOrderModal(opts) {
       setMsgLocal("Getting quote…");
       actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
       await loadPickups();
-      if (storeDrop && !pickupPoId) {
-        setMsgLocal("No pickup P.O. boxes registered — ask a head admin.", "err");
-        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
-        return;
-      }
       const quoteBody = {
         action: "quote",
         ...dropPayload,
         item_cost: itemCostDiamonds(),
         type: orderType
       };
-      if (pickupPoId) quoteBody.pickup_po_box_id = pickupPoId;
-      else if (shop && shop.x != null && shop.z != null) {
+      if (shop && shop.owner_id) quoteBody.shop_owner_id = shop.owner_id;
+      // Always start from store coords so self-delivery quotes work without a PO.
+      if (shop && shop.x != null && shop.z != null) {
         quoteBody.pickup_x = shop.x;
         quoteBody.pickup_z = shop.z;
-      } else {
+        if (shop.city) quoteBody.pickup_city = shop.city;
+      } else if (!(storeDrop && pickupPoId)) {
         setMsgLocal("Shop location missing for quote.", "err");
         actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
         return;
       }
-      const qr = await callFn("deliveries", quoteBody);
+      let qr = await callFn("deliveries", quoteBody);
+      if (qr.ok && qr.data.quote && qr.data.quote.self_delivery) {
+        ownerSelfDelivery = true;
+      } else if (storeDrop) {
+        ownerSelfDelivery = false;
+        if (!pickupPoId) {
+          setMsgLocal("No pickup P.O. boxes registered — ask a head admin.", "err");
+          actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+          return;
+        }
+        delete quoteBody.pickup_x;
+        delete quoteBody.pickup_z;
+        quoteBody.pickup_po_box_id = pickupPoId;
+        qr = await callFn("deliveries", quoteBody);
+      }
       actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
       if (!qr.ok) { setMsgLocal(qr.message, "err"); return; }
       quote = qr.data.quote;
+      ownerSelfDelivery = !!quote.self_delivery;
+      if (ownerSelfDelivery) {
+        orderType = "STORE_DROP";
+        selfDeliveryHours = Number(qr.data.self_delivery_hours) || 48;
+        orderSlaHours = selfDeliveryHours;
+        const typeEl = root.querySelector("#do-order-type");
+        if (typeEl) typeEl.textContent = "Shop owner delivery";
+      }
       setMsgLocal("");
       renderConfirm();
     }
 
     function renderConfirm() {
+      const payLabel = ownerSelfDelivery ? "Delivery fee" : "Courier pay";
+      const slaBlock = ownerSelfDelivery
+        ? `<label style="display:block;margin-top:12px">Time for the shop owner to deliver
+            <select id="do-sla" style="width:100%;max-width:280px">
+              <option value="${selfDeliveryHours}">${selfDeliveryHours} hours (default)</option>
+              <option value="72">72 hours</option>
+              <option value="168">7 days</option>
+            </select>
+          </label>
+          <p class="meta" style="margin:6px 0 0">Optional: give them more time than the default ${selfDeliveryHours}h window.</p>`
+        : "";
       stepEl.innerHTML = `
         <div style="padding:12px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, transparent)">
           <p style="margin:0 0 8px"><strong>Order summary</strong></p>
           ${receiveLineHtml()}
           <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
-          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Courier pay: ${diamondPayHtml(quote.courier_payout)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(payLabel)}: ${diamondPayHtml(quote.courier_payout)}</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA fee: ${diamondPayHtml(quote.pfa_fee)}</p>
           <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
+          ${slaBlock}
         </div>`;
       actionsEl.innerHTML = `
         <button type="button" class="small" data-ui-back>Back</button>
         <button type="button" class="primary small" data-ui-accept>Order</button>`;
       actionsEl.querySelector("[data-ui-back]").onclick = () => renderDropoff();
       actionsEl.querySelector("[data-ui-accept]").onclick = () => placeOrder();
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) {
+        slaSel.value = String(orderSlaHours);
+        slaSel.onchange = () => { orderSlaHours = Number(slaSel.value) || selfDeliveryHours; };
+      }
       actionsEl.querySelector("[data-ui-accept]").focus();
     }
 
     async function placeOrder() {
       setMsgLocal("Placing order…");
       actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) orderSlaHours = Number(slaSel.value) || selfDeliveryHours;
       const payload = {
         action: "create_store_order",
         listing_id: listing.id,
@@ -3268,7 +3428,9 @@ async function openStoreDeliveryOrderModal(opts) {
         item_cost: itemCostDiamonds(),
         ...dropPayload
       };
-      if (pickupPoId) payload.pickup_po_box_id = pickupPoId;
+      if (ownerSelfDelivery) payload.sla_hours = orderSlaHours;
+      // PO id only for seller drop-off shops (not concierge store pickup / self-delivery).
+      if (storeDrop && !ownerSelfDelivery && pickupPoId) payload.pickup_po_box_id = pickupPoId;
       const r = await callFn("deliveries", payload);
       if (!r.ok) {
         setMsgLocal(r.message, "err");
