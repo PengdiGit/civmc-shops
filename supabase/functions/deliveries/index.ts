@@ -904,7 +904,7 @@ Deno.serve(async (req) => {
       const listingId = String(body.listing_id || "");
       const { data: listing, error: lErr } = await admin
         .from("listings")
-        .select("*, shops(id, owner_id, x, z, delivery_opt_in, name)")
+        .select("*, shops(id, owner_id, x, z, delivery_opt_in, name, city)")
         .eq("id", listingId)
         .single();
       if (lErr || !listing) return json({ error: "Listing not found." }, 400);
@@ -921,11 +921,14 @@ Deno.serve(async (req) => {
       let pickup_city: string | null = null;
       let pickup_label: string | null = null;
       if (selfDelivery) {
+        // Owner delivers from their store.
         pickup_x = Number(listing.x ?? shop.x ?? 0);
         pickup_y = 64;
         pickup_z = Number(listing.z ?? shop.z ?? 0);
+        pickup_city = shop.city ? String(shop.city) : null;
         pickup_label = String(shop.name || "Shop");
       } else if (optIn) {
+        // Seller stocks a registered pickup PO — courier collects from the PO.
         const pickup = await resolvePickup(admin, {
           pickup_po_box_id: body.pickup_po_box_id,
           pickup_city: body.pickup_city,
@@ -937,21 +940,12 @@ Deno.serve(async (req) => {
         pickup_y = pickup.pickup_y;
         pickup_z = pickup.pickup_z;
       } else {
+        // Concierge buy: courier goes to the store (city · name · coords). Never swap for a PO.
         pickup_x = Number(listing.x ?? shop.x ?? 0);
         pickup_y = 64;
         pickup_z = Number(listing.z ?? shop.z ?? 0);
-        if (body.pickup_po_box_id) {
-          const pickup = await resolvePickup(admin, {
-            pickup_po_box_id: body.pickup_po_box_id,
-            pickup_city: body.pickup_city,
-          });
-          pickup_po_box_id = pickup.pickup_po_box_id;
-          pickup_city = pickup.pickup_city;
-          pickup_label = pickup.pickup_label;
-          pickup_x = pickup.pickup_x;
-          pickup_y = pickup.pickup_y;
-          pickup_z = pickup.pickup_z;
-        }
+        pickup_city = shop.city ? String(shop.city) : null;
+        pickup_label = String(shop.name || "Shop");
       }
 
       const orderQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
@@ -1079,6 +1073,355 @@ Deno.serve(async (req) => {
         self_delivery: selfDelivery,
         sla_hours: selfDelivery ? slaHours : null,
       });
+    }
+
+    // Basket checkout: group line items into jobs (one network job per city;
+    // self-delivery / PO-drop shops get their own jobs).
+    if (action === "quote_basket" || action === "create_basket_order") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const linesIn = Array.isArray(body.items) ? body.items : [];
+      if (!linesIn.length) return json({ error: "Basket is empty." }, 400);
+      if (linesIn.length > 40) return json({ error: "Basket is too large (max 40 lines)." }, 400);
+
+      const settings = await getSettings(admin);
+      const drop = await resolveDropoff(admin, body, me.id);
+      const defaultHours = Number(settings.self_delivery_hours) || 48;
+      let basketSla = Number(body.sla_hours);
+      if (!Number.isFinite(basketSla) || basketSla <= 0) basketSla = defaultHours;
+      if (basketSla > 168) basketSla = 168;
+      if (basketSla < defaultHours) basketSla = defaultHours;
+
+      type BasketLine = {
+        listing: Record<string, unknown>;
+        shop: Record<string, unknown>;
+        quantity: number;
+        itemCost: number;
+        receiveRaw: number;
+        sellItem: string;
+        ownerPrefs: OwnerDeliveryPrefs;
+        selfDelivery: boolean;
+        optIn: boolean;
+      };
+      const lines: BasketLine[] = [];
+      for (const raw of linesIn) {
+        const row = raw as Record<string, unknown>;
+        const listingId = String(row.listing_id || "");
+        const qty = Math.max(1, Math.floor(Number(row.quantity) || 1));
+        const { data: listing, error: lErr } = await admin
+          .from("listings")
+          .select("*, shops(id, owner_id, x, z, delivery_opt_in, name, city)")
+          .eq("id", listingId)
+          .single();
+        if (lErr || !listing) return json({ error: `Listing not found: ${listingId}` }, 400);
+        const shop = listing.shops as Record<string, unknown>;
+        if (!shop?.id) return json({ error: `Shop missing for listing ${listingId}` }, 400);
+        const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
+        const sellAmount = Number(listing.sell_amount) || 1;
+        const sellUnit = String(listing.sell_unit || "");
+        const sellItem = String(listing.sell_item || "item");
+        const wantAmount = Number(listing.want_amount) || 0;
+        const wantUnit = String(listing.want_unit || "");
+        const receiveRaw = qty * rawItemCount(sellAmount, sellUnit);
+        let itemCost = Number(row.item_cost);
+        if (!Number.isFinite(itemCost) || itemCost < 0) {
+          itemCost = qty * rawItemCount(wantAmount, wantUnit);
+        }
+        lines.push({
+          listing,
+          shop,
+          quantity: qty,
+          itemCost: round4(itemCost),
+          receiveRaw,
+          sellItem,
+          ownerPrefs,
+          selfDelivery: !!ownerPrefs.self_delivery_enabled,
+          optIn: !!shop.delivery_opt_in,
+        });
+      }
+
+      type JobPlan = {
+        key: string;
+        cityKey: string;
+        cityLabel: string;
+        kind: "self" | "po" | "buy";
+        lines: BasketLine[];
+      };
+      const plans: JobPlan[] = [];
+      const byCity = new Map<string, BasketLine[]>();
+      for (const line of lines) {
+        const cityLabel = String(line.shop.city || "").trim() || "Unknown";
+        const cityKey = cityLabel.toLowerCase();
+        if (!byCity.has(cityKey)) byCity.set(cityKey, []);
+        byCity.get(cityKey)!.push(line);
+      }
+      for (const [cityKey, cityLines] of byCity) {
+        const cityLabel = String(cityLines[0].shop.city || "").trim() || "Unknown";
+        const selfByOwner = new Map<string, BasketLine[]>();
+        const poByShop = new Map<string, BasketLine[]>();
+        const buyLines: BasketLine[] = [];
+        for (const line of cityLines) {
+          if (line.selfDelivery) {
+            const oid = String(line.shop.owner_id);
+            if (!selfByOwner.has(oid)) selfByOwner.set(oid, []);
+            selfByOwner.get(oid)!.push(line);
+          } else if (line.optIn) {
+            const sid = String(line.shop.id);
+            if (!poByShop.has(sid)) poByShop.set(sid, []);
+            poByShop.get(sid)!.push(line);
+          } else {
+            buyLines.push(line);
+          }
+        }
+        for (const [oid, group] of selfByOwner) {
+          plans.push({ key: `self:${cityKey}:${oid}`, cityKey, cityLabel, kind: "self", lines: group });
+        }
+        for (const [sid, group] of poByShop) {
+          plans.push({ key: `po:${cityKey}:${sid}`, cityKey, cityLabel, kind: "po", lines: group });
+        }
+        if (buyLines.length) {
+          plans.push({ key: `buy:${cityKey}`, cityKey, cityLabel, kind: "buy", lines: buyLines });
+        }
+      }
+
+      const jobQuotes: Array<Record<string, unknown>> = [];
+      for (const plan of plans) {
+        const first = plan.lines[0];
+        let pickup_x = 0, pickup_y = 64, pickup_z = 0;
+        let pickup_city: string | null = plan.cityLabel === "Unknown" ? null : plan.cityLabel;
+        let pickup_label: string | null = null;
+        let pickup_po_box_id: string | null = null;
+        const shopIds = [...new Set(plan.lines.map((l) => String(l.shop.id)))];
+
+        if (plan.kind === "po") {
+          const poId = body.pickup_po_box_id ? String(body.pickup_po_box_id) : "";
+          let resolved = false;
+          if (poId) {
+            try {
+              const pickup = await resolvePickup(admin, {
+                pickup_po_box_id: poId,
+                pickup_city: plan.cityLabel,
+              });
+              pickup_po_box_id = pickup.pickup_po_box_id;
+              pickup_city = pickup.pickup_city;
+              pickup_label = pickup.pickup_label;
+              pickup_x = pickup.pickup_x;
+              pickup_y = pickup.pickup_y;
+              pickup_z = pickup.pickup_z;
+              resolved = true;
+            } catch (_) {
+              /* fall through to city lookup */
+            }
+          }
+          if (!resolved) {
+            const { data: po } = await admin
+              .from("po_boxes")
+              .select("*")
+              .eq("kind", "PICKUP")
+              .eq("is_active", true)
+              .ilike("city", plan.cityLabel)
+              .limit(1)
+              .maybeSingle();
+            if (!po) {
+              return json({
+                error: `No registered pickup P.O. in ${plan.cityLabel} for shop drop-off orders.`,
+              }, 400);
+            }
+            pickup_po_box_id = po.id as string;
+            pickup_city = po.city as string;
+            pickup_label = (po.name as string) || po.code || "Pickup P.O.";
+            pickup_x = po.x as number;
+            pickup_y = po.y as number;
+            pickup_z = po.z as number;
+          }
+        } else {
+          // Store pickup: use furthest shop from drop-off so the fee covers the run.
+          let bestBlocks = -1;
+          let best = first;
+          for (const line of plan.lines) {
+            const px = Number(line.listing.x ?? line.shop.x ?? 0);
+            const pz = Number(line.listing.z ?? line.shop.z ?? 0);
+            const b = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
+            if (b > bestBlocks) {
+              bestBlocks = b;
+              best = line;
+            }
+          }
+          pickup_x = Number(best.listing.x ?? best.shop.x ?? 0);
+          pickup_y = 64;
+          pickup_z = Number(best.listing.z ?? best.shop.z ?? 0);
+          pickup_city = best.shop.city ? String(best.shop.city) : pickup_city;
+          if (shopIds.length === 1) {
+            pickup_label = String(best.shop.name || "Shop");
+          } else {
+            pickup_label = `${shopIds.length} shops in ${plan.cityLabel}`;
+          }
+        }
+
+        const itemCost = round4(plan.lines.reduce((s, l) => s + l.itemCost, 0));
+        const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
+        const q =
+          plan.kind === "self"
+            ? quoteOwnerDelivery(settings, blocks, itemCost, first.ownerPrefs)
+            : quoteFrom(settings, blocks, itemCost, plan.kind === "buy");
+        const itemsSummary = plan.lines
+          .map((l) => `${l.receiveRaw} ${l.sellItem}`)
+          .join("; ")
+          .slice(0, 500);
+
+        jobQuotes.push({
+          key: plan.key,
+          city: plan.cityLabel,
+          kind: plan.kind,
+          shop_ids: shopIds,
+          shop_id: String(first.shop.id),
+          seller_id: String(first.shop.owner_id),
+          self_delivery: plan.kind === "self",
+          pickup_x,
+          pickup_y,
+          pickup_z,
+          pickup_city,
+          pickup_label,
+          pickup_po_box_id,
+          items_summary: itemsSummary,
+          line_count: plan.lines.length,
+          quote: q,
+          sla_hours: plan.kind === "self" ? basketSla : null,
+        });
+      }
+
+      const totals = {
+        item_cost: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { item_cost: number }).item_cost), 0)),
+        courier_payout: round4(
+          jobQuotes.reduce((s, j) => s + Number((j.quote as { courier_payout: number }).courier_payout), 0)
+        ),
+        pfa_fee: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_fee: number }).pfa_fee), 0)),
+        total_charged: round4(
+          jobQuotes.reduce((s, j) => s + Number((j.quote as { total_charged: number }).total_charged), 0)
+        ),
+        jobs: jobQuotes.length,
+        cities: [...new Set(jobQuotes.map((j) => String(j.city)))].length,
+      };
+
+      if (action === "quote_basket") {
+        return json({ jobs: jobQuotes, totals, dropoff: drop, self_delivery_hours: defaultHours });
+      }
+
+      const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+      const escrow = await getEscrowAccount(admin);
+      const expires = new Date();
+      expires.setDate(expires.getDate() + Number(settings.refund_days));
+      const created: Record<string, unknown>[] = [];
+
+      for (let i = 0; i < plans.length; i++) {
+        const plan = plans[i];
+        const jq = jobQuotes[i];
+        const q = jq.quote as {
+          courier_payout: number;
+          pfa_fee: number;
+          total_charged: number;
+          item_cost: number;
+        };
+        const selfDelivery = plan.kind === "self";
+        const type = selfDelivery || plan.kind === "po" ? "STORE_DROP" : "STORE_BUY";
+        const now = new Date();
+        let status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+        let courierId: string | null = null;
+        let claimedAt: string | null = null;
+        let slaFinish: string | null = null;
+        let slaStart: string | null = null;
+        const sellerId = String(plan.lines[0].shop.owner_id);
+        if (selfDelivery) {
+          status = "CLAIMED";
+          courierId = sellerId;
+          claimedAt = now.toISOString();
+          slaFinish = new Date(now.getTime() + basketSla * 3600_000).toISOString();
+          slaStart = slaFinish;
+        }
+
+        // Same seller for all lines in self/po plans; buy plans may mix sellers.
+        const sellers = [...new Set(plan.lines.map((l) => String(l.shop.owner_id)))];
+        const primarySeller = sellers.length === 1 ? sellers[0] : sellerId;
+
+        const { data: delivery, error } = await admin
+          .from("deliveries")
+          .insert({
+            type,
+            listing_id: plan.lines[0].listing.id,
+            shop_id: jq.shop_id,
+            sender_id: me.id,
+            receiver_id: me.id,
+            seller_id: primarySeller,
+            courier_id: courierId,
+            status,
+            self_delivery: selfDelivery,
+            sla_hours: selfDelivery ? basketSla : null,
+            claimed_at: claimedAt,
+            sla_start_deadline: slaStart,
+            sla_finish_deadline: slaFinish,
+            pickup_po_box_id: jq.pickup_po_box_id,
+            pickup_city: jq.pickup_city,
+            pickup_label: jq.pickup_label,
+            pickup_x: jq.pickup_x,
+            pickup_y: jq.pickup_y,
+            pickup_z: jq.pickup_z,
+            ...drop,
+            blocks_distance: (jq.quote as { blocks: number }).blocks,
+            item_cost: round4(q.item_cost),
+            courier_payout: q.courier_payout,
+            pfa_fee: q.pfa_fee,
+            total_charged: q.total_charged,
+            items_summary: jq.items_summary,
+            expires_at: expires.toISOString(),
+          })
+          .select("*")
+          .single();
+        if (error) return json({ error: error.message, created }, 400);
+
+        await insertItems(
+          admin,
+          delivery.id,
+          plan.lines.map((l) => ({
+            item_name: l.sellItem,
+            quantity: l.receiveRaw,
+            notes: `order_qty=${l.quantity}; listing_id=${l.listing.id}; shop_id=${l.shop.id}; item_cost=${l.itemCost}`,
+          }))
+        );
+
+        const tx = await monumentTransfer(admin, {
+          from: fromAcc,
+          to: escrow.id,
+          amount: q.total_charged,
+          memo: `Escrow basket ${type} ${delivery.id}`,
+          deliveryId: delivery.id,
+        });
+        await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
+
+        const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+        if (selfDelivery) {
+          await notifyUser(
+            admin,
+            primarySeller,
+            "Store delivery — you are the courier",
+            `Basket order from **${jq.pickup_label || plan.cityLabel}**. You have **${basketSla}h** to finish.\n${jobUrl}`,
+            { dm: true }
+          );
+        } else {
+          if (status === "OPEN_FOR_CLAIM") {
+            await notifyOpenJob(admin, { ...delivery, escrow_tx_id: tx.id });
+          }
+          for (const sid of sellers) {
+            await notifyUser(
+              admin,
+              sid,
+              plan.kind === "po" ? "Delivery order — drop items at PO" : "Concierge buy order placed",
+              `Buyer ordered from your shop (basket · ${plan.cityLabel}). Delivery ${delivery.id}.\n${jobUrl}`
+            );
+          }
+        }
+        created.push({ ...delivery, escrow_tx_id: tx.id });
+      }
+
+      return json({ deliveries: created, jobs: jobQuotes, totals, dropoff: drop });
     }
 
     if (action === "mark_ready") {
