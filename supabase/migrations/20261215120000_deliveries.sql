@@ -129,8 +129,8 @@ end $$;
 create table if not exists deliveries (
   id uuid primary key default gen_random_uuid(),
   type text not null check (type in ('P2P', 'STORE_DROP', 'STORE_BUY')),
-  listing_id uuid references listings(id) on delete set null,
-  shop_id uuid references shops(id) on delete set null,
+  listing_id bigint references listings(id) on delete set null,
+  shop_id bigint references shops(id) on delete set null,
   sender_id uuid references profiles(id) on delete set null,
   receiver_id uuid references profiles(id) on delete set null,
   seller_id uuid references profiles(id) on delete set null,
