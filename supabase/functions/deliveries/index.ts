@@ -339,16 +339,46 @@ async function resolveDropoff(
   };
 }
 
-async function resolvePickup(admin: Admin, pickupPoBoxId: string) {
-  const { data: po, error } = await admin
-    .from("po_boxes")
-    .select("*")
-    .eq("id", pickupPoBoxId)
-    .eq("kind", "PICKUP")
-    .eq("is_active", true)
-    .single();
-  if (error || !po) throw new Error("Pickup P.O. Box not found.");
-  return po;
+/** Resolve pickup from a registered PICKUP P.O. or custom city + coords (same pattern as drop-off). */
+async function resolvePickup(admin: Admin, body: Record<string, unknown>) {
+  const city = String(body.pickup_city || "").trim();
+  const poId = body.pickup_po_box_id ? String(body.pickup_po_box_id) : null;
+
+  if (poId) {
+    const { data: po, error } = await admin
+      .from("po_boxes")
+      .select("*")
+      .eq("id", poId)
+      .eq("kind", "PICKUP")
+      .eq("is_active", true)
+      .single();
+    if (error || !po) throw new Error("Pickup P.O. Box not found.");
+    if (city && po.city !== city) throw new Error("Selected pickup P.O. Box is not in that city.");
+    return {
+      pickup_po_box_id: po.id as string,
+      pickup_city: po.city as string,
+      pickup_label: (po.name as string) || po.code || "Pickup P.O.",
+      pickup_x: po.x as number,
+      pickup_y: po.y as number,
+      pickup_z: po.z as number,
+    };
+  }
+
+  if (!city) throw new Error("Pickup city is required (or select a registered P.O.).");
+  const x = Number(body.pickup_x);
+  const y = Number(body.pickup_y);
+  const z = Number(body.pickup_z);
+  if (![x, y, z].every((n) => Number.isFinite(n))) {
+    throw new Error("No registered pickup P.O. in that city — provide pickup X/Y/Z.");
+  }
+  return {
+    pickup_po_box_id: null as string | null,
+    pickup_city: city,
+    pickup_label: String(body.pickup_label || "Custom pickup").trim() || "Custom pickup",
+    pickup_x: Math.trunc(x),
+    pickup_y: Math.trunc(y),
+    pickup_z: Math.trunc(z),
+  };
 }
 
 async function insertItems(
@@ -435,14 +465,18 @@ Deno.serve(async (req) => {
       const settings = await getSettings(admin);
       const drop = await resolveDropoff(admin, body, me.id);
       let px: number, pz: number;
-      if (body.pickup_po_box_id) {
-        const po = await resolvePickup(admin, String(body.pickup_po_box_id));
-        px = po.x;
-        pz = po.z;
-      } else {
-        px = Number(body.pickup_x);
-        pz = Number(body.pickup_z);
-        if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+      try {
+        if (body.pickup_po_box_id || body.pickup_city || body.pickup_x != null) {
+          const pickup = await resolvePickup(admin, body);
+          px = pickup.pickup_x;
+          pz = pickup.pickup_z;
+        } else {
+          px = Number(body.pickup_x);
+          pz = Number(body.pickup_z);
+          if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+        }
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 400);
       }
       const blocks = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
       const itemCost = Number(body.item_cost) || 0;
@@ -453,7 +487,12 @@ Deno.serve(async (req) => {
     if (action === "create_p2p") {
       if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
       const settings = await getSettings(admin);
-      const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
+      let pickup: Awaited<ReturnType<typeof resolvePickup>>;
+      try {
+        pickup = await resolvePickup(admin, body);
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      }
       const receiverUsername = String(body.receiver_username || "").trim().toLowerCase();
       let receiverId: string | null = null;
       if (receiverUsername) {
@@ -466,7 +505,7 @@ Deno.serve(async (req) => {
         receiverId = recv.id;
       }
       const drop = await resolveDropoff(admin, body, receiverId);
-      const blocks = blocksDistance(pickup.x, pickup.z, drop.dropoff_x, drop.dropoff_z);
+      const blocks = blocksDistance(pickup.pickup_x, pickup.pickup_z, drop.dropoff_x, drop.dropoff_z);
       const q = quoteFrom(settings, blocks, 0, false);
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
@@ -481,10 +520,7 @@ Deno.serve(async (req) => {
           sender_id: me.id,
           receiver_id: receiverId,
           status: "PENDING_DROP",
-          pickup_po_box_id: pickup.id,
-          pickup_x: pickup.x,
-          pickup_y: pickup.y,
-          pickup_z: pickup.z,
+          ...pickup,
           ...drop,
           blocks_distance: blocks,
           item_cost: 0,
@@ -529,22 +565,34 @@ Deno.serve(async (req) => {
       const type = optIn ? "STORE_DROP" : "STORE_BUY";
 
       let pickup_x: number, pickup_y: number, pickup_z: number, pickup_po_box_id: string | null = null;
+      let pickup_city: string | null = null;
+      let pickup_label: string | null = null;
       if (optIn) {
-        const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
-        pickup_po_box_id = pickup.id;
-        pickup_x = pickup.x;
-        pickup_y = pickup.y;
-        pickup_z = pickup.z;
+        const pickup = await resolvePickup(admin, {
+          pickup_po_box_id: body.pickup_po_box_id,
+          pickup_city: body.pickup_city,
+        });
+        pickup_po_box_id = pickup.pickup_po_box_id;
+        pickup_city = pickup.pickup_city;
+        pickup_label = pickup.pickup_label;
+        pickup_x = pickup.pickup_x;
+        pickup_y = pickup.pickup_y;
+        pickup_z = pickup.pickup_z;
       } else {
         pickup_x = Number(listing.x ?? shop.x ?? 0);
         pickup_y = 64;
         pickup_z = Number(listing.z ?? shop.z ?? 0);
         if (body.pickup_po_box_id) {
-          const pickup = await resolvePickup(admin, String(body.pickup_po_box_id));
-          pickup_po_box_id = pickup.id;
-          pickup_x = pickup.x;
-          pickup_y = pickup.y;
-          pickup_z = pickup.z;
+          const pickup = await resolvePickup(admin, {
+            pickup_po_box_id: body.pickup_po_box_id,
+            pickup_city: body.pickup_city,
+          });
+          pickup_po_box_id = pickup.pickup_po_box_id;
+          pickup_city = pickup.pickup_city;
+          pickup_label = pickup.pickup_label;
+          pickup_x = pickup.pickup_x;
+          pickup_y = pickup.pickup_y;
+          pickup_z = pickup.pickup_z;
         }
       }
 
@@ -573,6 +621,8 @@ Deno.serve(async (req) => {
           seller_id: shop.owner_id,
           status,
           pickup_po_box_id,
+          pickup_city,
+          pickup_label,
           pickup_x,
           pickup_y,
           pickup_z,

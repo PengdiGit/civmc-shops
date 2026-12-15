@@ -49,7 +49,7 @@
   .del-detail dt { color:var(--dim); margin:0; }
   .del-detail dd { margin:0; }
   .del-detail-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
-  #dropoff-custom[hidden],
+  #dropoff-custom[hidden], #pickup-custom[hidden],
   #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden],
   #panel-detail[hidden], #tabs[hidden] { display:none !important; }
 </style>
@@ -88,14 +88,27 @@
     <section id="panel-new" hidden>
       <div class="panel">
         <h2 style="margin-top:0">Custom P2P delivery</h2>
-        <p class="meta">Deposit items at a pickup P.O., then mark ready so couriers can claim.</p>
+        <p class="meta">Deposit items at a pickup P.O. (or custom chest), then mark ready so couriers can claim.</p>
+        <label>Receiver username (optional)
+          <input id="recv" type="text" placeholder="receiver1" autocomplete="off" style="width:100%;max-width:320px">
+        </label>
+        <h3>Pickup</h3>
         <div class="del-grid">
-          <label>Receiver username (optional)
-            <input id="recv" type="text" placeholder="receiver1" autocomplete="off">
+          <label>City
+            <input id="pickup-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
           </label>
-          <label>Pickup P.O. Box
-            <select id="pickup-po"></select>
+          <label>P.O. Box in that city
+            <select id="pickup-po"><option value="">Enter a city first</option></select>
           </label>
+        </div>
+        <div id="pickup-custom" hidden>
+          <p class="meta">No registered pickup P.O. in that city — enter chest / drop coordinates.</p>
+          <div class="del-grid">
+            <label>Label <input id="pickup-label" type="text" placeholder="My deposit chest"></label>
+            <label>X <input id="pickup-x" type="number"></label>
+            <label>Y <input id="pickup-y" type="number" value="64"></label>
+            <label>Z <input id="pickup-z" type="number"></label>
+          </div>
         </div>
         <h3>Drop-off</h3>
         <div class="del-grid">
@@ -103,7 +116,7 @@
             <input id="drop-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
           </label>
           <label>Your P.O. Box in that city
-            <select id="drop-po"><option value="">— Loading —</option></select>
+            <select id="drop-po"><option value="">Enter a city first</option></select>
           </label>
         </div>
         <datalist id="city-list"></datalist>
@@ -150,7 +163,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=48"></script>
+<script src="../app.js?v=49"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -181,7 +194,10 @@ function showTab(name) {
   });
   if (name === "mine") loadMine();
   if (name === "board") loadBoard();
-  if (name === "new") refreshDropoffOptions();
+  if (name === "new") {
+    refreshPickupOptions();
+    refreshDropoffOptions();
+  }
   const url = new URL(location.href);
   if (url.searchParams.has("job")) {
     url.searchParams.delete("job");
@@ -206,14 +222,28 @@ function cityOptions() {
   list.innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
 }
 
-async function loadPickups() {
-  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
+async function refreshPickupOptions() {
+  const city = document.getElementById("pickup-city").value.trim();
+  const sel = document.getElementById("pickup-po");
+  const custom = document.getElementById("pickup-custom");
+  if (!city) {
+    sel.innerHTML = `<option value="">Enter a city first</option>`;
+    custom.hidden = true;
+    pickupPos = [];
+    return;
+  }
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP", city });
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
   pickupPos = r.data.po_boxes || [];
-  const sel = document.getElementById("pickup-po");
+  if (!pickupPos.length) {
+    sel.innerHTML = `<option value="">No registered P.O. — use custom coords</option>`;
+    custom.hidden = false;
+    return;
+  }
+  custom.hidden = true;
   sel.innerHTML = pickupPos.map(p =>
-    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} (${esc(p.city)}) [${p.x},${p.y},${p.z}]</option>`
-  ).join("") || `<option value="">No pickup POs registered</option>`;
+    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+  ).join("") + `<option value="__custom__">Other / custom pickup coords…</option>`;
 }
 
 async function refreshDropoffOptions() {
@@ -239,11 +269,29 @@ async function refreshDropoffOptions() {
   ).join("") + `<option value="__custom__">Other / custom mailbox coords…</option>`;
 }
 
+document.getElementById("pickup-city").addEventListener("change", refreshPickupOptions);
+document.getElementById("pickup-city").addEventListener("blur", refreshPickupOptions);
+document.getElementById("pickup-po").addEventListener("change", () => {
+  document.getElementById("pickup-custom").hidden = document.getElementById("pickup-po").value !== "__custom__";
+});
 document.getElementById("drop-city").addEventListener("change", refreshDropoffOptions);
 document.getElementById("drop-city").addEventListener("blur", refreshDropoffOptions);
 document.getElementById("drop-po").addEventListener("change", () => {
   document.getElementById("dropoff-custom").hidden = document.getElementById("drop-po").value !== "__custom__";
 });
+
+function pickupPayload() {
+  const city = document.getElementById("pickup-city").value.trim();
+  const po = document.getElementById("pickup-po").value;
+  if (po && po !== "__custom__") return { pickup_city: city, pickup_po_box_id: po };
+  return {
+    pickup_city: city,
+    pickup_label: document.getElementById("pickup-label").value.trim(),
+    pickup_x: Number(document.getElementById("pickup-x").value),
+    pickup_y: Number(document.getElementById("pickup-y").value),
+    pickup_z: Number(document.getElementById("pickup-z").value)
+  };
+}
 
 function dropoffPayload() {
   const city = document.getElementById("drop-city").value.trim();
@@ -311,7 +359,8 @@ function paintDetail(d) {
     <div class="del-detail-pay" title="Courier payout">Pay: ${diaPay(d.courier_payout)}</div>
     <dl>
       <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
-      <dt>City</dt><dd>${esc(d.dropoff_city || "—")}${d.dropoff_label ? ` · ${esc(d.dropoff_label)}` : ""}</dd>
+      <dt>Pickup</dt><dd>${esc(d.pickup_city || "—")}${d.pickup_label ? ` · ${esc(d.pickup_label)}` : ""}</dd>
+      <dt>Drop-off</dt><dd>${esc(d.dropoff_city || "—")}${d.dropoff_label ? ` · ${esc(d.dropoff_label)}` : ""}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks</dd>
       <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
       <dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>
@@ -453,14 +502,18 @@ function quoteBreakdownHtml(q) {
 }
 
 document.getElementById("btn-create").onclick = async () => {
-  const pickup = document.getElementById("pickup-po").value;
-  if (!pickup) { setMsg(msg, "Pick a pickup P.O.", "err"); return; }
+  const pickup = pickupPayload();
   const drop = dropoffPayload();
+  if (!pickup.pickup_city) { setMsg(msg, "Enter a pickup city.", "err"); return; }
+  if (!pickup.pickup_po_box_id) {
+    const okCoords = [pickup.pickup_x, pickup.pickup_y, pickup.pickup_z].every(Number.isFinite);
+    if (!okCoords) { setMsg(msg, "Pick a pickup P.O. or enter X/Y/Z.", "err"); return; }
+  }
   if (!drop.dropoff_city) { setMsg(msg, "Enter a drop-off city.", "err"); return; }
   setMsg(msg, "Getting quote…");
   const qr = await callFn("deliveries", {
     action: "quote",
-    pickup_po_box_id: pickup,
+    ...pickup,
     ...drop
   });
   if (!qr.ok) { setMsg(msg, qr.message, "err"); return; }
@@ -477,9 +530,9 @@ document.getElementById("btn-create").onclick = async () => {
   setMsg(msg, "Creating…");
   const r = await callFn("deliveries", {
     action: "create_p2p",
-    pickup_po_box_id: pickup,
     receiver_username: document.getElementById("recv").value.trim(),
     items_summary: document.getElementById("items-summary").value.trim(),
+    ...pickup,
     ...drop
   });
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
@@ -512,7 +565,6 @@ async function load() {
     document.getElementById("tab-board").hidden = false;
   }
   if (me.is_courier) document.getElementById("tab-apply").hidden = true;
-  await loadPickups();
   if (me.default_dropoff_city) {
     document.getElementById("drop-city").value = me.default_dropoff_city;
     await refreshDropoffOptions();
