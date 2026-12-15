@@ -27,15 +27,13 @@ type Settings = {
 };
 
 /**
- * Head-admin Discord handles. Both map to the site account `pengdi`
- * (discord_username may be Pengdidc; not_pengdi is the alt Discord).
+ * Head-admin Discord accounts that each get their own DM on missed check-ins.
+ * (Separate Discord users — not the same as the site login `pengdi`.)
  */
-const STAFF_ALERT_HANDLES = ["pengdidc", "not_pengdi"];
-const STAFF_HANDLE_TO_USERNAME: Record<string, string> = {
-  pengdidc: "pengdi",
-  not_pengdi: "pengdi",
-  pengdi: "pengdi",
-};
+const STAFF_DISCORD_ALERTS: Array<{ handle: string; discordId: string; siteUsername?: string }> = [
+  { handle: "pengdidc", discordId: "823178664061304852", siteUsername: "pengdi" },
+  { handle: "not_pengdi", discordId: "1226209987613692018" },
+];
 
 function pickupRadius(settings: Settings) {
   return Number(settings.pickup_radius_blocks) || 150;
@@ -64,6 +62,7 @@ type Profile = {
   default_dropoff_z?: number | null;
 };
 
+/** Horizontal (X/Z) distance only — Y is ignored for quotes and proximity. */
 function blocksDistance(ax: number, az: number, bx: number, bz: number) {
   return Math.floor(Math.hypot(ax - bx, az - bz));
 }
@@ -460,49 +459,68 @@ async function warn(
   });
 }
 
-async function findStaffProfile(admin: Admin, handle: string) {
-  const h = handle.trim().toLowerCase();
-  if (!h) return null;
-  const siteUser = STAFF_HANDLE_TO_USERNAME[h] || h;
-  const { data: byUser } = await admin
-    .from("profiles")
-    .select("id, discord_id, username, discord_username, mc_username")
-    .eq("username", siteUser)
-    .maybeSingle();
-  if (byUser) return byUser;
-  const { data: rows } = await admin
-    .from("profiles")
-    .select("id, discord_id, username, discord_username, mc_username")
-    .or(
-      `username.ilike.${h},discord_username.ilike.${h},mc_username.ilike.${h}`
-    )
-    .limit(5);
-  return (
-    (rows || []).find((r) => {
-      const candidates = [r.username, r.discord_username, r.mc_username]
-        .filter(Boolean)
-        .map((s) => String(s).toLowerCase());
-      return candidates.includes(h) || candidates.includes(siteUser);
-    }) ||
-    rows?.[0] ||
-    null
-  );
+async function discordDmById(discordId: string, title: string, body: string) {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token || !discordId) return false;
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ recipient_id: discordId }),
+    });
+    if (!dm.ok) return false;
+    const ch = await dm.json();
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ content: `**${title}**\n${body}` }),
+    });
+    return msg.ok;
+  } catch (_) {
+    return false;
+  }
 }
 
+/** DM each staff Discord account separately; also drop a site notification for linked logins. */
 async function dmStaff(admin: Admin, title: string, body: string) {
-  const seen = new Set<string>();
-  let any = false;
-  for (const handle of STAFF_ALERT_HANDLES) {
-    const p = await findStaffProfile(admin, handle);
-    if (!p?.id || seen.has(p.id)) continue;
-    seen.add(p.id);
-    any = true;
-    await notifyUser(admin, p.id, title, body, { dm: true });
+  const siteSeen = new Set<string>();
+  let anyDm = false;
+  for (const staff of STAFF_DISCORD_ALERTS) {
+    const ok = await discordDmById(staff.discordId, title, body);
+    anyDm = anyDm || ok;
+    if (!ok) {
+      await discordChannelMessage(`**${title}** <@${staff.discordId}> (@${staff.handle})\n${body}`, {
+        userIds: [staff.discordId],
+      });
+    }
+    if (staff.siteUsername && !siteSeen.has(staff.siteUsername)) {
+      siteSeen.add(staff.siteUsername);
+      const { data: p } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("username", staff.siteUsername)
+        .maybeSingle();
+      if (p?.id) {
+        try {
+          await admin.from("notifications").insert({
+            user_id: p.id,
+            type: "delivery",
+            payload: { title, body },
+          });
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    }
   }
-  if (!any) {
-    await discordChannelMessage(
-      `**${title}** (${STAFF_ALERT_HANDLES.map((h) => `@${h}`).join(" / ")})\n${body}`
-    );
+  if (!anyDm && !STAFF_DISCORD_ALERTS.length) {
+    await discordChannelMessage(`**${title}**\n${body}`);
   }
 }
 
