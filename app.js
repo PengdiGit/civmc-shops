@@ -2086,12 +2086,12 @@ function deliveryTierFromOwner(ownerOrShop) {
 function deliveryTagHtml(ownerOrShop) {
   const tier = deliveryTierFromOwner(ownerOrShop);
   if (tier === "free") {
-    return '<span class="tag ok" title="Shop owner delivers for free">free delivery</span>';
+    return '<span class="tag delivery-tag delivery-free" title="Shop owner delivers for free">free delivery</span>';
   }
   if (tier === "cheap") {
-    return '<span class="tag sale" title="Shop owner delivery ≤ 30% of the usual courier rate">cheap delivery</span>';
+    return '<span class="tag delivery-tag delivery-cheap" title="Shop owner delivery ≤ 30% of the usual courier rate">cheap delivery</span>';
   }
-  return '<span class="tag" title="Standard delivery fee">paid delivery</span>';
+  return '<span class="tag delivery-tag delivery-paid" title="Standard delivery fee">paid delivery</span>';
 }
 function stockMeta(listings) {
   const ls = (listings || []).filter(l => !l.timed_out);
