@@ -835,16 +835,35 @@ function itemIcon(name, big) {
   return `<span class="slot ${slot}"><img class="${cls}" src="${esc(itemImg(name))}" alt="" onerror="this.parentElement.remove()"></span>`;
 }
 
-// How many raw items one unit is. Change these two numbers if your server uses other sizes.
+// How many raw items one unit is.
+// CI = 64 items (1 stack); CS = 64 CI = 4096 items (64 stacks).
 const UNIT_MULT = { "": 1, ci: 64, cs: 4096 };
 // What counts as money for the "best deal" sort / market rates. Diamonds only.
 const CURRENCY = { "diamond": 1 };
 
-const rawCount = (amount, unit) => amount * (UNIT_MULT[unit || ""] || 1);
+const rawCount = (amount, unit) => Number(amount || 0) * (UNIT_MULT[String(unit || "").toLowerCase()] || 1);
+
+/** Format a raw item count with CI/CS when it divides cleanly (for order summaries). */
+function formatRawItems(raw) {
+  const n = Math.round(Number(raw) || 0);
+  if (n <= 0) return "0";
+  if (n % 4096 === 0) return `${n / 4096} CS (${n})`;
+  if (n % 64 === 0 && n >= 64) return `${n / 64} CI (${n})`;
+  return String(n);
+}
 
 // "[icon] 2 CS diamond"
 function itemText(amount, name, unit, big) {
   return `<span class="itemline">${itemIcon(name, big)}<b>${amount}${unit ? " " + esc(unit.toUpperCase()) : ""} ${esc(name)}</b></span>`;
+}
+
+/** Diamond pay line using the diamond item PNG (not a text diamond glyph). */
+function diamondPayHtml(amount, opts) {
+  const o = opts || {};
+  const n = Number(amount);
+  const s = Number.isFinite(n) ? (Number.isInteger(n) ? String(n) : String(n)) : String(amount ?? "");
+  const strong = o.strong ? "strong" : "span";
+  return `<span class="itemline dia-pay">${itemIcon("diamond", !!o.big)}<${strong}>${esc(s)}d</${strong}></span>`;
 }
 
 function isBundleItem(name) {
@@ -2934,7 +2953,7 @@ function promptModal(opts) {
 }
 
 /**
- * Multi-step store delivery order modal (drop-off → quote accept → create).
+ * Multi-step store delivery order modal (qty + drop-off → quote → create).
  * Returns { ok, delivery, message } or { ok:false, cancelled:true }.
  */
 async function openStoreDeliveryOrderModal(opts) {
@@ -2944,9 +2963,14 @@ async function openStoreDeliveryOrderModal(opts) {
   const profile = o.profile;
   if (!listing || !profile) return { ok: false, cancelled: true };
 
-  const itemPrice = Number(listing.want_qty ?? listing.price) || 0;
-  const itemLabel = listing.sell_item || listing.item_name || listing.item || "Item";
-  const qty = Number(listing.sell_qty ?? listing.amount) || 1;
+  const sellItem = listing.sell_item || listing.item_name || listing.item || "Item";
+  const sellAmount = Number(listing.sell_amount ?? listing.sell_qty ?? listing.amount) || 1;
+  const sellUnit = String(listing.sell_unit || "").toLowerCase();
+  const wantItem = listing.want_item || "diamond";
+  const wantAmount = Number(listing.want_amount ?? listing.want_qty ?? listing.price) || 0;
+  const wantUnit = String(listing.want_unit || "").toLowerCase();
+  const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
+  const perListingRaw = rawCount(sellAmount, sellUnit);
   const storeDrop = !!(shop && shop.delivery_opt_in);
   const orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
 
@@ -2954,9 +2978,16 @@ async function openStoreDeliveryOrderModal(opts) {
   const root = document.createElement("div");
   root.id = "ui-modal-root";
   root.className = "modal-overlay ui-modal-overlay";
-  root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" style="max-width:480px">
+  root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" style="max-width:500px">
     <h2 id="ui-modal-title">Order</h2>
-    <p class="ui-modal-body" style="margin-bottom:10px">${esc(itemLabel)} × ${esc(String(qty))} · ${esc(orderType.replace("_", " "))}${itemPrice ? ` · listing ${esc(String(itemPrice))}d` : ""}</p>
+    <div class="ui-modal-body" style="margin-bottom:12px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px">
+        ${itemText(wantAmount, wantItem, wantUnit, true)}
+        <span class="arrow">&rarr;</span>
+        ${itemText(sellAmount, sellItem, sellUnit, true)}
+      </div>
+      <p class="meta" style="margin:8px 0 0">${esc(orderType.replace("_", " "))}</p>
+    </div>
     <div id="del-order-step"></div>
     <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
     <div class="ui-modal-actions row" id="del-order-actions"></div>
@@ -2977,11 +3008,26 @@ async function openStoreDeliveryOrderModal(opts) {
   let dropPayload = null;
   let pickupPoId = null;
   let quote = null;
+  let orderQty = 1;
 
   const finish = (result) => {
     closeUiModal();
     return result;
   };
+
+  function receiveRaw() {
+    return orderQty * perListingRaw;
+  }
+
+  function itemCostDiamonds() {
+    return orderQty * unitPriceDiamonds;
+  }
+
+  function receiveLineHtml() {
+    const raw = receiveRaw();
+    return `<div class="itemline" style="margin-top:8px">${itemIcon(sellItem, true)}<b>You receive: ${esc(formatRawItems(raw))} ${esc(sellItem)}</b></div>
+      <p class="meta" style="margin:4px 0 0">${esc(String(orderQty))} × ${esc(String(sellAmount))}${sellUnit ? " " + esc(sellUnit.toUpperCase()) : ""} = ${esc(String(raw))} items</p>`;
+  }
 
   return await new Promise(resolve => {
     const cancel = () => resolve(finish({ ok: false, cancelled: true }));
@@ -2996,10 +3042,30 @@ async function openStoreDeliveryOrderModal(opts) {
       if (pubs.length) pickupPoId = pubs[0].id;
     }
 
+    function bindQtyInput() {
+      const inp = stepEl.querySelector("#do-qty");
+      const out = stepEl.querySelector("#do-receive");
+      if (!inp || !out) return;
+      const sync = () => {
+        const n = Math.max(1, Math.floor(Number(inp.value) || 1));
+        orderQty = n;
+        if (String(inp.value) !== String(n)) inp.value = String(n);
+        out.innerHTML = receiveLineHtml();
+      };
+      inp.addEventListener("input", sync);
+      inp.addEventListener("change", sync);
+      sync();
+    }
+
     function renderDropoff() {
       setMsgLocal("");
       const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
       stepEl.innerHTML = `
+        <label>How many (listing packs)
+          <input id="do-qty" type="number" min="1" step="1" value="${esc(String(orderQty))}" style="width:100%;max-width:140px">
+        </label>
+        <div id="do-receive">${receiveLineHtml()}</div>
+        <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
         <label>Drop-off city
           <input id="do-city" type="text" list="do-city-list" value="${esc(city)}" placeholder="Brunsvik" autocomplete="off" style="width:100%">
         </label>
@@ -3019,6 +3085,7 @@ async function openStoreDeliveryOrderModal(opts) {
         <button type="button" class="primary small" data-ui-next>See quote</button>`;
       actionsEl.querySelector("[data-ui-cancel]").onclick = cancel;
       actionsEl.querySelector("[data-ui-next]").onclick = () => goQuote();
+      bindQtyInput();
       const cityInput = stepEl.querySelector("#do-city");
       const refresh = () => refreshPoOptions(cityInput.value.trim());
       cityInput.addEventListener("change", refresh);
@@ -3027,13 +3094,12 @@ async function openStoreDeliveryOrderModal(opts) {
         stepEl.querySelector("#do-custom").hidden = stepEl.querySelector("#do-po").value !== "__custom__";
       });
       if (city) refresh();
-      // Prefill custom defaults
       if (profile.default_dropoff_x != null && !profile.default_dropoff_po_box_id) {
         stepEl.querySelector("#do-x").value = profile.default_dropoff_x;
         stepEl.querySelector("#do-y").value = profile.default_dropoff_y ?? 64;
         stepEl.querySelector("#do-z").value = profile.default_dropoff_z;
       }
-      cityInput.focus();
+      stepEl.querySelector("#do-qty").focus();
     }
 
     async function refreshPoOptions(c) {
@@ -3060,11 +3126,11 @@ async function openStoreDeliveryOrderModal(opts) {
         return;
       }
       custom.hidden = true;
-      let opts = boxes.map(p =>
+      let optsHtml = boxes.map(p =>
         `<option value="${p.id}"${profile.default_dropoff_po_box_id === p.id ? " selected" : ""}>${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
       ).join("");
-      opts += `<option value="__custom__">Other / custom mailbox…</option>`;
-      sel.innerHTML = opts;
+      optsHtml += `<option value="__custom__">Other / custom mailbox…</option>`;
+      sel.innerHTML = optsHtml;
       if (profile.default_dropoff_po_box_id) sel.value = profile.default_dropoff_po_box_id;
     }
 
@@ -3081,6 +3147,8 @@ async function openStoreDeliveryOrderModal(opts) {
     }
 
     async function goQuote() {
+      const qtyInp = stepEl.querySelector("#do-qty");
+      orderQty = Math.max(1, Math.floor(Number(qtyInp && qtyInp.value) || 1));
       dropPayload = readDropoff();
       if (!dropPayload) {
         setMsgLocal("Choose a city and P.O. box (or valid x,y,z).", "err");
@@ -3097,7 +3165,7 @@ async function openStoreDeliveryOrderModal(opts) {
       const quoteBody = {
         action: "quote",
         ...dropPayload,
-        item_cost: itemPrice,
+        item_cost: itemCostDiamonds(),
         type: orderType
       };
       if (pickupPoId) quoteBody.pickup_po_box_id = pickupPoId;
@@ -3120,12 +3188,13 @@ async function openStoreDeliveryOrderModal(opts) {
     function renderConfirm() {
       stepEl.innerHTML = `
         <div style="padding:12px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, transparent)">
-          <p style="margin:0 0 8px"><strong>Price breakdown</strong></p>
-          <p class="meta" style="margin:0">Distance: ${esc(String(quote.blocks))} blocks</p>
-          <p class="meta" style="margin:4px 0 0">Item cost: ◆ ${esc(String(quote.item_cost))}d</p>
-          <p class="meta" style="margin:4px 0 0">Courier pay: ◆ ${esc(String(quote.courier_payout))}d</p>
-          <p class="meta" style="margin:4px 0 0">PFA fee: ◆ ${esc(String(quote.pfa_fee))}d</p>
-          <p style="margin:10px 0 0;font-size:1.15rem"><strong>Total: ◆ ${esc(String(quote.total_charged))}d</strong></p>
+          <p style="margin:0 0 8px"><strong>Order summary</strong></p>
+          ${receiveLineHtml()}
+          <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Courier pay: ${diamondPayHtml(quote.courier_payout)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA fee: ${diamondPayHtml(quote.pfa_fee)}</p>
+          <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
         </div>`;
       actionsEl.innerHTML = `
@@ -3142,6 +3211,8 @@ async function openStoreDeliveryOrderModal(opts) {
       const payload = {
         action: "create_store_order",
         listing_id: listing.id,
+        quantity: orderQty,
+        item_cost: itemCostDiamonds(),
         ...dropPayload
       };
       if (pickupPoId) payload.pickup_po_box_id = pickupPoId;

@@ -186,7 +186,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=50"></script>
+<script src="../app.js?v=51"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -196,9 +196,10 @@ let currentTab = "mine";
 let viewingJobId = null;
 
 function diaPay(amount) {
+  if (typeof diamondPayHtml === "function") return diamondPayHtml(amount);
   const n = Number(amount);
   const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
-  return `<span class="dia" aria-hidden="true">◆</span>${esc(s)}d`;
+  return `<span class="itemline">${typeof itemIcon === "function" ? itemIcon("diamond", false) : ""}${esc(s)}d</span>`;
 }
 
 function showTab(name) {
