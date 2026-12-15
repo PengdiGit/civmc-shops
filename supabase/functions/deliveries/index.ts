@@ -287,56 +287,44 @@ async function notifyUser(
 
   const { data: p } = await admin
     .from("profiles")
-    .select("discord_id, username, mc_username")
+    .select("discord_id, username, mc_username, is_head")
     .eq("id", profileId)
     .single();
   const label = p?.username || p?.mc_username || profileId;
-  const channelFallback = async () => {
-    if (p?.discord_id) {
-      await discordChannelMessage(`**${title}** <@${p.discord_id}>\n${body}`, {
-        userIds: [String(p.discord_id)],
+  const channelFallback = async (discordId?: string | null) => {
+    const id = discordId || p?.discord_id;
+    if (id) {
+      await discordChannelMessage(`**${title}** <@${id}>\n${body}`, {
+        userIds: [String(id)],
       });
     } else {
       await discordChannelMessage(`**${title}** (${label})\n${body}`);
     }
   };
 
-  if (!p?.discord_id) {
+  // Head-admin Discord accounts (pengdidc + not_pengdi) both get DMs for head alerts.
+  const staffIds = STAFF_DISCORD_ALERTS.map((s) => s.discordId);
+  const isHeadStaff =
+    !!p?.is_head ||
+    String(p?.username || "").toLowerCase() === "pengdi" ||
+    (p?.discord_id != null && staffIds.includes(String(p.discord_id)));
+
+  const recipients = new Set<string>();
+  if (p?.discord_id) recipients.add(String(p.discord_id));
+  if (isHeadStaff) {
+    for (const id of staffIds) recipients.add(id);
+  }
+
+  if (!recipients.size) {
     await channelFallback();
     return;
   }
 
-  const token = Deno.env.get("DISCORD_BOT_TOKEN");
-  if (!token) {
-    await channelFallback();
-    return;
-  }
-  try {
-    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
-      method: "POST",
-      headers: {
-        Authorization: `Bot ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ recipient_id: p.discord_id }),
-    });
-    if (!dm.ok) {
-      await channelFallback();
-      return;
-    }
-    const ch = await dm.json();
-    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bot ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ content: `**${title}**\n${body}` }),
-    });
-    if (!msg.ok) await channelFallback();
-  } catch (e) {
-    console.warn("DM failed", e);
-    await channelFallback();
+  for (const discordId of recipients) {
+    const ok = await discordDmById(discordId, title, body);
+    if (!ok) await channelFallback(discordId);
+    // Small gap so Discord doesn't drop the second staff DM.
+    await new Promise((r) => setTimeout(r, 400));
   }
 }
 
@@ -471,18 +459,27 @@ async function discordDmById(discordId: string, title: string, body: string) {
       },
       body: JSON.stringify({ recipient_id: discordId }),
     });
-    if (!dm.ok) return false;
+    if (!dm.ok) {
+      console.warn("DM channel open failed", discordId, await dm.text());
+      return false;
+    }
     const ch = await dm.json();
+    const content = `**${title}**\n${body}`.slice(0, 1900);
     const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
       method: "POST",
       headers: {
         Authorization: `Bot ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ content: `**${title}**\n${body}` }),
+      body: JSON.stringify({ content }),
     });
-    return msg.ok;
-  } catch (_) {
+    if (!msg.ok) {
+      console.warn("DM send failed", discordId, await msg.text());
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn("DM exception", discordId, e);
     return false;
   }
 }
@@ -499,6 +496,7 @@ async function dmStaff(admin: Admin, title: string, body: string) {
         userIds: [staff.discordId],
       });
     }
+    await new Promise((r) => setTimeout(r, 400));
     if (staff.siteUsername && !siteSeen.has(staff.siteUsername)) {
       siteSeen.add(staff.siteUsername);
       const { data: p } = await admin
