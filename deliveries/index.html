@@ -109,7 +109,10 @@
     </section>
 
     <section id="panel-mine">
-      <div id="mine-list"></div>
+      <h2 class="del-section-title" style="margin-top:0">Active</h2>
+      <div id="mine-active"></div>
+      <h2 class="del-section-title">Past</h2>
+      <div id="mine-past"></div>
     </section>
 
     <section id="panel-new" hidden>
@@ -579,22 +582,24 @@ async function openJobDetail(id, { push = true } = {}) {
 }
 
 async function loadMine() {
+  const activeEl = document.getElementById("mine-active");
+  const pastEl = document.getElementById("mine-past");
   const r = await callFn("deliveries", { action: "list", scope: "mine" });
-  const el = document.getElementById("mine-list");
-  if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
-  const rows = r.data.deliveries || [];
-  if (!rows.length) {
-    el.innerHTML = `<p class="meta">No deliveries yet.</p>`;
+  if (!r.ok) {
+    activeEl.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
+    pastEl.innerHTML = "";
     return;
   }
+  const rows = r.data.deliveries || [];
   const active = rows.filter(d => ACTIVE_STATUSES.includes(d.status));
   const past = rows.filter(d => !ACTIVE_STATUSES.includes(d.status));
   const card = d => paintJobCard(d, { courierView: d.courier_id === me.id && d.sender_id !== me.id });
-  el.innerHTML =
-    `<h3 class="del-section-title">Active</h3>` +
-    (active.length ? active.map(card).join("") : `<p class="meta">No active deliveries.</p>`) +
-    `<h3 class="del-section-title">Past</h3>` +
-    (past.length ? past.map(card).join("") : `<p class="meta">No past deliveries.</p>`);
+  activeEl.innerHTML = active.length
+    ? active.map(card).join("")
+    : `<p class="meta">No active deliveries.</p>`;
+  pastEl.innerHTML = past.length
+    ? past.map(card).join("")
+    : `<p class="meta">No past deliveries.</p>`;
 }
 
 async function loadBoard() {
