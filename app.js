@@ -2509,10 +2509,52 @@ function loginHref(extraParams) {
   return pageHref("login", params);
 }
 
-async function getSession() {
+/**
+ * Local session only (may be expired). Prefer getSession() for auth gates.
+ * Profiles are publicly readable, so a stale JWT still "looks logged in" via getProfile
+ * while edge functions fall back to the anon key → "Not logged in."
+ */
+async function getLocalSession() {
   const { data } = await sb.auth.getSession();
   return data.session;
 }
+
+let _validatedSession = { at: 0, session: undefined, inflight: null };
+
+/** Server-validated session (refreshes when possible). Clears dead local sessions. */
+async function getSession() {
+  const now = Date.now();
+  if (_validatedSession.inflight) return _validatedSession.inflight;
+  // Reuse a fresh validation for parallel callFn/nav (admin pages fire many at once).
+  if (_validatedSession.session !== undefined && now - _validatedSession.at < 8000) {
+    return _validatedSession.session;
+  }
+  _validatedSession.inflight = (async () => {
+    try {
+      const { data: userData, error } = await sb.auth.getUser();
+      if (error || !userData?.user) {
+        const local = await getLocalSession();
+        if (local) {
+          try {
+            await sb.auth.signOut({ scope: "local" });
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        _validatedSession = { at: Date.now(), session: null, inflight: null };
+        return null;
+      }
+      const session = await getLocalSession();
+      _validatedSession = { at: Date.now(), session, inflight: null };
+      return session;
+    } catch (e) {
+      _validatedSession = { at: 0, session: undefined, inflight: null };
+      throw e;
+    }
+  })();
+  return _validatedSession.inflight;
+}
+
 async function getProfile(uid) {
   const { data } = await sb.from("profiles").select("*").eq("id", uid).single();
   return data;
@@ -2749,11 +2791,21 @@ function maybeNagPassword(profile) {
 // ------------------------------------------------------------ helpers shared by pages
 // call an edge function. returns {ok, data} or {ok:false, message}
 async function callFn(name, body) {
-  const { data, error } = await sb.functions.invoke(name, { body });
+  // Attach a validated user JWT when present. Without this, a stale local session can
+  // make the UI look signed-in (public profiles) while invoke silently sends the anon key.
+  const session = await getSession();
+  const opts = { body };
+  if (session?.access_token) {
+    opts.headers = { Authorization: `Bearer ${session.access_token}` };
+  }
+  const { data, error } = await sb.functions.invoke(name, opts);
   if (!error && !(data && data.error)) return { ok: true, data };
   let m = data && data.error;
   if (!m && error && error.context && error.context.json) {
     try { m = (await error.context.json()).error; } catch (e) {}
+  }
+  if (!session && (m === "Not logged in." || /not logged in/i.test(String(m || "")))) {
+    return { ok: false, message: "Not logged in. Refresh or log in again." };
   }
   return { ok: false, message: m || (error && error.message) || "Something went wrong." };
 }

@@ -26,7 +26,16 @@ type Settings = {
   sla_after_pickup_minutes?: number;
 };
 
-const STAFF_ALERT_USERNAMES = ["pengdidc", "not_pengdi"];
+/**
+ * Head-admin Discord handles. Both map to the site account `pengdi`
+ * (discord_username may be Pengdidc; not_pengdi is the alt Discord).
+ */
+const STAFF_ALERT_HANDLES = ["pengdidc", "not_pengdi"];
+const STAFF_HANDLE_TO_USERNAME: Record<string, string> = {
+  pengdidc: "pengdi",
+  not_pengdi: "pengdi",
+  pengdi: "pengdi",
+};
 
 function pickupRadius(settings: Settings) {
   return Number(settings.pickup_radius_blocks) || 150;
@@ -451,18 +460,49 @@ async function warn(
   });
 }
 
+async function findStaffProfile(admin: Admin, handle: string) {
+  const h = handle.trim().toLowerCase();
+  if (!h) return null;
+  const siteUser = STAFF_HANDLE_TO_USERNAME[h] || h;
+  const { data: byUser } = await admin
+    .from("profiles")
+    .select("id, discord_id, username, discord_username, mc_username")
+    .eq("username", siteUser)
+    .maybeSingle();
+  if (byUser) return byUser;
+  const { data: rows } = await admin
+    .from("profiles")
+    .select("id, discord_id, username, discord_username, mc_username")
+    .or(
+      `username.ilike.${h},discord_username.ilike.${h},mc_username.ilike.${h}`
+    )
+    .limit(5);
+  return (
+    (rows || []).find((r) => {
+      const candidates = [r.username, r.discord_username, r.mc_username]
+        .filter(Boolean)
+        .map((s) => String(s).toLowerCase());
+      return candidates.includes(h) || candidates.includes(siteUser);
+    }) ||
+    rows?.[0] ||
+    null
+  );
+}
+
 async function dmStaff(admin: Admin, title: string, body: string) {
-  for (const username of STAFF_ALERT_USERNAMES) {
-    const { data: p } = await admin
-      .from("profiles")
-      .select("id, discord_id, username")
-      .eq("username", username)
-      .maybeSingle();
-    if (p?.id) {
-      await notifyUser(admin, p.id, title, body, { dm: true });
-    } else {
-      await discordChannelMessage(`**${title}** (@${username})\n${body}`);
-    }
+  const seen = new Set<string>();
+  let any = false;
+  for (const handle of STAFF_ALERT_HANDLES) {
+    const p = await findStaffProfile(admin, handle);
+    if (!p?.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    any = true;
+    await notifyUser(admin, p.id, title, body, { dm: true });
+  }
+  if (!any) {
+    await discordChannelMessage(
+      `**${title}** (${STAFF_ALERT_HANDLES.map((h) => `@${h}`).join(" / ")})\n${body}`
+    );
   }
 }
 
@@ -622,9 +662,10 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
-  const { data: callerAuth } = await admin.auth.getUser(token);
-  if (!callerAuth?.user) return json({ error: "Not logged in." }, 401);
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return json({ error: "Not logged in." }, 401);
+  const { data: callerAuth, error: authErr } = await admin.auth.getUser(token);
+  if (authErr || !callerAuth?.user) return json({ error: "Not logged in." }, 401);
 
   const { data: me } = await admin
     .from("profiles")
