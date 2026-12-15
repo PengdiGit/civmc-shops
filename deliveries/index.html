@@ -17,19 +17,25 @@
   .del-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .del-section-title { margin:18px 0 10px; font-size:1.05rem; }
   .del-card {
-    display:grid; grid-template-columns:auto 1fr; gap:12px 16px; align-items:start;
     border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:0 0 12px;
-    background:var(--panel); cursor:pointer; transition:border-color .15s, box-shadow .15s;
-    color:inherit; text-decoration:none;
+    background:var(--panel); transition:border-color .15s, box-shadow .15s;
+    color:inherit;
   }
-  a.del-card:visited { color:inherit; }
-  .del-card:hover, .del-card:focus-visible {
+  .del-card:hover, .del-card:focus-within {
     border-color:color-mix(in srgb, var(--accent) 55%, var(--line));
     box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
-    outline:none;
+  }
+  .del-card-main {
+    display:grid; grid-template-columns:auto 1fr; gap:12px 16px; align-items:start;
+    color:inherit; text-decoration:none; cursor:pointer;
+  }
+  .del-card-main:visited { color:inherit; }
+  .del-card-main:focus { outline:none; }
+  .del-card-main:focus-visible {
+    outline:2px solid var(--accent); outline-offset:2px; border-radius:6px;
   }
   .del-card-pay {
-    grid-row:1 / span 2; min-width:4.5rem; text-align:center;
+    min-width:4.5rem; text-align:center;
     padding:10px 8px; border-radius:8px;
     background:color-mix(in srgb, var(--accent) 18%, transparent);
   }
@@ -39,7 +45,7 @@
   .del-card-pay .pay-amt .dia-ico { width:1.15em; height:1.15em; }
   .del-card-body h3 { margin:0 0 4px; font-size:1rem; }
   .del-card-body .meta { margin:0; }
-  .del-card-actions { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
+  .del-card-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
   .del-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
   .del-form-block { margin:0 0 18px; }
   .del-form-block h3 { margin:0 0 10px; font-size:1.05rem; }
@@ -385,20 +391,23 @@ function paintJobCard(d, opts) {
   const payLabel = o.courierView ? "Pay" : "Cost";
   const actions = jobActionsHtml(d, o);
   const href = `?job=${encodeURIComponent(d.id)}`;
-  return `<a class="del-card" href="${href}" data-open-job="${d.id}" id="job-${d.id}" aria-label="Open job ${esc(d.type)}">
-    <div class="del-card-pay">
-      <span class="pay-label">${payLabel}</span>
-      <span class="pay-amt">${diaPay(pay)}</span>
-    </div>
-    <div class="del-card-body">
-      <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
-      <p class="meta">${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
-      <p class="meta">${esc(route)}</p>
-      ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
-      ${!o.courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
-    </div>
+  // Actions stay outside the <a> so Finish/Claim don't navigate to the job page.
+  return `<article class="del-card" id="job-${d.id}">
+    <a class="del-card-main" href="${href}" data-open-job="${d.id}" aria-label="Open job ${esc(d.type)}">
+      <div class="del-card-pay">
+        <span class="pay-label">${payLabel}</span>
+        <span class="pay-amt">${diaPay(pay)}</span>
+      </div>
+      <div class="del-card-body">
+        <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
+        <p class="meta">${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
+        <p class="meta">${esc(route)}</p>
+        ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
+        ${!o.courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
+      </div>
+    </a>
     ${actions ? `<div class="del-card-actions">${actions}</div>` : ""}
-  </a>`;
+  </article>`;
 }
 
 function jobStageInfo(d) {
@@ -557,6 +566,7 @@ async function loadBoard() {
 document.getElementById("app").addEventListener("click", async (e) => {
   const actBtn = e.target.closest("[data-act]");
   if (actBtn) {
+    e.preventDefault();
     e.stopPropagation();
     const id = actBtn.dataset.id;
     const act = actBtn.dataset.act;
@@ -591,7 +601,7 @@ document.getElementById("app").addEventListener("click", async (e) => {
   }
 
   const card = e.target.closest("a[data-open-job]");
-  if (card && !e.target.closest("button")) {
+  if (card) {
     e.preventDefault();
     openJobDetail(card.dataset.openJob);
   }
