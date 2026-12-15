@@ -83,11 +83,11 @@ function blocksDistance(ax: number, az: number, bx: number, bz: number) {
 }
 
 /**
- * Courier delivery fee (excludes item cost):
+ * All-in delivery charge (excludes item cost):
  * - base (default 3◆)
  * - +1◆ per 500 blocks for the first 5000 blocks
  * - +1◆ per 1000 blocks after that
- * - capped at max (default 25◆)
+ * - capped at max (default 25◆) — PFA is taken from inside this total, never added on top
  */
 function courierDistancePay(blocks: number) {
   const b = Math.max(0, Math.floor(Number(blocks) || 0));
@@ -96,15 +96,20 @@ function courierDistancePay(blocks: number) {
   return Math.floor(near / 500) + Math.floor(far / 1000);
 }
 
+function deliveryCap(settings: Settings) {
+  const capRaw = Number(settings.max_courier_pay);
+  return Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 25;
+}
+
 function courierDeliveryFee(settings: Settings, blocks: number) {
   const base = Number(settings.base_courier_pay);
   const basePay = Number.isFinite(base) ? base : 3;
-  const capRaw = Number(settings.max_courier_pay);
-  const cap = Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 25;
+  const cap = deliveryCap(settings);
   const distancePay = courierDistancePay(blocks);
+  const allIn = round4(Math.min(cap, Math.max(0, basePay + distancePay)));
   return {
     distance_pay: distancePay,
-    delivery_fee: round4(Math.min(cap, Math.max(0, basePay + distancePay))),
+    delivery_fee: allIn,
   };
 }
 
@@ -139,20 +144,23 @@ function assertOrderableListing(
 }
 
 function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
-  const { distance_pay: distancePay, delivery_fee: deliveryFee } = courierDeliveryFee(settings, blocks);
-  // Escrow before fee: item_cost + delivery (STORE_BUY courier_payout later includes item_cost reimbursement)
-  const beforeFee = itemCost + deliveryFee;
-  const pfaFee = beforeFee * Number(settings.pfa_fee_rate);
-  const totalCharged = beforeFee + pfaFee;
+  const { distance_pay: distancePay, delivery_fee: deliveryAllIn } = courierDeliveryFee(settings, blocks);
+  const rate = Number(settings.pfa_fee_rate) || 0;
+  // PFA is a cut of the all-in delivery charge — never stacked on top of the 25◆ cap.
+  const pfaFee = round4(deliveryAllIn * rate);
+  const courierDelivery = round4(Math.max(0, deliveryAllIn - pfaFee));
+  const item = round4(itemCost);
   return {
     blocks,
     distance_pay: round4(distancePay),
-    courier_payout: round4(deliveryFee + (storeBuy ? itemCost : 0)),
-    item_cost: round4(itemCost),
-    pfa_fee: round4(pfaFee),
-    total_charged: round4(totalCharged),
-    before_fee: round4(beforeFee),
-    delivery_fee: deliveryFee,
+    // Courier receives delivery share (+ item reimbursement on network STORE_BUY).
+    courier_payout: round4(courierDelivery + (storeBuy ? item : 0)),
+    item_cost: item,
+    pfa_fee: pfaFee,
+    // Buyer pays items + all-in delivery (≤25◆). No second PFA add-on.
+    total_charged: round4(item + deliveryAllIn),
+    before_fee: round4(item + courierDelivery),
+    delivery_fee: deliveryAllIn,
     self_delivery: false as boolean,
     pricing_mode: "courier" as string,
   };
@@ -167,28 +175,30 @@ function quoteOwnerDelivery(
 ) {
   const base = quoteFrom(settings, blocks, itemCost, false);
   const mode = prefs.self_delivery_pricing_mode || "formula";
-  let deliveryPay = 0;
+  const cap = deliveryCap(settings);
+  let deliveryAllIn = 0;
   if (mode === "free") {
-    deliveryPay = 0;
+    deliveryAllIn = 0;
   } else if (mode === "flat") {
-    deliveryPay = Math.max(0, Number(prefs.self_delivery_flat_fee) || 0);
+    deliveryAllIn = Math.min(cap, Math.max(0, Number(prefs.self_delivery_flat_fee) || 0));
   } else {
     const pct = Number(prefs.self_delivery_formula_pct);
     const p = Number.isFinite(pct) ? pct : 100;
-    const courierBase = Number(base.delivery_fee);
-    deliveryPay = round4(courierBase * (p / 100));
+    deliveryAllIn = round4(Math.min(cap, Number(base.delivery_fee) * (p / 100)));
   }
-  const beforeFee = itemCost + deliveryPay;
-  const pfaFee = beforeFee * Number(settings.pfa_fee_rate);
+  const rate = Number(settings.pfa_fee_rate) || 0;
+  const pfaFee = round4(deliveryAllIn * rate);
+  const courierDelivery = round4(Math.max(0, deliveryAllIn - pfaFee));
+  const item = round4(itemCost);
   return {
     blocks,
     distance_pay: base.distance_pay,
-    courier_payout: round4(deliveryPay),
-    item_cost: round4(itemCost),
-    pfa_fee: round4(pfaFee),
-    total_charged: round4(beforeFee + pfaFee),
-    before_fee: round4(beforeFee),
-    delivery_fee: round4(deliveryPay),
+    courier_payout: courierDelivery,
+    item_cost: item,
+    pfa_fee: pfaFee,
+    total_charged: round4(item + deliveryAllIn),
+    before_fee: round4(item + courierDelivery),
+    delivery_fee: round4(deliveryAllIn),
     self_delivery: true,
     pricing_mode: mode,
   };
@@ -1369,6 +1379,9 @@ Deno.serve(async (req) => {
           jobQuotes.reduce((s, j) => s + Number((j.quote as { courier_payout: number }).courier_payout), 0)
         ),
         pfa_fee: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_fee: number }).pfa_fee), 0)),
+        delivery_fee: round4(
+          jobQuotes.reduce((s, j) => s + Number((j.quote as { delivery_fee?: number }).delivery_fee || 0), 0)
+        ),
         total_charged: round4(
           jobQuotes.reduce((s, j) => s + Number((j.quote as { total_charged: number }).total_charged), 0)
         ),
