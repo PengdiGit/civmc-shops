@@ -386,6 +386,23 @@ function isStoreDelivery(d) {
 function iAmCourierOn(d) {
   return !!(d && me && d.courier_id === me.id);
 }
+/** What the courier (or shop-owner courier) takes home — Pay hero amount. */
+function courierTakeHome(d) {
+  const payout = Number(d?.courier_payout) || 0;
+  const item = Number(d?.item_cost) || 0;
+  // Seller delivering their own stock: item_cost is paid separately from courier_payout
+  // (self-delivery quotes and STORE_DROP). Network STORE_BUY already folds item into payout.
+  if (
+    me &&
+    d &&
+    d.seller_id === me.id &&
+    item > 0 &&
+    (d.self_delivery || d.type === "STORE_DROP")
+  ) {
+    return payout + item;
+  }
+  return payout;
+}
 function canClaimJob(d) {
   if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
   // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
@@ -419,7 +436,7 @@ function paintJobCard(d, opts) {
   const o = opts || {};
   // Courier (incl. shop owner delivering) sees Pay; buyers see Cost.
   const courierView = o.courierView != null ? !!o.courierView : iAmCourierOn(d);
-  const pay = courierView ? d.courier_payout : d.total_charged;
+  const pay = courierView ? courierTakeHome(d) : d.total_charged;
   const payLabel = courierView ? "Pay" : "Cost";
   const actions = jobActionsHtml(d, o);
   const href = `?job=${encodeURIComponent(d.id)}`;
@@ -520,12 +537,13 @@ function paintDetail(d) {
     d.receiver_id === me.id ||
     d.seller_id === me.id;
   const itemCost = Number(d.item_cost) || 0;
-  // Seller/courier delivering the job sees Pay; buyer/receiver sees Cost.
-  const payHero = iAmCourierOn(d)
-    ? { label: "Pay", amt: d.courier_payout }
+  // Seller/courier delivering the job sees Pay (courier fee + item when applicable);
+  // buyer/receiver sees Cost.
+  const payHero = iAmCourierOn(d) || (d.seller_id === me.id && !(d.sender_id === me.id || d.receiver_id === me.id))
+    ? { label: "Pay", amt: courierTakeHome(d) }
     : (d.sender_id === me.id || d.receiver_id === me.id)
       ? { label: "Cost", amt: d.total_charged }
-      : { label: "Pay", amt: d.courier_payout };
+      : { label: "Pay", amt: courierTakeHome(d) };
   const stage = jobStageInfo(d);
   const showLive =
     showCourierPay ||
