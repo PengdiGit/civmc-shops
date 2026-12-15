@@ -3518,7 +3518,7 @@ async function openStoreDeliveryOrderModal(opts) {
     }
 
     function renderConfirm() {
-      const payLabel = ownerSelfDelivery ? "Delivery fee" : "Courier pay";
+      const deliveryAllIn = quote.delivery_fee != null ? quote.delivery_fee : quote.courier_payout;
       const slaBlock = ownerSelfDelivery
         ? `<label style="display:block;margin-top:12px">Time for the shop owner to deliver
             <select id="do-sla" style="width:100%;max-width:280px">
@@ -3535,8 +3535,7 @@ async function openStoreDeliveryOrderModal(opts) {
           ${receiveLineHtml()}
           <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
-          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(payLabel)}: ${diamondPayHtml(quote.courier_payout)}</p>
-          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA fee: ${diamondPayHtml(quote.pfa_fee)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Delivery: ${diamondPayHtml(deliveryAllIn)} <span class="meta">(incl. PFA · max 25◆)</span></p>
           <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
           ${slaBlock}

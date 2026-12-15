@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=62"></script>
+<script src="../app.js?v=63"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -403,6 +403,17 @@ function courierTakeHome(d) {
   }
   return payout;
 }
+/** Buyer-facing all-in delivery charge (courier share + PFA), excluding item cost. */
+function deliveryAllIn(d) {
+  const payout = Number(d?.courier_payout) || 0;
+  const pfa = Number(d?.pfa_fee) || 0;
+  const item = Number(d?.item_cost) || 0;
+  // Network STORE_BUY: courier_payout includes item reimbursement.
+  if (d && d.type === "STORE_BUY" && !d.self_delivery) {
+    return Math.max(0, payout - item) + pfa;
+  }
+  return payout + pfa;
+}
 function canClaimJob(d) {
   if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
   // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
@@ -460,7 +471,7 @@ function paintJobCard(d, opts) {
         <p class="meta">Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
         <p class="meta">Pickup ${pickupText}</p>
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
-        ${!courierView ? `<p class="meta">Courier ${diaPay(d.courier_payout)} · Fee ${diaPay(d.pfa_fee)}</p>` : ""}
+        ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>` : ""}
       </div>
     </a>
     <div class="del-card-actions">${shopLink}${actions || ""}</div>
@@ -575,10 +586,10 @@ function paintDetail(d) {
       <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z, { shopId: d.shop_id && !d.pickup_po_box_id ? d.shop_id : null })}</dd>
       <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>
-      <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
-      ${showBilling ? `<dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>` : ""}
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
+      <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
+      ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
       ${showLive ? `<dt>Courier coords</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : "<span class=\"meta\">Waiting for tracking…</span>"}</dd>` : ""}
       ${showLive && live ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
@@ -804,9 +815,8 @@ function quoteBreakdownHtml(q) {
   return `<div style="padding:4px 0 2px">
     <p style="margin:0 0 10px;color:var(--dim)">Review the price, then place your order. Escrow is charged when you confirm.</p>
     <p class="meta" style="margin:0">Distance: ${esc(String(q.blocks))} blocks</p>
-    <p class="meta" style="margin:4px 0 0">Courier pay: ${diaPay(q.courier_payout)}</p>
-    <p class="meta" style="margin:4px 0 0">PFA fee: ${diaPay(q.pfa_fee)}</p>
     ${q.item_cost ? `<p class="meta" style="margin:4px 0 0">Item cost: ${diaPay(q.item_cost)}</p>` : ""}
+    <p class="meta" style="margin:4px 0 0">Delivery: ${diaPay(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA · max 25◆)</span></p>
     <p style="margin:12px 0 0;font-size:1.15rem"><strong>Total: ${diaPay(q.total_charged)}</strong></p>
   </div>`;
 }
