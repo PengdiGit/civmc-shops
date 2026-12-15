@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=53"></script>
+<script src="../app.js?v=55"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -413,7 +413,7 @@ function paintJobCard(d, opts) {
         <span class="pay-amt">${diaPay(pay)}</span>
       </div>
       <div class="del-card-body">
-        <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
+        <h3>${esc(d.type)}${d.self_delivery ? " · owner" : ""} · <span class="tag">${esc(d.status)}</span></h3>
         <p class="meta">${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
         <p class="meta">${esc(route)}</p>
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
@@ -427,6 +427,14 @@ function paintJobCard(d, opts) {
 function jobStageInfo(d) {
   if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
     return { label: esc(d.status), deadline: null, hint: "" };
+  }
+  if (d.self_delivery) {
+    const hours = Number(d.sla_hours) || 48;
+    return {
+      label: "Shop owner delivery",
+      deadline: d.sla_finish_deadline,
+      hint: `Deliver and press Finish within ${hours} hours or the buyer is refunded.`
+    };
   }
   if (!d.pickup_arrived_at) {
     return {
@@ -777,7 +785,7 @@ async function load() {
     return;
   }
   document.getElementById("app").hidden = false;
-  if (me.is_courier || me.is_head) {
+  if (me.is_courier || me.is_head || me.self_delivery_enabled) {
     document.getElementById("tab-board").hidden = false;
   }
   if (me.is_courier) document.getElementById("tab-apply").hidden = true;
@@ -796,10 +804,10 @@ async function load() {
   }
   const job = new URLSearchParams(location.search).get("job");
   if (job) {
-    currentTab = (me.is_courier || me.is_head) ? "board" : "mine";
+    currentTab = (me.is_courier || me.is_head || me.self_delivery_enabled) ? "board" : "mine";
     await openJobDetail(job, { push: false });
   } else {
-    showTab("mine");
+    showTab(me.self_delivery_enabled && !me.is_courier ? "board" : "mine");
   }
 }
 load();

@@ -3025,7 +3025,10 @@ async function openStoreDeliveryOrderModal(opts) {
   const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
   const perListingRaw = rawCount(sellAmount, sellUnit);
   const storeDrop = !!(shop && shop.delivery_opt_in);
-  const orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+  let ownerSelfDelivery = false;
+  let selfDeliveryHours = 48;
+  let orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+  let orderSlaHours = 48;
 
   closeUiModal();
   const root = document.createElement("div");
@@ -3039,7 +3042,7 @@ async function openStoreDeliveryOrderModal(opts) {
         <span class="arrow">&rarr;</span>
         ${itemText(sellAmount, sellItem, sellUnit, true)}
       </div>
-      <p class="meta" style="margin:8px 0 0">${esc(orderType.replace("_", " "))}</p>
+      <p class="meta" style="margin:8px 0 0" id="do-order-type">${esc(orderType.replace("_", " "))}</p>
     </div>
     <div id="del-order-step"></div>
     <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
@@ -3221,6 +3224,7 @@ async function openStoreDeliveryOrderModal(opts) {
         item_cost: itemCostDiamonds(),
         type: orderType
       };
+      if (shop && shop.owner_id) quoteBody.shop_owner_id = shop.owner_id;
       if (pickupPoId) quoteBody.pickup_po_box_id = pickupPoId;
       else if (shop && shop.x != null && shop.z != null) {
         quoteBody.pickup_x = shop.x;
@@ -3234,33 +3238,60 @@ async function openStoreDeliveryOrderModal(opts) {
       actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
       if (!qr.ok) { setMsgLocal(qr.message, "err"); return; }
       quote = qr.data.quote;
+      ownerSelfDelivery = !!quote.self_delivery;
+      if (ownerSelfDelivery) {
+        orderType = "STORE_DROP";
+        selfDeliveryHours = Number(qr.data.self_delivery_hours) || 48;
+        orderSlaHours = selfDeliveryHours;
+        const typeEl = root.querySelector("#do-order-type");
+        if (typeEl) typeEl.textContent = "Shop owner delivery";
+      }
       setMsgLocal("");
       renderConfirm();
     }
 
     function renderConfirm() {
+      const payLabel = ownerSelfDelivery ? "Delivery fee" : "Courier pay";
+      const slaBlock = ownerSelfDelivery
+        ? `<label style="display:block;margin-top:12px">Time for the shop owner to deliver
+            <select id="do-sla" style="width:100%;max-width:280px">
+              <option value="${selfDeliveryHours}">${selfDeliveryHours} hours (default)</option>
+              <option value="72">72 hours</option>
+              <option value="168">7 days</option>
+            </select>
+          </label>
+          <p class="meta" style="margin:6px 0 0">Optional: give them more time than the default ${selfDeliveryHours}h window.</p>`
+        : "";
       stepEl.innerHTML = `
         <div style="padding:12px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, transparent)">
           <p style="margin:0 0 8px"><strong>Order summary</strong></p>
           ${receiveLineHtml()}
           <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
-          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Courier pay: ${diamondPayHtml(quote.courier_payout)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(payLabel)}: ${diamondPayHtml(quote.courier_payout)}</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA fee: ${diamondPayHtml(quote.pfa_fee)}</p>
           <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
+          ${slaBlock}
         </div>`;
       actionsEl.innerHTML = `
         <button type="button" class="small" data-ui-back>Back</button>
         <button type="button" class="primary small" data-ui-accept>Order</button>`;
       actionsEl.querySelector("[data-ui-back]").onclick = () => renderDropoff();
       actionsEl.querySelector("[data-ui-accept]").onclick = () => placeOrder();
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) {
+        slaSel.value = String(orderSlaHours);
+        slaSel.onchange = () => { orderSlaHours = Number(slaSel.value) || selfDeliveryHours; };
+      }
       actionsEl.querySelector("[data-ui-accept]").focus();
     }
 
     async function placeOrder() {
       setMsgLocal("Placing order…");
       actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) orderSlaHours = Number(slaSel.value) || selfDeliveryHours;
       const payload = {
         action: "create_store_order",
         listing_id: listing.id,
@@ -3268,6 +3299,7 @@ async function openStoreDeliveryOrderModal(opts) {
         item_cost: itemCostDiamonds(),
         ...dropPayload
       };
+      if (ownerSelfDelivery) payload.sla_hours = orderSlaHours;
       if (pickupPoId) payload.pickup_po_box_id = pickupPoId;
       const r = await callFn("deliveries", payload);
       if (!r.ok) {
