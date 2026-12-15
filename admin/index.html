@@ -193,6 +193,61 @@
     </div>
   </section>
 
+  <div id="deliveries-wrap" style="display:none">
+    <section class="mod-section collapse-section admin-collapse" data-collapse="deliveries" aria-labelledby="admin-del-h">
+      <div class="mod-section-head">
+        <h2 id="admin-del-h">
+          <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-deliveries">
+            <span class="collapse-chevron" aria-hidden="true"></span>
+            <span class="mod-section-head-text">
+              <span class="mod-section-title">Deliveries (beta)</span>
+              <span class="meta">PO boxes, courier applications, seed test accounts, warnings. Pickup POs share one NameLayer; drop-off POs use the receiver’s personal NameLayer.</span>
+            </span>
+          </button>
+        </h2>
+      </div>
+      <div class="collapse-body" id="collapse-deliveries">
+        <div class="msg" id="delmsg"></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="primary small" id="del-seed">Seed beta accounts + sample POs</button>
+          <button type="button" class="small" id="del-tick">Run SLA tick</button>
+          <button type="button" class="small" id="del-refresh">Refresh</button>
+        </div>
+        <h3>Register P.O. Box</h3>
+        <div class="stack" style="max-width:520px">
+          <label>Kind
+            <select id="po-kind"><option value="PICKUP">PICKUP (shared courier NL)</option><option value="DROPOFF">DROPOFF (personal NL)</option></select>
+          </label>
+          <label>Code <input id="po-code" type="text" placeholder="PFAPO3"></label>
+          <label>Name <input id="po-name" type="text"></label>
+          <label>City <input id="po-city" type="text" list="po-city-list"></label>
+          <datalist id="po-city-list"></datalist>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <label>X <input id="po-x" type="number"></label>
+            <label>Y <input id="po-y" type="number" value="64"></label>
+            <label>Z <input id="po-z" type="number"></label>
+          </div>
+          <label>NameLayer group <input id="po-nl" type="text" placeholder="PFA-Couriers or player NL"></label>
+          <label>Owner username (DROPOFF optional) <input id="po-owner" type="text" placeholder="receiver1"></label>
+          <button type="button" class="primary small" id="po-save">Save P.O. Box</button>
+        </div>
+        <div id="po-list" class="mod-stack" style="margin-top:12px"></div>
+        <h3 style="margin-top:18px">Courier applications</h3>
+        <div id="courier-apps" class="mod-stack"></div>
+        <h3 style="margin-top:18px">Make / revoke courier</h3>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <input id="courier-user" type="text" placeholder="username">
+          <button type="button" class="small primary" id="courier-make">Make courier</button>
+          <button type="button" class="small" id="courier-revoke">Revoke</button>
+        </div>
+        <h3 style="margin-top:18px">Open warnings</h3>
+        <div id="del-warnings" class="mod-stack"></div>
+        <h3 style="margin-top:18px">Recent deliveries</h3>
+        <div id="del-list" class="mod-stack"></div>
+      </div>
+    </section>
+  </div>
+
   <div id="sales-wrap" style="display:none">
     <section class="mod-section mod-section--sales collapse-section admin-collapse" data-collapse="sales" aria-labelledby="admin-sales-h">
       <div class="mod-section-head">
@@ -329,7 +384,7 @@
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=46"></script>
+<script src="../app.js?v=47"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -373,9 +428,12 @@ function showHeadAdminPanels() {
   if (typeof bindPlaceFieldsIn === "function") bindPlaceFieldsIn(document.getElementById("form"));
   document.getElementById("pending-wrap").style.display = "block";
   document.getElementById("sales-wrap").style.display = "block";
+  const delWrap = document.getElementById("deliveries-wrap");
+  if (delWrap) delWrap.style.display = "block";
   document.getElementById("unknowns-wrap").style.display = "block";
   document.getElementById("scan-players-wrap").style.display = "block";
   setupSalesUi();
+  setupDeliveriesAdmin();
   showDirectoryAdsPanel();
 }
 
@@ -1110,6 +1168,133 @@ document.querySelector("main").addEventListener("click", async e => {
   setMsg(usermsg, "");
   render();
 });
+
+async function setupDeliveriesAdmin() {
+  const delmsg = document.getElementById("delmsg");
+  if (!delmsg) return;
+  const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+  const dl = document.getElementById("po-city-list");
+  if (dl) dl.innerHTML = cities.map(c => `<option value="${esc(c)}">`).join("");
+
+  async function refreshDelAdmin() {
+    const [pos, apps, warns, jobs] = await Promise.all([
+      callFn("deliveries", { action: "list_po_boxes" }),
+      callFn("deliveries", { action: "list_applications" }),
+      callFn("deliveries", { action: "admin_warnings" }),
+      callFn("deliveries", { action: "list", scope: "admin" })
+    ]);
+    const poList = document.getElementById("po-list");
+    if (pos.ok) {
+      const boxes = pos.data.po_boxes || [];
+      poList.innerHTML = boxes.length
+        ? boxes.map(p => `<div class="card admin-card"><strong>${esc(p.kind)}</strong> ${esc(p.code)} — ${esc(p.name)} · ${esc(p.city)} · (${p.x},${p.y},${p.z}) · NL ${esc(p.namelayer_group)}</div>`).join("")
+        : '<p class="meta">No P.O. boxes yet.</p>';
+    } else poList.innerHTML = `<p class="msg err">${esc(pos.message)}</p>`;
+
+    const appsEl = document.getElementById("courier-apps");
+    if (apps.ok) {
+      const rows = apps.data.applications || [];
+      appsEl.innerHTML = rows.length ? rows.map(a => {
+        const u = a.profiles || {};
+        return `<div class="card admin-card">
+          <div><strong>${esc(u.username || a.applicant_id)}</strong> · ${esc(a.status)}
+          <div class="meta">${esc(a.statement || "")}</div></div>
+          ${a.status === "pending" ? `<div class="inline-actions" style="margin-top:8px">
+            <button type="button" class="small primary" data-del-act="accept-app" data-id="${a.id}">Accept</button>
+            <button type="button" class="small" data-del-act="deny-app" data-id="${a.id}">Deny</button>
+          </div>` : ""}
+        </div>`;
+      }).join("") : '<p class="meta">No applications.</p>';
+    } else appsEl.innerHTML = `<p class="msg err">${esc(apps.message)}</p>`;
+
+    const wEl = document.getElementById("del-warnings");
+    if (warns.ok) {
+      const rows = warns.data.warnings || [];
+      wEl.innerHTML = rows.length ? rows.map(w =>
+        `<div class="card admin-card"><span class="tag warn">${esc(w.type)}</span> ${esc(w.details || "")}
+          <button type="button" class="small" data-del-act="resolve-warn" data-id="${w.id}">Resolve</button></div>`
+      ).join("") : '<p class="meta">No open warnings.</p>';
+    }
+
+    const jEl = document.getElementById("del-list");
+    if (jobs.ok) {
+      const rows = (jobs.data.deliveries || []).slice(0, 30);
+      jEl.innerHTML = rows.length ? rows.map(d =>
+        `<div class="card admin-card"><strong>${esc(d.type)}</strong> ${esc(d.status)} · ${d.blocks_distance}b · ${d.total_charged}d · ${d.id}</div>`
+      ).join("") : '<p class="meta">No deliveries.</p>';
+    }
+  }
+
+  document.getElementById("del-refresh").onclick = () => refreshDelAdmin();
+  document.getElementById("del-seed").onclick = async () => {
+    if (!await confirmModal({ title: "Seed delivery beta", body: "Create/update sender1, receiver1, courier1, courier2 with mock Monument balances and sample POs?", confirmLabel: "Seed" })) return;
+    setMsg(delmsg, "Seeding…");
+    const r = await callFn("deliveries", { action: "seed_beta" });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Seeded. Password for test accounts: " + (r.data.password || "(see response)") + " — change after testing.", "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("del-tick").onclick = async () => {
+    const r = await callFn("deliveries", { action: "tick" });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Tick: " + JSON.stringify(r.data), "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("po-save").onclick = async () => {
+    let owner_profile_id = null;
+    const oun = document.getElementById("po-owner").value.trim().toLowerCase();
+    if (oun) {
+      const { data: t } = await sb.from("profiles").select("id").eq("username", oun).maybeSingle();
+      if (!t) { setMsg(delmsg, "Owner username not found.", "err"); return; }
+      owner_profile_id = t.id;
+    }
+    const r = await callFn("deliveries", {
+      action: "upsert_po_box",
+      kind: document.getElementById("po-kind").value,
+      code: document.getElementById("po-code").value,
+      name: document.getElementById("po-name").value,
+      city: document.getElementById("po-city").value,
+      x: Number(document.getElementById("po-x").value),
+      y: Number(document.getElementById("po-y").value),
+      z: Number(document.getElementById("po-z").value),
+      namelayer_group: document.getElementById("po-nl").value,
+      owner_profile_id
+    });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "P.O. Box saved.", "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("courier-make").onclick = async () => {
+    const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: true });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Courier granted.", "ok");
+  };
+  document.getElementById("courier-revoke").onclick = async () => {
+    const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: false });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Courier revoked.", "ok");
+  };
+  document.getElementById("collapse-deliveries").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-act]");
+    if (!btn) return;
+    const act = btn.dataset.delAct;
+    if (act === "accept-app" || act === "deny-app") {
+      const r = await callFn("deliveries", {
+        action: "review_application",
+        application_id: btn.dataset.id,
+        decision: act === "accept-app" ? "accepted" : "denied"
+      });
+      if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+      setMsg(delmsg, "Application updated.", "ok");
+      refreshDelAdmin();
+    }
+    if (act === "resolve-warn") {
+      await callFn("deliveries", { action: "resolve_warning", warning_id: btn.dataset.id });
+      refreshDelAdmin();
+    }
+  });
+  refreshDelAdmin();
+}
 
 document.getElementById("form").addEventListener("submit", async e => {
   e.preventDefault();

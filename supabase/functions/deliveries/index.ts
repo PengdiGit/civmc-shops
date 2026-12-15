@@ -1,0 +1,1299 @@
+// CivShops Deliveries API — lifecycle, mock Monument Bank, courier apps, Discord notify.
+// Deploy: supabase functions deploy deliveries
+// Secrets: DISCORD_BOT_TOKEN, DISCORD_DELIVERIES_CHANNEL_ID, DISCORD_COURIER_ROLE_ID
+import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+type Admin = SupabaseClient;
+
+type Settings = {
+  base_courier_pay: number;
+  distance_per_block: number;
+  distance_per_1000_bonus: number;
+  pfa_fee_rate: number;
+  sla_start_minutes: number;
+  sla_finish_hours: number;
+  refund_days: number;
+  shared_pickup_namelayer: string;
+};
+
+type Profile = {
+  id: string;
+  username: string | null;
+  mc_username: string | null;
+  discord_id: string | null;
+  is_head?: boolean;
+  is_admin?: boolean;
+  is_courier?: boolean;
+  deliveries_beta?: boolean;
+  monument_account_id?: string | null;
+  courier_strikes?: number;
+  timed_out?: boolean;
+  default_dropoff_city?: string | null;
+  default_dropoff_po_box_id?: string | null;
+  default_dropoff_label?: string | null;
+  default_dropoff_x?: number | null;
+  default_dropoff_y?: number | null;
+  default_dropoff_z?: number | null;
+};
+
+function blocksDistance(ax: number, az: number, bx: number, bz: number) {
+  return Math.floor(Math.hypot(ax - bx, az - bz));
+}
+
+function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
+  const distancePay =
+    blocks * Number(settings.distance_per_block) +
+    Math.floor(blocks / 1000) * Number(settings.distance_per_1000_bonus);
+  // Escrow before fee: item_cost + base + distance (STORE_BUY courier_payout later includes item_cost reimbursement)
+  const beforeFee = itemCost + Number(settings.base_courier_pay) + distancePay;
+  const pfaFee = beforeFee * Number(settings.pfa_fee_rate);
+  const totalCharged = beforeFee + pfaFee;
+  return {
+    blocks,
+    distance_pay: round4(distancePay),
+    courier_payout: round4(
+      Number(settings.base_courier_pay) + distancePay + (storeBuy ? itemCost : 0)
+    ),
+    item_cost: round4(itemCost),
+    pfa_fee: round4(pfaFee),
+    total_charged: round4(totalCharged),
+    before_fee: round4(beforeFee),
+  };
+}
+
+function round4(n: number) {
+  return Math.round(n * 10000) / 10000;
+}
+
+async function getSettings(admin: Admin): Promise<Settings> {
+  const { data } = await admin.from("delivery_settings").select("*").eq("id", 1).single();
+  return data as Settings;
+}
+
+async function getEscrowAccount(admin: Admin) {
+  const { data, error } = await admin
+    .from("monument_accounts")
+    .select("*")
+    .eq("external_ref", "PFA_ESCROW")
+    .single();
+  if (error || !data) throw new Error("PFA escrow account missing. Run deliveries migration.");
+  return data;
+}
+
+async function monumentTransfer(
+  admin: Admin,
+  opts: {
+    from: string;
+    to: string;
+    amount: number;
+    memo: string;
+    deliveryId?: string | null;
+  }
+) {
+  const amount = round4(opts.amount);
+  if (!(amount > 0)) throw new Error("Transfer amount must be positive.");
+  if (opts.from === opts.to) throw new Error("Cannot transfer to the same account.");
+
+  const { data: fromAcc, error: fErr } = await admin
+    .from("monument_accounts")
+    .select("*")
+    .eq("id", opts.from)
+    .single();
+  if (fErr || !fromAcc) throw new Error("Source Monument account not found.");
+  const { data: toAcc, error: tErr } = await admin
+    .from("monument_accounts")
+    .select("*")
+    .eq("id", opts.to)
+    .single();
+  if (tErr || !toAcc) throw new Error("Destination Monument account not found.");
+
+  const fromBal = Number(fromAcc.balance_diamonds);
+  if (fromBal + 1e-9 < amount) {
+    throw new Error(
+      `Insufficient Monument balance (have ${fromBal}, need ${amount}). Mock bank — top up via seed/admin.`
+    );
+  }
+
+  const { error: u1 } = await admin
+    .from("monument_accounts")
+    .update({ balance_diamonds: round4(fromBal - amount) })
+    .eq("id", opts.from)
+    .gte("balance_diamonds", amount);
+  if (u1) throw new Error(u1.message);
+
+  const { error: u2 } = await admin
+    .from("monument_accounts")
+    .update({ balance_diamonds: round4(Number(toAcc.balance_diamonds) + amount) })
+    .eq("id", opts.to);
+  if (u2) throw new Error(u2.message);
+
+  const { data: tx, error: txErr } = await admin
+    .from("monument_transactions")
+    .insert({
+      from_account_id: opts.from,
+      to_account_id: opts.to,
+      amount,
+      memo: opts.memo,
+      delivery_id: opts.deliveryId || null,
+    })
+    .select("*")
+    .single();
+  if (txErr) throw new Error(txErr.message);
+  return tx;
+}
+
+async function ensureMonumentAccount(admin: Admin, profile: Profile, label: string) {
+  if (profile.monument_account_id) return profile.monument_account_id;
+  const { data, error } = await admin
+    .from("monument_accounts")
+    .insert({
+      external_ref: `user:${profile.id}`,
+      label,
+      balance_diamonds: 0,
+      owner_profile_id: profile.id,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  await admin.from("profiles").update({ monument_account_id: data.id }).eq("id", profile.id);
+  return data.id as string;
+}
+
+function canUseDeliveries(p: Profile | null) {
+  return !!(p && (p.is_head || p.deliveries_beta));
+}
+
+function siteBase() {
+  return Deno.env.get("CIVSHOPS_PUBLIC_URL") || "https://civshops.pengworld.net";
+}
+
+async function discordChannelMessage(content: string) {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  const channelId =
+    Deno.env.get("DISCORD_DELIVERIES_CHANNEL_ID") || "1582389315885858866";
+  if (!token) {
+    console.warn("DISCORD_BOT_TOKEN not set; skipping Discord notify");
+    return { ok: false, skipped: true };
+  }
+  const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bot ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ content, allowed_mentions: { parse: ["roles", "users"] } }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    console.error("Discord notify failed", res.status, text);
+    return { ok: false, error: text };
+  }
+  return { ok: true };
+}
+
+async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
+  const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
+  const claimUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
+  const type = delivery.type;
+  const payout = delivery.courier_payout;
+  const from = `(${delivery.pickup_x}, ${delivery.pickup_y}, ${delivery.pickup_z})`;
+  const to = `(${delivery.dropoff_x}, ${delivery.dropoff_y}, ${delivery.dropoff_z})`;
+  const content =
+    `<@&${roleId}> **New delivery job** \`${type}\`\n` +
+    `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
+    `Payout: **${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    `Claim: ${claimUrl}`;
+  const r = await discordChannelMessage(content);
+  if (r.ok) {
+    await admin
+      .from("deliveries")
+      .update({ discord_notified_at: new Date().toISOString() })
+      .eq("id", delivery.id);
+  }
+  return r;
+}
+
+async function notifyUser(
+  admin: Admin,
+  profileId: string | null | undefined,
+  title: string,
+  body: string
+) {
+  if (!profileId) return;
+  try {
+    await admin.from("notifications").insert({
+      user_id: profileId,
+      type: "delivery",
+      payload: { title, body },
+    });
+  } catch (_) {
+    /* ignore notify failures */
+  }
+
+  const { data: p } = await admin.from("profiles").select("discord_id").eq("id", profileId).single();
+  if (p?.discord_id) {
+    const token = Deno.env.get("DISCORD_BOT_TOKEN");
+    if (!token) return;
+    try {
+      const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+        method: "POST",
+        headers: {
+          Authorization: `Bot ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ recipient_id: p.discord_id }),
+      });
+      if (!dm.ok) return;
+      const ch = await dm.json();
+      await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bot ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ content: `**${title}**\n${body}` }),
+      });
+    } catch (e) {
+      console.warn("DM failed", e);
+    }
+  }
+}
+
+async function resolveDropoff(
+  admin: Admin,
+  body: Record<string, unknown>,
+  receiverId: string | null
+) {
+  const city = String(body.dropoff_city || "").trim();
+  if (!city) throw new Error("Drop-off city is required.");
+
+  const poId = body.dropoff_po_box_id ? String(body.dropoff_po_box_id) : null;
+  if (poId) {
+    const { data: po, error } = await admin
+      .from("po_boxes")
+      .select("*")
+      .eq("id", poId)
+      .eq("kind", "DROPOFF")
+      .eq("is_active", true)
+      .single();
+    if (error || !po) throw new Error("Drop-off P.O. Box not found.");
+    if (po.city !== city) throw new Error("Selected P.O. Box is not in that city.");
+    return {
+      dropoff_city: city,
+      dropoff_po_box_id: po.id,
+      dropoff_label: po.name,
+      dropoff_x: po.x,
+      dropoff_y: po.y,
+      dropoff_z: po.z,
+    };
+  }
+
+  const x = Number(body.dropoff_x);
+  const y = Number(body.dropoff_y);
+  const z = Number(body.dropoff_z);
+  if (![x, y, z].every((n) => Number.isFinite(n))) {
+    throw new Error("No registered drop-off P.O. in that city — provide mailbox X/Y/Z.");
+  }
+  return {
+    dropoff_city: city,
+    dropoff_po_box_id: null as string | null,
+    dropoff_label: String(body.dropoff_label || "Custom mailbox").trim() || "Custom mailbox",
+    dropoff_x: Math.trunc(x),
+    dropoff_y: Math.trunc(y),
+    dropoff_z: Math.trunc(z),
+  };
+}
+
+async function resolvePickup(admin: Admin, pickupPoBoxId: string) {
+  const { data: po, error } = await admin
+    .from("po_boxes")
+    .select("*")
+    .eq("id", pickupPoBoxId)
+    .eq("kind", "PICKUP")
+    .eq("is_active", true)
+    .single();
+  if (error || !po) throw new Error("Pickup P.O. Box not found.");
+  return po;
+}
+
+async function insertItems(
+  admin: Admin,
+  deliveryId: string,
+  items: Array<{ item_id?: string; item_name: string; quantity?: number; notes?: string }>
+) {
+  if (!items?.length) return;
+  const rows = items.map((it, i) => ({
+    delivery_id: deliveryId,
+    item_id: it.item_id || null,
+    item_name: String(it.item_name || "item").slice(0, 120),
+    quantity: Math.max(1, Number(it.quantity) || 1),
+    notes: it.notes ? String(it.notes).slice(0, 500) : null,
+    sort_order: i,
+  }));
+  await admin.from("delivery_items").insert(rows);
+}
+
+async function warn(
+  admin: Admin,
+  type: string,
+  details: string,
+  opts: { courier_id?: string | null; delivery_id?: string | null; severity?: string } = {}
+) {
+  await admin.from("admin_warnings").insert({
+    type,
+    details,
+    courier_id: opts.courier_id || null,
+    delivery_id: opts.delivery_id || null,
+    severity: opts.severity || "warn",
+  });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+
+  const admin = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+  );
+
+  const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
+  const { data: callerAuth } = await admin.auth.getUser(token);
+  if (!callerAuth?.user) return json({ error: "Not logged in." }, 401);
+
+  const { data: me } = await admin
+    .from("profiles")
+    .select(
+      "id, username, mc_username, discord_id, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z"
+    )
+    .eq("id", callerAuth.user.id)
+    .single();
+  if (!me || me.timed_out) return json({ error: "Account unavailable." }, 403);
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = await req.json();
+  } catch {
+    body = {};
+  }
+  const action = String(body.action || "");
+
+  try {
+    // Public-to-beta: list PO boxes / quote / settings can run for beta users
+    if (action === "settings") {
+      if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Deliveries beta only." }, 403);
+      const settings = await getSettings(admin);
+      return json({ settings, me });
+    }
+
+    if (action === "list_po_boxes") {
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      let q = admin.from("po_boxes").select("*").eq("is_active", true).order("city").order("code");
+      if (body.kind) q = q.eq("kind", String(body.kind));
+      if (body.city) q = q.eq("city", String(body.city));
+      const { data, error } = await q;
+      if (error) return json({ error: error.message }, 400);
+      return json({ po_boxes: data || [] });
+    }
+
+    if (action === "quote") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const settings = await getSettings(admin);
+      const drop = await resolveDropoff(admin, body, me.id);
+      let px: number, pz: number;
+      if (body.pickup_po_box_id) {
+        const po = await resolvePickup(admin, String(body.pickup_po_box_id));
+        px = po.x;
+        pz = po.z;
+      } else {
+        px = Number(body.pickup_x);
+        pz = Number(body.pickup_z);
+        if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+      }
+      const blocks = blocksDistance(px, pz, drop.dropoff_x, drop.dropoff_z);
+      const itemCost = Number(body.item_cost) || 0;
+      const storeBuy = String(body.type || "") === "STORE_BUY";
+      return json({ quote: quoteFrom(settings, blocks, itemCost, storeBuy), dropoff: drop });
+    }
+
+    if (action === "create_p2p") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const settings = await getSettings(admin);
+      const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
+      const receiverUsername = String(body.receiver_username || "").trim().toLowerCase();
+      let receiverId: string | null = null;
+      if (receiverUsername) {
+        const { data: recv } = await admin
+          .from("profiles")
+          .select("id")
+          .eq("username", receiverUsername)
+          .maybeSingle();
+        if (!recv) return json({ error: "Receiver username not found." }, 400);
+        receiverId = recv.id;
+      }
+      const drop = await resolveDropoff(admin, body, receiverId);
+      const blocks = blocksDistance(pickup.x, pickup.z, drop.dropoff_x, drop.dropoff_z);
+      const q = quoteFrom(settings, blocks, 0, false);
+      const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+      const escrow = await getEscrowAccount(admin);
+
+      const expires = new Date();
+      expires.setDate(expires.getDate() + Number(settings.refund_days));
+
+      const { data: delivery, error } = await admin
+        .from("deliveries")
+        .insert({
+          type: "P2P",
+          sender_id: me.id,
+          receiver_id: receiverId,
+          status: "PENDING_DROP",
+          pickup_po_box_id: pickup.id,
+          pickup_x: pickup.x,
+          pickup_y: pickup.y,
+          pickup_z: pickup.z,
+          ...drop,
+          blocks_distance: blocks,
+          item_cost: 0,
+          courier_payout: q.courier_payout,
+          pfa_fee: q.pfa_fee,
+          total_charged: q.total_charged,
+          items_summary: String(body.items_summary || "").slice(0, 500) || null,
+          expires_at: expires.toISOString(),
+        })
+        .select("*")
+        .single();
+      if (error) return json({ error: error.message }, 400);
+
+      const tx = await monumentTransfer(admin, {
+        from: fromAcc,
+        to: escrow.id,
+        amount: q.total_charged,
+        memo: `Escrow P2P ${delivery.id}`,
+        deliveryId: delivery.id,
+      });
+      await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
+
+      const items = Array.isArray(body.items) ? body.items : [];
+      await insertItems(admin, delivery.id, items as never[]);
+
+      return json({ delivery: { ...delivery, escrow_tx_id: tx.id }, quote: q });
+    }
+
+    if (action === "create_store_order") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const listingId = String(body.listing_id || "");
+      const { data: listing, error: lErr } = await admin
+        .from("listings")
+        .select("*, shops(id, owner_id, x, z, delivery_opt_in, name)")
+        .eq("id", listingId)
+        .single();
+      if (lErr || !listing) return json({ error: "Listing not found." }, 400);
+      const shop = listing.shops as Record<string, unknown>;
+      const settings = await getSettings(admin);
+      const drop = await resolveDropoff(admin, body, me.id);
+      const optIn = !!shop.delivery_opt_in;
+      const type = optIn ? "STORE_DROP" : "STORE_BUY";
+
+      let pickup_x: number, pickup_y: number, pickup_z: number, pickup_po_box_id: string | null = null;
+      if (optIn) {
+        const pickup = await resolvePickup(admin, String(body.pickup_po_box_id || ""));
+        pickup_po_box_id = pickup.id;
+        pickup_x = pickup.x;
+        pickup_y = pickup.y;
+        pickup_z = pickup.z;
+      } else {
+        pickup_x = Number(listing.x ?? shop.x ?? 0);
+        pickup_y = 64;
+        pickup_z = Number(listing.z ?? shop.z ?? 0);
+        if (body.pickup_po_box_id) {
+          const pickup = await resolvePickup(admin, String(body.pickup_po_box_id));
+          pickup_po_box_id = pickup.id;
+          pickup_x = pickup.x;
+          pickup_y = pickup.y;
+          pickup_z = pickup.z;
+        }
+      }
+
+      // Item cost: prefer diamond-like want qty; else body override
+      let itemCost = Number(body.item_cost);
+      if (!Number.isFinite(itemCost) || itemCost < 0) {
+        itemCost = Number(listing.want_qty) || 0;
+      }
+
+      const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
+      const q = quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
+      const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+      const escrow = await getEscrowAccount(admin);
+      const expires = new Date();
+      expires.setDate(expires.getDate() + Number(settings.refund_days));
+
+      const status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+      const { data: delivery, error } = await admin
+        .from("deliveries")
+        .insert({
+          type,
+          listing_id: listing.id,
+          shop_id: shop.id,
+          sender_id: me.id,
+          receiver_id: me.id,
+          seller_id: shop.owner_id,
+          status,
+          pickup_po_box_id,
+          pickup_x,
+          pickup_y,
+          pickup_z,
+          ...drop,
+          blocks_distance: blocks,
+          item_cost: round4(itemCost),
+          courier_payout: q.courier_payout,
+          pfa_fee: q.pfa_fee,
+          total_charged: q.total_charged,
+          items_summary: `${listing.sell_item || "item"} x${listing.sell_qty || 1}`,
+          expires_at: expires.toISOString(),
+        })
+        .select("*")
+        .single();
+      if (error) return json({ error: error.message }, 400);
+
+      const tx = await monumentTransfer(admin, {
+        from: fromAcc,
+        to: escrow.id,
+        amount: q.total_charged,
+        memo: `Escrow ${type} ${delivery.id}`,
+        deliveryId: delivery.id,
+      });
+      await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
+
+      if (status === "OPEN_FOR_CLAIM") await notifyOpenJob(admin, { ...delivery, escrow_tx_id: tx.id });
+      await notifyUser(
+        admin,
+        shop.owner_id as string,
+        type === "STORE_DROP" ? "Delivery order — drop items at PO" : "Concierge buy order placed",
+        `Buyer ordered from your shop. Delivery ${delivery.id}.`
+      );
+
+      return json({ delivery: { ...delivery, escrow_tx_id: tx.id }, quote: q });
+    }
+
+    if (action === "mark_ready") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.status !== "PENDING_DROP") return json({ error: "Not awaiting drop-off." }, 400);
+      const allowed =
+        me.is_head ||
+        d.sender_id === me.id ||
+        (d.type === "STORE_DROP" && d.seller_id === me.id);
+      if (!allowed) return json({ error: "Only the sender/seller can mark ready." }, 403);
+      const { data: updated, error: uErr } = await admin
+        .from("deliveries")
+        .update({ status: "OPEN_FOR_CLAIM", updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (uErr) return json({ error: uErr.message }, 400);
+      await notifyOpenJob(admin, updated);
+      return json({ delivery: updated });
+    }
+
+    if (action === "claim") {
+      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      const id = String(body.delivery_id || "");
+      const settings = await getSettings(admin);
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.status !== "OPEN_FOR_CLAIM") return json({ error: "Job is not open for claim." }, 400);
+      const now = new Date();
+      const startDl = new Date(now.getTime() + settings.sla_start_minutes * 60_000);
+      const finishDl = new Date(now.getTime() + settings.sla_finish_hours * 3600_000);
+      const { data: updated, error: uErr } = await admin
+        .from("deliveries")
+        .update({
+          status: "CLAIMED",
+          courier_id: me.id,
+          claimed_at: now.toISOString(),
+          sla_start_deadline: startDl.toISOString(),
+          sla_finish_deadline: finishDl.toISOString(),
+          updated_at: now.toISOString(),
+        })
+        .eq("id", id)
+        .eq("status", "OPEN_FOR_CLAIM")
+        .select("*")
+        .single();
+      if (uErr) return json({ error: uErr.message }, 400);
+      await notifyUser(admin, d.sender_id, "Courier claimed your delivery", `Job ${id} claimed.`);
+      await notifyUser(admin, d.receiver_id, "Courier claimed your delivery", `Job ${id} claimed.`);
+      return json({ delivery: updated });
+    }
+
+    if (action === "start") {
+      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
+      if (d.status !== "CLAIMED") return json({ error: "Job must be CLAIMED to start." }, 400);
+      const { data: updated, error: uErr } = await admin
+        .from("deliveries")
+        .update({
+          status: "IN_TRANSIT",
+          started_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (uErr) return json({ error: uErr.message }, 400);
+      await notifyUser(admin, d.sender_id, "Delivery in transit", `Job ${id} is on the way.`);
+      await notifyUser(admin, d.receiver_id, "Delivery in transit", `Job ${id} is on the way.`);
+      return json({ delivery: updated });
+    }
+
+    if (action === "finish") {
+      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
+      if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
+        return json({ error: "Job cannot be finished from this status." }, 400);
+      }
+
+      const escrow = await getEscrowAccount(admin);
+      const { data: courierProf } = await admin
+        .from("profiles")
+        .select("*")
+        .eq("id", d.courier_id)
+        .single();
+      if (!courierProf) return json({ error: "Courier profile missing." }, 400);
+      const courierAcc = await ensureMonumentAccount(
+        admin,
+        courierProf,
+        courierProf.username || courierProf.id
+      );
+
+      // Disburse: courier payout from escrow; seller item_cost if STORE_DROP
+      await monumentTransfer(admin, {
+        from: escrow.id,
+        to: courierAcc,
+        amount: Number(d.courier_payout),
+        memo: `Courier payout ${id}`,
+        deliveryId: id,
+      });
+
+      if (d.type === "STORE_DROP" && d.seller_id && Number(d.item_cost) > 0) {
+        const { data: seller } = await admin.from("profiles").select("*").eq("id", d.seller_id).single();
+        if (seller) {
+          const sellerAcc = await ensureMonumentAccount(admin, seller, seller.username || seller.id);
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: sellerAcc,
+            amount: Number(d.item_cost),
+            memo: `Seller item payment ${id}`,
+            deliveryId: id,
+          });
+        }
+      }
+      // PFA fee remains in escrow (system keeps it)
+
+      const { data: updated, error: uErr } = await admin
+        .from("deliveries")
+        .update({
+          status: "DELIVERED",
+          delivered_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (uErr) return json({ error: uErr.message }, 400);
+      await notifyUser(admin, d.sender_id, "Delivered", `Job ${id} delivered.`);
+      await notifyUser(admin, d.receiver_id, "Delivered", `Job ${id} delivered.`);
+      await notifyUser(admin, d.seller_id, "Delivered", `Job ${id} delivered.`);
+      return json({ delivery: updated });
+    }
+
+    if (action === "cancel") {
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (!(me.is_head || d.sender_id === me.id)) return json({ error: "Cannot cancel." }, 403);
+      if (!["PENDING_DROP", "OPEN_FOR_CLAIM"].includes(d.status)) {
+        return json({ error: "Can only cancel before claim." }, 400);
+      }
+      await refundDelivery(admin, d, "Cancelled by user");
+      const { data: updated } = await admin
+        .from("deliveries")
+        .update({ status: "CANCELLED", updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .select("*")
+        .single();
+      return json({ delivery: updated });
+    }
+
+    if (action === "list") {
+      if (!canUseDeliveries(me) && !me.is_courier) return json({ error: "Deliveries beta only." }, 403);
+      const scope = String(body.scope || "mine");
+      let q = admin.from("deliveries").select("*, delivery_items(*)").order("created_at", { ascending: false }).limit(100);
+      if (scope === "board") {
+        if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+        q = q.eq("status", "OPEN_FOR_CLAIM");
+      } else if (scope === "courier") {
+        if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+        q = q.eq("courier_id", me.id);
+      } else if (scope === "admin") {
+        if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+      } else {
+        // mine: sender, receiver, seller
+        const { data, error } = await admin
+          .from("deliveries")
+          .select("*, delivery_items(*)")
+          .or(`sender_id.eq.${me.id},receiver_id.eq.${me.id},seller_id.eq.${me.id},courier_id.eq.${me.id}`)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (error) return json({ error: error.message }, 400);
+        return json({ deliveries: data || [] });
+      }
+      const { data, error } = await q;
+      if (error) return json({ error: error.message }, 400);
+      return json({ deliveries: data || [] });
+    }
+
+    if (action === "get") {
+      const id = String(body.delivery_id || "");
+      const { data: d, error } = await admin
+        .from("deliveries")
+        .select("*, delivery_items(*)")
+        .eq("id", id)
+        .single();
+      if (error || !d) return json({ error: "Not found." }, 404);
+      const allowed =
+        me.is_head ||
+        me.is_admin ||
+        d.sender_id === me.id ||
+        d.receiver_id === me.id ||
+        d.seller_id === me.id ||
+        d.courier_id === me.id ||
+        (d.status === "OPEN_FOR_CLAIM" && me.is_courier);
+      if (!allowed) return json({ error: "Forbidden." }, 403);
+      return json({ delivery: d });
+    }
+
+    if (action === "apply_courier") {
+      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (me.is_courier) return json({ error: "You are already a courier." }, 400);
+      const statement = String(body.statement || "").trim();
+      if (statement.length < 10) return json({ error: "Tell us a bit more (10+ characters)." }, 400);
+      const { data, error } = await admin
+        .from("courier_applications")
+        .insert({ applicant_id: me.id, statement: statement.slice(0, 2000) })
+        .select("*")
+        .single();
+      if (error) {
+        if (String(error.message).includes("courier_applications_one_pending")) {
+          return json({ error: "You already have a pending application." }, 400);
+        }
+        return json({ error: error.message }, 400);
+      }
+      return json({ application: data });
+    }
+
+    if (action === "list_applications") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data, error } = await admin
+        .from("courier_applications")
+        .select("*, profiles!courier_applications_applicant_id_fkey(username, mc_username, discord_username)")
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (error) return json({ error: error.message }, 400);
+      return json({ applications: data || [] });
+    }
+
+    if (action === "review_application") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const id = String(body.application_id || "");
+      const decision = String(body.decision || "");
+      if (!["accepted", "denied"].includes(decision)) return json({ error: "Bad decision." }, 400);
+      const { data: app, error } = await admin.from("courier_applications").select("*").eq("id", id).single();
+      if (error || !app) return json({ error: "Not found." }, 404);
+      if (app.status !== "pending") return json({ error: "Already reviewed." }, 400);
+      await admin
+        .from("courier_applications")
+        .update({
+          status: decision,
+          reviewed_by: me.id,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      if (decision === "accepted") {
+        await admin
+          .from("profiles")
+          .update({ is_courier: true, deliveries_beta: true })
+          .eq("id", app.applicant_id);
+        await notifyUser(admin, app.applicant_id, "Courier application accepted", "You can claim delivery jobs now.");
+      } else {
+        await notifyUser(admin, app.applicant_id, "Courier application denied", "You can apply again later.");
+      }
+      return json({ ok: true });
+    }
+
+    if (action === "set_courier") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const username = String(body.username || "").trim().toLowerCase();
+      const make = !!body.make;
+      const { data: target } = await admin.from("profiles").select("id").eq("username", username).maybeSingle();
+      if (!target) return json({ error: "User not found." }, 404);
+      await admin
+        .from("profiles")
+        .update({ is_courier: make, deliveries_beta: make ? true : undefined })
+        .eq("id", target.id);
+      if (make) {
+        await admin.from("profiles").update({ is_courier: true, deliveries_beta: true }).eq("id", target.id);
+      } else {
+        await admin.from("profiles").update({ is_courier: false }).eq("id", target.id);
+      }
+      return json({ ok: true });
+    }
+
+    if (action === "upsert_po_box") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const settings = await getSettings(admin);
+      const kind = String(body.kind || "");
+      if (!["PICKUP", "DROPOFF"].includes(kind)) return json({ error: "kind must be PICKUP or DROPOFF." }, 400);
+      const row = {
+        kind,
+        code: String(body.code || "").trim().toUpperCase(),
+        name: String(body.name || "").trim(),
+        city: String(body.city || "").trim(),
+        x: Math.trunc(Number(body.x)),
+        y: Math.trunc(Number(body.y)),
+        z: Math.trunc(Number(body.z)),
+        namelayer_group:
+          String(body.namelayer_group || "").trim() ||
+          (kind === "PICKUP" ? settings.shared_pickup_namelayer : String(body.namelayer_group || "")),
+        owner_profile_id: body.owner_profile_id ? String(body.owner_profile_id) : null,
+        is_active: body.is_active === false ? false : true,
+        updated_at: new Date().toISOString(),
+      };
+      if (!row.code || !row.name || !row.city) return json({ error: "code, name, city required." }, 400);
+      if (kind === "PICKUP" && !row.namelayer_group) row.namelayer_group = settings.shared_pickup_namelayer;
+      if (kind === "DROPOFF" && !row.namelayer_group) {
+        return json({ error: "DROPOFF boxes need the receiver personal NameLayer group." }, 400);
+      }
+      if (body.id) {
+        const { data, error } = await admin.from("po_boxes").update(row).eq("id", String(body.id)).select("*").single();
+        if (error) return json({ error: error.message }, 400);
+        return json({ po_box: data });
+      }
+      const { data, error } = await admin.from("po_boxes").insert(row).select("*").single();
+      if (error) return json({ error: error.message }, 400);
+      return json({ po_box: data });
+    }
+
+    if (action === "heartbeat") {
+      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      const now = new Date().toISOString();
+      await admin.from("profiles").update({ last_mod_heartbeat_at: now }).eq("id", me.id);
+      const x = body.x != null ? Math.trunc(Number(body.x)) : null;
+      const y = body.y != null ? Math.trunc(Number(body.y)) : null;
+      const z = body.z != null ? Math.trunc(Number(body.z)) : null;
+      const dimension = body.dimension ? String(body.dimension) : null;
+      const { data: active } = await admin
+        .from("deliveries")
+        .select("id")
+        .eq("courier_id", me.id)
+        .in("status", ["CLAIMED", "IN_TRANSIT"]);
+      if (active?.length && x != null) {
+        const rows = active.map((d) => ({
+          delivery_id: d.id,
+          courier_id: me.id,
+          event_type: "PING",
+          x,
+          y,
+          z,
+          dimension,
+        }));
+        await admin.from("telemetry_logs").insert(rows);
+      }
+      return json({ ok: true, active_jobs: active?.length || 0 });
+    }
+
+    if (action === "telemetry") {
+      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      const eventType = String(body.event_type || "");
+      if (!["PING", "INVENTORY_DIFF", "ITEM_DROP"].includes(eventType)) {
+        return json({ error: "Bad event_type." }, 400);
+      }
+      const { error } = await admin.from("telemetry_logs").insert({
+        delivery_id: body.delivery_id ? String(body.delivery_id) : null,
+        courier_id: me.id,
+        event_type: eventType,
+        x: body.x != null ? Math.trunc(Number(body.x)) : null,
+        y: body.y != null ? Math.trunc(Number(body.y)) : null,
+        z: body.z != null ? Math.trunc(Number(body.z)) : null,
+        dimension: body.dimension ? String(body.dimension) : null,
+        payload_json: body.payload_json ?? null,
+      });
+      if (error) return json({ error: error.message }, 400);
+      await admin.from("profiles").update({ last_mod_heartbeat_at: new Date().toISOString() }).eq("id", me.id);
+      return json({ ok: true });
+    }
+
+    if (action === "admin_warnings") {
+      if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+      const { data, error } = await admin
+        .from("admin_warnings")
+        .select("*")
+        .eq("resolved", false)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (error) return json({ error: error.message }, 400);
+      return json({ warnings: data || [] });
+    }
+
+    if (action === "resolve_warning") {
+      if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+      await admin.from("admin_warnings").update({ resolved: true }).eq("id", String(body.warning_id || ""));
+      return json({ ok: true });
+    }
+
+    if (action === "tick") {
+      // Couriers/bot/head can invoke; service does the work
+      if (!me.is_head && !me.is_courier && !me.is_admin) {
+        return json({ error: "Forbidden." }, 403);
+      }
+      const result = await runTick(admin);
+      return json(result);
+    }
+
+    if (action === "seed_beta") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const result = await seedBeta(admin, me);
+      return json(result);
+    }
+
+    if (action === "set_delivery_opt_in") {
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      const shopId = String(body.shop_id || "");
+      const { data: shop } = await admin.from("shops").select("id, owner_id").eq("id", shopId).single();
+      if (!shop) return json({ error: "Shop not found." }, 404);
+      if (shop.owner_id !== me.id && !me.is_head) return json({ error: "Not your shop." }, 403);
+      await admin.from("shops").update({ delivery_opt_in: !!body.delivery_opt_in }).eq("id", shopId);
+      return json({ ok: true });
+    }
+
+    if (action === "mb_topup") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const username = String(body.username || "").trim().toLowerCase();
+      const amount = Number(body.amount);
+      if (!(amount > 0)) return json({ error: "Bad amount." }, 400);
+      const { data: target } = await admin.from("profiles").select("*").eq("username", username).maybeSingle();
+      if (!target) return json({ error: "User not found." }, 404);
+      const acc = await ensureMonumentAccount(admin, target, target.username || target.id);
+      const { data: row } = await admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single();
+      await admin
+        .from("monument_accounts")
+        .update({ balance_diamonds: round4(Number(row?.balance_diamonds || 0) + amount) })
+        .eq("id", acc);
+      return json({ ok: true, account_id: acc });
+    }
+
+    return json({ error: `Unknown action: ${action}` }, 400);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(action, msg);
+    return json({ error: msg }, 400);
+  }
+});
+
+async function refundDelivery(admin: Admin, d: Record<string, unknown>, reason: string) {
+  if (!d.sender_id || !Number(d.total_charged)) return;
+  const escrow = await getEscrowAccount(admin);
+  const { data: sender } = await admin.from("profiles").select("*").eq("id", d.sender_id).single();
+  if (!sender) return;
+  const senderAcc = await ensureMonumentAccount(admin, sender, sender.username || sender.id);
+  // Refund total_charged less any already disbursed — for pre-claim, full amount still in escrow
+  try {
+    await monumentTransfer(admin, {
+      from: escrow.id,
+      to: senderAcc,
+      amount: Number(d.total_charged),
+      memo: `Refund ${d.id}: ${reason}`,
+      deliveryId: String(d.id),
+    });
+  } catch (e) {
+    console.error("Refund failed", e);
+    await warn(admin, "REFUND_SOON", `Refund failed for ${d.id}: ${e}`, {
+      delivery_id: String(d.id),
+      severity: "critical",
+    });
+  }
+}
+
+async function runTick(admin: Admin) {
+  const settings = await getSettings(admin);
+  const now = new Date();
+  let unclaimed = 0;
+  let flagged = 0;
+  let refunded = 0;
+  let refundSoon = 0;
+
+  // 30m start SLA: CLAIMED past sla_start_deadline without started_at
+  const { data: lateStart } = await admin
+    .from("deliveries")
+    .select("*")
+    .eq("status", "CLAIMED")
+    .lt("sla_start_deadline", now.toISOString());
+  for (const d of lateStart || []) {
+    await admin
+      .from("deliveries")
+      .update({
+        status: "OPEN_FOR_CLAIM",
+        courier_id: null,
+        claimed_at: null,
+        sla_start_deadline: null,
+        sla_finish_deadline: null,
+        updated_at: now.toISOString(),
+      })
+      .eq("id", d.id);
+    if (d.courier_id) {
+      const { data: c } = await admin.from("profiles").select("courier_strikes").eq("id", d.courier_id).single();
+      await admin
+        .from("profiles")
+        .update({ courier_strikes: (c?.courier_strikes || 0) + 1 })
+        .eq("id", d.courier_id);
+      await warn(admin, "SLA_MISSED", `30m start missed; job ${d.id} reopened`, {
+        courier_id: d.courier_id,
+        delivery_id: d.id,
+      });
+      await notifyOpenJob(admin, { ...d, status: "OPEN_FOR_CLAIM", courier_id: null });
+    }
+    unclaimed++;
+  }
+
+  // 3h finish SLA
+  const { data: lateFinish } = await admin
+    .from("deliveries")
+    .select("*")
+    .in("status", ["CLAIMED", "IN_TRANSIT"])
+    .lt("sla_finish_deadline", now.toISOString());
+  for (const d of lateFinish || []) {
+    if (d.courier_id) {
+      const { data: c } = await admin.from("profiles").select("courier_strikes").eq("id", d.courier_id).single();
+      await admin
+        .from("profiles")
+        .update({ courier_strikes: (c?.courier_strikes || 0) + 1 })
+        .eq("id", d.courier_id);
+    }
+    await warn(admin, "SLA_MISSED", `3h finish missed on job ${d.id}`, {
+      courier_id: d.courier_id,
+      delivery_id: d.id,
+      severity: "critical",
+    });
+    flagged++;
+  }
+
+  // 7d refund
+  const { data: expired } = await admin
+    .from("deliveries")
+    .select("*")
+    .in("status", ["PENDING_DROP", "OPEN_FOR_CLAIM", "CLAIMED", "IN_TRANSIT"])
+    .lt("expires_at", now.toISOString());
+  for (const d of expired || []) {
+    await refundDelivery(admin, d, "7-day auto refund");
+    await admin
+      .from("deliveries")
+      .update({ status: "REFUNDED", updated_at: now.toISOString() })
+      .eq("id", d.id);
+    await notifyUser(admin, d.sender_id, "Delivery refunded", `Job ${d.id} expired and was refunded.`);
+    refunded++;
+  }
+
+  // Refund soon (within 24h)
+  const soon = new Date(now.getTime() + 24 * 3600_000);
+  const { data: soonRows } = await admin
+    .from("deliveries")
+    .select("id, expires_at, courier_id")
+    .in("status", ["PENDING_DROP", "OPEN_FOR_CLAIM", "CLAIMED", "IN_TRANSIT"])
+    .lt("expires_at", soon.toISOString())
+    .gt("expires_at", now.toISOString());
+  for (const d of soonRows || []) {
+    await warn(admin, "REFUND_SOON", `Delivery ${d.id} refunds at ${d.expires_at}`, {
+      delivery_id: d.id,
+      courier_id: d.courier_id,
+      severity: "info",
+    });
+    refundSoon++;
+  }
+
+  // Stale heartbeat while on job
+  const staleBefore = new Date(now.getTime() - 5 * 60_000).toISOString();
+  const { data: activeJobs } = await admin
+    .from("deliveries")
+    .select("id, courier_id, profiles:courier_id(last_mod_heartbeat_at)")
+    .in("status", ["CLAIMED", "IN_TRANSIT"]);
+  for (const d of activeJobs || []) {
+    const hb = (d as { profiles?: { last_mod_heartbeat_at?: string } }).profiles?.last_mod_heartbeat_at;
+    if (d.courier_id && (!hb || hb < staleBefore)) {
+      await warn(admin, "UNMODDED_ONLINE", `Courier heartbeat stale on job ${d.id}`, {
+        courier_id: d.courier_id,
+        delivery_id: d.id,
+      });
+      const { data: open } = await admin
+        .from("courier_unmodded_sessions")
+        .select("id")
+        .eq("courier_id", d.courier_id)
+        .is("end_time", null)
+        .maybeSingle();
+      if (!open) {
+        await admin.from("courier_unmodded_sessions").insert({
+          courier_id: d.courier_id,
+          delivery_id: d.id,
+        });
+      }
+    }
+  }
+
+  return { unclaimed, flagged, refunded, refund_soon: refundSoon, settings_refund_days: settings.refund_days };
+}
+
+async function seedBeta(admin: Admin, head: Profile) {
+  const password = "CivShopsTest1!";
+  const users = [
+    { username: "sender1", mc: "SenderOne", courier: false },
+    { username: "receiver1", mc: "ReceiverOne", courier: false },
+    { username: "courier1", mc: "CourierOne", courier: true },
+    { username: "courier2", mc: "CourierTwo", courier: true },
+  ];
+  const created: string[] = [];
+  const escrow = await getEscrowAccount(admin);
+  // Fund escrow a bit for fee retention testing
+  await admin
+    .from("monument_accounts")
+    .update({ balance_diamonds: 1000 })
+    .eq("id", escrow.id);
+
+  for (const u of users) {
+    const email = `${u.username}@civmc.local`;
+    const { data: listed } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    let userId = listed?.users?.find((x) => x.email === email)?.id;
+    if (!userId) {
+      const { data: createdUser, error } = await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+      });
+      if (error) throw new Error(`${u.username}: ${error.message}`);
+      userId = createdUser.user.id;
+      await admin.from("profiles").upsert({
+        id: userId,
+        username: u.username,
+        mc_username: u.mc,
+        verified_at: new Date().toISOString(),
+        must_change_password: false,
+        deliveries_beta: true,
+        is_courier: u.courier,
+      });
+    } else {
+      await admin
+        .from("profiles")
+        .update({
+          deliveries_beta: true,
+          is_courier: u.courier,
+          verified_at: new Date().toISOString(),
+          must_change_password: false,
+        })
+        .eq("id", userId);
+      await admin.auth.admin.updateUserById(userId, { password });
+    }
+    const { data: prof } = await admin.from("profiles").select("*").eq("id", userId).single();
+    if (prof) {
+      const acc = await ensureMonumentAccount(admin, prof, u.username);
+      await admin.from("monument_accounts").update({ balance_diamonds: 5000 }).eq("id", acc);
+    }
+    created.push(u.username);
+  }
+
+  // Enable head for deliveries
+  await admin.from("profiles").update({ deliveries_beta: true }).eq("id", head.id);
+  const headAcc = await ensureMonumentAccount(admin, head, head.username || "head");
+  await admin.from("monument_accounts").update({ balance_diamonds: 10000 }).eq("id", headAcc);
+
+  const settings = await getSettings(admin);
+  const seedBoxes = [
+    {
+      kind: "PICKUP",
+      code: "PFAPO1",
+      name: "PFA Hub Pickup 1",
+      city: "Brunsvik",
+      x: 0,
+      y: 64,
+      z: 0,
+      namelayer_group: settings.shared_pickup_namelayer,
+    },
+    {
+      kind: "PICKUP",
+      code: "PFAPO2",
+      name: "PFA Hub Pickup 2",
+      city: "Mount Augusta",
+      x: 1000,
+      y: 70,
+      z: -500,
+      namelayer_group: settings.shared_pickup_namelayer,
+    },
+    {
+      kind: "DROPOFF",
+      code: "BV-R1",
+      name: "Receiver1 Brunsvik Mailbox",
+      city: "Brunsvik",
+      x: 120,
+      y: 64,
+      z: -40,
+      namelayer_group: "ReceiverOne",
+      owner_username: "receiver1",
+    },
+  ];
+
+  for (const b of seedBoxes) {
+    let owner_profile_id: string | null = null;
+    if ("owner_username" in b && b.owner_username) {
+      const { data: op } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("username", b.owner_username)
+        .maybeSingle();
+      owner_profile_id = op?.id || null;
+    }
+    const { code, name, city, x, y, z, kind, namelayer_group } = b;
+    await admin.from("po_boxes").upsert(
+      {
+        kind,
+        code,
+        name,
+        city,
+        x,
+        y,
+        z,
+        namelayer_group,
+        owner_profile_id,
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "code" }
+    );
+  }
+
+  return {
+    ok: true,
+    users: created,
+    password,
+    note: "Beta accounts created/updated with mock Monument balances. Change passwords after testing.",
+  };
+}

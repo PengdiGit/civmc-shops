@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deliveries - CivShops</title>
+<link rel="stylesheet" href="../style.css?v=40">
+<style>
+  .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
+  .del-tabs button { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:8px 14px; border-radius:6px; cursor:pointer; }
+  .del-tabs button.active { background:var(--accent); color:#111; border-color:transparent; font-weight:600; }
+  .del-card { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:0 0 10px; background:var(--panel); }
+  .del-card h3 { margin:0 0 6px; font-size:1rem; }
+  .del-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .del-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+  .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  #dropoff-custom[hidden], #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden] { display:none !important; }
+</style>
+</head>
+<body class="settings-page">
+<nav id="nav"></nav>
+<main>
+  <header class="page-hero settings-hero">
+    <div class="settings-hero-copy">
+      <span class="page-eyebrow">Beta</span>
+      <h1>Deliveries</h1>
+      <p class="sub">P2P and store delivery jobs. Pickup POs use the shared courier NameLayer; drop-off mailboxes use the receiver’s personal NameLayer.</p>
+    </div>
+  </header>
+  <div class="msg" id="msg"></div>
+  <div id="gate" class="panel" hidden>
+    <p>Deliveries are in private beta. Ask a head admin for access.</p>
+  </div>
+  <div id="app" hidden>
+    <div class="del-tabs" id="tabs">
+      <button type="button" data-tab="mine" class="active">My deliveries</button>
+      <button type="button" data-tab="new">New delivery</button>
+      <button type="button" data-tab="board" id="tab-board" hidden>Courier board</button>
+      <button type="button" data-tab="apply" id="tab-apply">Apply to be a courier</button>
+    </div>
+
+    <section id="panel-mine">
+      <div id="mine-list"></div>
+    </section>
+
+    <section id="panel-new" hidden>
+      <div class="panel">
+        <h2 style="margin-top:0">Custom P2P delivery</h2>
+        <p class="meta">Deposit items at a pickup P.O., then mark ready so couriers can claim.</p>
+        <div class="del-grid">
+          <label>Receiver username (optional)
+            <input id="recv" type="text" placeholder="receiver1" autocomplete="off">
+          </label>
+          <label>Pickup P.O. Box
+            <select id="pickup-po"></select>
+          </label>
+        </div>
+        <h3>Drop-off</h3>
+        <div class="del-grid">
+          <label>City
+            <input id="drop-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
+          </label>
+          <label>Your P.O. Box in that city
+            <select id="drop-po"><option value="">— Loading —</option></select>
+          </label>
+        </div>
+        <datalist id="city-list"></datalist>
+        <div id="dropoff-custom" hidden>
+          <p class="meta">No registered drop-off P.O. in that city — enter mailbox coordinates.</p>
+          <div class="del-grid">
+            <label>Label <input id="drop-label" type="text" placeholder="My mailbox"></label>
+            <label>X <input id="drop-x" type="number"></label>
+            <label>Y <input id="drop-y" type="number" value="64"></label>
+            <label>Z <input id="drop-z" type="number"></label>
+          </div>
+        </div>
+        <label style="display:block;margin-top:10px">Items summary
+          <textarea id="items-summary" rows="2" placeholder="64 diamonds, 1 enchanted book…"></textarea>
+        </label>
+        <div class="del-quote" id="quote-box" hidden></div>
+        <div class="del-actions">
+          <button type="button" class="small" id="btn-quote">Get quote</button>
+          <button type="button" class="primary" id="btn-create">Create & escrow</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-board" hidden>
+      <div id="board-list"></div>
+    </section>
+
+    <section id="panel-apply" hidden>
+      <div class="panel">
+        <h2 style="margin-top:0">Courier application</h2>
+        <p class="meta">Vetted couriers share the pickup NameLayer and must run the CivShops mod on jobs.</p>
+        <label>Why should we accept you?
+          <textarea id="apply-statement" rows="4" placeholder="IGN, experience, availability…"></textarea>
+        </label>
+        <div class="del-actions">
+          <button type="button" class="primary" id="btn-apply">Submit application</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../places.js"></script>
+<script src="../app.js?v=47"></script>
+<script>
+const msg = document.getElementById("msg");
+let me = null;
+let pickupPos = [];
+let dropPos = [];
+let currentTab = "mine";
+
+function showTab(name) {
+  currentTab = name;
+  document.querySelectorAll(".del-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  ["mine", "new", "board", "apply"].forEach(t => {
+    const el = document.getElementById("panel-" + t);
+    if (el) el.hidden = t !== name;
+  });
+  if (name === "mine") loadMine();
+  if (name === "board") loadBoard();
+  if (name === "new") refreshDropoffOptions();
+}
+
+document.getElementById("tabs").onclick = (e) => {
+  const btn = e.target.closest("button[data-tab]");
+  if (!btn) return;
+  showTab(btn.dataset.tab);
+};
+
+function cityOptions() {
+  const list = document.getElementById("city-list");
+  const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+  list.innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
+}
+
+async function loadPickups() {
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  pickupPos = r.data.po_boxes || [];
+  const sel = document.getElementById("pickup-po");
+  sel.innerHTML = pickupPos.map(p =>
+    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} (${esc(p.city)}) [${p.x},${p.y},${p.z}]</option>`
+  ).join("") || `<option value="">No pickup POs registered</option>`;
+}
+
+async function refreshDropoffOptions() {
+  const city = document.getElementById("drop-city").value.trim();
+  const sel = document.getElementById("drop-po");
+  const custom = document.getElementById("dropoff-custom");
+  if (!city) {
+    sel.innerHTML = `<option value="">Enter a city first</option>`;
+    custom.hidden = true;
+    return;
+  }
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  dropPos = r.data.po_boxes || [];
+  if (!dropPos.length) {
+    sel.innerHTML = `<option value="">No registered P.O. — use custom coords</option>`;
+    custom.hidden = false;
+    return;
+  }
+  custom.hidden = true;
+  sel.innerHTML = dropPos.map(p =>
+    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}] NL:${esc(p.namelayer_group)}</option>`
+  ).join("") + `<option value="__custom__">Other / custom mailbox coords…</option>`;
+}
+
+document.getElementById("drop-city").addEventListener("change", refreshDropoffOptions);
+document.getElementById("drop-city").addEventListener("blur", refreshDropoffOptions);
+document.getElementById("drop-po").addEventListener("change", () => {
+  const custom = document.getElementById("dropoff-custom");
+  custom.hidden = document.getElementById("drop-po").value !== "__custom__";
+});
+
+function dropoffPayload() {
+  const city = document.getElementById("drop-city").value.trim();
+  const po = document.getElementById("drop-po").value;
+  if (po && po !== "__custom__") return { dropoff_city: city, dropoff_po_box_id: po };
+  return {
+    dropoff_city: city,
+    dropoff_label: document.getElementById("drop-label").value.trim(),
+    dropoff_x: Number(document.getElementById("drop-x").value),
+    dropoff_y: Number(document.getElementById("drop-y").value),
+    dropoff_z: Number(document.getElementById("drop-z").value)
+  };
+}
+
+function paintDelivery(d, opts) {
+  const o = opts || {};
+  const coords = `(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z})`;
+  let actions = "";
+  if (o.board && d.status === "OPEN_FOR_CLAIM") {
+    actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
+  }
+  if (d.courier_id === me.id || me.is_head) {
+    if (d.status === "CLAIMED") actions += `<button type="button" class="primary small" data-act="start" data-id="${d.id}">Start (picked up)</button>`;
+    if (d.status === "CLAIMED" || d.status === "IN_TRANSIT") {
+      actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
+    }
+  }
+  if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
+    actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
+  }
+  if ((d.sender_id === me.id || me.is_head) && (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")) {
+    actions += `<button type="button" class="small" data-act="cancel" data-id="${d.id}">Cancel / refund</button>`;
+  }
+  return `<article class="del-card" id="job-${d.id}">
+    <h3>${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h3>
+    <p class="meta">${esc(coords)} · ${esc(d.dropoff_city || "")} · ${d.blocks_distance} blocks</p>
+    <p class="meta">Pay courier ${d.courier_payout}d · Fee ${d.pfa_fee}d · Charged ${d.total_charged}d</p>
+    ${d.items_summary ? `<p>${esc(d.items_summary)}</p>` : ""}
+    <div class="del-actions">${actions}</div>
+  </article>`;
+}
+
+async function loadMine() {
+  const r = await callFn("deliveries", { action: "list", scope: "mine" });
+  const el = document.getElementById("mine-list");
+  if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
+  const rows = r.data.deliveries || [];
+  el.innerHTML = rows.length ? rows.map(d => paintDelivery(d)).join("") : `<p class="meta">No deliveries yet.</p>`;
+}
+
+async function loadBoard() {
+  const r = await callFn("deliveries", { action: "list", scope: "board" });
+  const el = document.getElementById("board-list");
+  if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
+  const rows = r.data.deliveries || [];
+  el.innerHTML = rows.length ? rows.map(d => paintDelivery(d, { board: true })).join("") : `<p class="meta">No open jobs.</p>`;
+}
+
+document.getElementById("app").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const act = btn.dataset.act;
+  const map = { claim: "claim", start: "start", finish: "finish", ready: "mark_ready", cancel: "cancel" };
+  btn.disabled = true;
+  const r = await callFn("deliveries", { action: map[act], delivery_id: id });
+  btn.disabled = false;
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "Updated.", "ok");
+  if (currentTab === "board") loadBoard(); else loadMine();
+});
+
+document.getElementById("btn-quote").onclick = async () => {
+  const pickup = document.getElementById("pickup-po").value;
+  if (!pickup) { setMsg(msg, "Pick a pickup P.O.", "err"); return; }
+  const r = await callFn("deliveries", {
+    action: "quote",
+    pickup_po_box_id: pickup,
+    ...dropoffPayload()
+  });
+  const box = document.getElementById("quote-box");
+  if (!r.ok) { setMsg(msg, r.message, "err"); box.hidden = true; return; }
+  const q = r.data.quote;
+  box.hidden = false;
+  box.innerHTML = `<strong>Quote</strong>: ${q.blocks} blocks · courier ${q.courier_payout}d · PFA fee ${q.pfa_fee}d · <strong>total ${q.total_charged}d</strong> (mock Monument escrow)`;
+};
+
+document.getElementById("btn-create").onclick = async () => {
+  const pickup = document.getElementById("pickup-po").value;
+  if (!pickup) { setMsg(msg, "Pick a pickup P.O.", "err"); return; }
+  setMsg(msg, "Creating…");
+  const r = await callFn("deliveries", {
+    action: "create_p2p",
+    pickup_po_box_id: pickup,
+    receiver_username: document.getElementById("recv").value.trim(),
+    items_summary: document.getElementById("items-summary").value.trim(),
+    ...dropoffPayload()
+  });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "Created. Escrow funded. Mark ready after you deposit items.", "ok");
+  showTab("mine");
+};
+
+document.getElementById("btn-apply").onclick = async () => {
+  const statement = document.getElementById("apply-statement").value.trim();
+  const r = await callFn("deliveries", { action: "apply_courier", statement });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "Application submitted.", "ok");
+};
+
+async function load() {
+  const ctx = await requireLogin();
+  if (!ctx) return;
+  me = ctx.profile;
+  cityOptions();
+  if (!canUseDeliveries(me)) {
+    document.getElementById("gate").hidden = false;
+    return;
+  }
+  document.getElementById("app").hidden = false;
+  if (me.is_courier || me.is_head) {
+    document.getElementById("tab-board").hidden = false;
+  }
+  if (me.is_courier) document.getElementById("tab-apply").hidden = true;
+  await loadPickups();
+  if (me.default_dropoff_city) {
+    document.getElementById("drop-city").value = me.default_dropoff_city;
+    await refreshDropoffOptions();
+    if (me.default_dropoff_po_box_id) document.getElementById("drop-po").value = me.default_dropoff_po_box_id;
+    else if (me.default_dropoff_x != null) {
+      document.getElementById("drop-po").value = "__custom__";
+      document.getElementById("dropoff-custom").hidden = false;
+      document.getElementById("drop-label").value = me.default_dropoff_label || "";
+      document.getElementById("drop-x").value = me.default_dropoff_x;
+      document.getElementById("drop-y").value = me.default_dropoff_y ?? 64;
+      document.getElementById("drop-z").value = me.default_dropoff_z;
+    }
+  }
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) {
+    showTab(me.is_courier ? "board" : "mine");
+    setTimeout(() => document.getElementById("job-" + job)?.scrollIntoView({ behavior: "smooth" }), 400);
+  } else {
+    showTab("mine");
+  }
+}
+load();
+</script>
+</body>
+</html>

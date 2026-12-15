@@ -71,7 +71,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=47"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -803,6 +803,9 @@ async function render(resetShop) {
           ${s.is_open === false
             ? iconBtn("eye", { primary: true, title: "Open shop", attrs: 'data-act="open-shop"' })
             : iconBtn("eyeOff", { title: "Close shop", attrs: 'data-act="close-shop"' })}
+          ${typeof canUseDeliveries === "function" && canUseDeliveries(me)
+            ? `<button type="button" class="small ${s.delivery_opt_in ? "primary" : ""}" data-act="delivery-opt" title="When on, buyers order STORE_DROP (you deposit at a pickup PO). When off, concierge STORE_BUY.">${s.delivery_opt_in ? "Delivery: drop-off" : "Delivery: concierge"}</button>`
+            : ""}
           ${creator ? iconBtn("share", { title: "Copy a 1-hour co-owner invite link", attrs: 'data-act="share-shop"' }) : ""}
           ${creator
             ? iconBtn("trash", { danger: true, title: "Delete shop", attrs: 'data-act="del-shop"' })
@@ -1705,7 +1708,17 @@ document.getElementById("shops").addEventListener("click", async e => {
     return;
   }
 
-  // ---- open / close / sales
+  // ---- deliveries opt-in / open / close / sales
+  if (act === "delivery-opt") {
+    if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
+    const next = !shop.delivery_opt_in;
+    const r = await callFn("deliveries", { action: "set_delivery_opt_in", shop_id: shopId, delivery_opt_in: next });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    shop.delivery_opt_in = next;
+    setMsg(msg, next ? "Buyers will order drop-off delivery (you stock the pickup PO)." : "Buyers get concierge buy (courier purchases in-game).", "ok");
+    render();
+    return;
+  }
   if (act === "close-shop") {
     if (!await confirmModal({ title: "Close shop", body: "Your shop will disappear from Find, favourites, and the market until you open it again. You can still preview and edit it here.", confirmLabel: "Close shop" })) return;
     res = await sb.from("shops").update({ is_open: false }).eq("id", shopId);

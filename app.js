@@ -440,17 +440,29 @@ function navPageKey() {
   const slug = currentPageSlug();
   if (slug === "home") return "find";
   if (slug === "market") return "market";
+  if (slug === "deliveries") return "deliveries";
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
+/** Deliveries UI is beta-gated (head admin or profiles.deliveries_beta). */
+function canUseDeliveries(p) {
+  return !!(p && (p.is_head || p.deliveries_beta));
+}
+let _navProfileForLinks = null;
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
 }
 function navLeftHtml() {
   const k = navPageKey();
+  let extra = "";
+  if (canUseDeliveries(_navProfileForLinks)) {
+    extra =
+      `<a href="${pageHref("deliveries")}"${k === "deliveries" ? ' class="nav-active" aria-current="page"' : ""}>Deliveries</a>`;
+  }
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
     `<a href="${pageHref("market")}"${k === "market" ? ' class="nav-active" aria-current="page"' : ""}>Market</a>` +
+    extra +
     "</span>";
 }
 function navDiscordHtml() {
@@ -2532,6 +2544,7 @@ async function renderNav() {
       }
     } catch (e) {}
 
+    _navProfileForLinks = profile;
     const name = profile ? esc(userName(profile)) : "Account";
     const dashHref = pageHref("dashboard");
     let myShopsHref = dashHref;
@@ -2547,6 +2560,9 @@ async function renderNav() {
       }
     } catch (e) {}
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
+    if (canUseDeliveries(profile)) {
+      drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "map");
+    }
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
     drawer += navDrawerLink(pageHref("settings"), "Settings", "settings");
     drawer += navDrawerLink(profilePath(profile, session.user.id), "My profile", "user");
