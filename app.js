@@ -1787,10 +1787,11 @@ function paintCompareTray(pins, opts) {
     const place = placeHtml(s);
     const dist = here && s.x != null && s.z != null
       ? " \u00b7 ~" + Math.round(distBlocks(here, s)) + " blocks away" : "";
+    const dTag = listingDeliveryTagHtml(l, s.profiles || s);
     return `<div class="compare-card">
       <div class="meta">${shopIcon(s, "sm")} ${shopName(s)}</div>
       <div class="trade" style="margin:6px 0">${itemText(l.want_amount, l.want_item, l.want_unit)} <span class="arrow">&rarr;</span> ${itemText(l.sell_amount, l.sell_item, l.sell_unit)}</div>
-      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)}${typeof deliveryTagHtml === "function" ? " \u00b7 " + deliveryTagHtml(s.profiles || s) : ""} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
+      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)}${dTag ? " \u00b7 " + dTag : ""} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
       <div class="meta">${place || "-"}${dist}</div>
       <div class="action-cluster" style="margin-top:8px">
         ${iconBtn("external", { tag: "a", title: "Open shop", attrs: `href="${l.shops ? shopPath(l.shops, { listing: l.id }) : pageHref("shops", { id: l.shop_id, listing: l.id })}"` })}
@@ -3114,17 +3115,15 @@ function canOrderListingForDelivery(listing) {
 }
 /**
  * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
- * Non-diamond / out-of-stock / unknown → no control (or bulk-request when over stock).
+ * Hidden entirely for barter / unknown / timed-out. OOS diamond listings only get Request bulk.
  */
 function basketQtyControlHtml(listingId, listing) {
   const id = esc(String(listingId));
   const l = listing || null;
-  if (l && l.is_unknown) return "";
-  if (l && !listingPaysDiamonds(l)) {
-    return `<span class="meta" title="Delivery orders need a diamond price">barter only</span>`;
-  }
-  const max = l ? listingOrderMaxQty(l) : Number.POSITIVE_INFINITY;
-  if (l && max <= 0) {
+  // Never show a dead Add button — require a real listing we can evaluate.
+  if (!l || l.is_unknown || l.timed_out || !listingPaysDiamonds(l)) return "";
+  const max = listingOrderMaxQty(l);
+  if (max <= 0) {
     return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
   }
   const qty = basketQuantity(listingId);
@@ -3140,6 +3139,13 @@ function basketQtyControlHtml(listingId, listing) {
     <button type="button" class="small" data-act="basket-remove" data-id="${id}" title="Remove from basket">Remove</button>
     ${atMax ? `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask seller for more than listed stock">Request bulk</button>` : ""}
   </span>`;
+}
+/** Delivery pricing tag only when this listing can be ordered (or is diamond + in stock). */
+function listingDeliveryTagHtml(listing, ownerOrShop) {
+  if (!listing || listing.is_unknown || listing.timed_out) return "";
+  if (!listingPaysDiamonds(listing)) return "";
+  if (listingOrderMaxQty(listing) <= 0) return "";
+  return typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
 }
 /**
  * Add a listing to the delivery basket. Returns { ok, message, basket }.

@@ -177,7 +177,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=61"></script>
+<script src="../app.js?v=62"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -1062,7 +1062,10 @@ function paintItemResults(data) {
     if (stale) tags += ' <span class="tag warn">might be out of date</span>';
     if (!unknown) tags += medianTip(l, buying);
     if (!unknown && shopSaleActive(s)) tags += " " + saleBadgeHtml(s);
-    if (!unknown && typeof deliveryTagHtml === "function") tags += " " + deliveryTagHtml(s);
+    if (!unknown && typeof listingDeliveryTagHtml === "function") {
+      const dt = listingDeliveryTagHtml(l, s);
+      if (dt) tags += " " + dt;
+    }
     const pinned = !unknown && comparePins.some(p => p.listing.id === l.id);
     const place = placeHtml(s);
     const href = unknown
