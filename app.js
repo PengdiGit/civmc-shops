@@ -857,13 +857,14 @@ function itemText(amount, name, unit, big) {
   return `<span class="itemline">${itemIcon(name, big)}<b>${amount}${unit ? " " + esc(unit.toUpperCase()) : ""} ${esc(name)}</b></span>`;
 }
 
-/** Diamond pay line using the diamond item PNG (not a text diamond glyph). */
+/** Diamond pay line using a bare diamond PNG (no inventory-slot background). */
 function diamondPayHtml(amount, opts) {
   const o = opts || {};
   const n = Number(amount);
-  const s = Number.isFinite(n) ? (Number.isInteger(n) ? String(n) : String(n)) : String(amount ?? "");
+  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
   const strong = o.strong ? "strong" : "span";
-  return `<span class="itemline dia-pay">${itemIcon("diamond", !!o.big)}<${strong}>${esc(s)}d</${strong}></span>`;
+  const cls = o.big ? "dia-ico dia-ico-lg" : "dia-ico";
+  return `<span class="dia-pay"><img class="${cls}" src="${esc(itemImg("diamond"))}" alt="" onerror="this.remove()"><${strong}>${esc(s)}d</${strong}></span>`;
 }
 
 function isBundleItem(name) {
