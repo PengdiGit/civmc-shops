@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deliveries - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=40">
+<link rel="stylesheet" href="../style.css?v=41">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -34,8 +34,9 @@
     background:color-mix(in srgb, var(--accent) 18%, transparent);
   }
   .del-card-pay .pay-label { display:block; font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); }
-  .del-card-pay .pay-amt { display:block; font-size:1.35rem; font-weight:700; line-height:1.2; margin-top:2px; }
-  .del-card-pay .pay-amt .dia { opacity:.85; margin-right:2px; }
+  .del-card-pay .pay-amt { display:flex; align-items:center; justify-content:center; gap:0.28em; font-size:1.35rem; font-weight:700; line-height:1.2; margin-top:2px; }
+  .del-card-pay .pay-amt .dia-pay { font-size:inherit; }
+  .del-card-pay .pay-amt .dia-ico { width:1.15em; height:1.15em; }
   .del-card-body h3 { margin:0 0 4px; font-size:1rem; }
   .del-card-body .meta { margin:0; }
   .del-card-actions { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:2px; }
@@ -58,10 +59,11 @@
   .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
   .del-detail { border:1px solid var(--line); border-radius:10px; padding:18px 20px; background:var(--panel); }
   .del-detail-pay {
-    display:inline-flex; align-items:baseline; gap:6px; margin:8px 0 14px;
+    display:inline-flex; align-items:center; gap:6px; margin:8px 0 14px;
     padding:8px 14px; border-radius:8px;
     background:color-mix(in srgb, var(--accent) 18%, transparent); font-size:1.25rem; font-weight:700;
   }
+  .del-detail-pay .dia-ico { width:1.2em; height:1.2em; }
   .del-detail dl { display:grid; grid-template-columns:140px 1fr; gap:8px 12px; margin:0 0 16px; }
   .del-detail dt { color:var(--dim); margin:0; }
   .del-detail dd { margin:0; }
@@ -197,7 +199,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=51"></script>
+<script src="../app.js?v=52"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
