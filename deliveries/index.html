@@ -170,12 +170,23 @@
 
     <section id="panel-apply" hidden>
       <div class="panel">
-        <h2 style="margin-top:0">Courier application</h2>
-        <p class="meta">Vetted couriers share the pickup NameLayer and must run the CivShops mod on jobs.</p>
-        <label>Why should we accept you?
-          <textarea id="apply-statement" rows="4" placeholder="IGN, experience, availability…"></textarea>
-        </label>
-        <div class="del-actions" style="display:flex;gap:8px;margin-top:12px">
+        <h2 style="margin-top:0">Apply to be a courier</h2>
+        <div class="del-form-block">
+          <label>Why do you want to be a courier?
+            <textarea id="apply-reason" rows="3" placeholder=""></textarea>
+          </label>
+        </div>
+        <div class="del-form-block">
+          <label>Where do you primarily reside?
+            <input id="apply-residence" type="text" placeholder="" autocomplete="off" style="width:100%">
+          </label>
+        </div>
+        <div class="del-form-block">
+          <label>Any other information we should know?
+            <textarea id="apply-other" rows="3" placeholder=""></textarea>
+          </label>
+        </div>
+        <div class="del-actions" style="display:flex;gap:8px;margin-top:4px">
           <button type="button" class="primary" id="btn-apply">Submit application</button>
         </div>
       </div>
@@ -596,10 +607,22 @@ document.getElementById("btn-create").onclick = async () => {
 };
 
 document.getElementById("btn-apply").onclick = async () => {
-  const statement = document.getElementById("apply-statement").value.trim();
-  const r = await callFn("deliveries", { action: "apply_courier", statement });
+  const reason = document.getElementById("apply-reason").value.trim();
+  const residence = document.getElementById("apply-residence").value.trim();
+  const other_info = document.getElementById("apply-other").value.trim();
+  if (!reason) { setMsg(msg, "Tell us why you want to be a courier.", "err"); return; }
+  if (!residence) { setMsg(msg, "Where do you primarily reside?", "err"); return; }
+  const r = await callFn("deliveries", {
+    action: "apply_courier",
+    reason,
+    residence,
+    other_info
+  });
   if (!r.ok) { setMsg(msg, r.message, "err"); return; }
   setMsg(msg, "Application submitted.", "ok");
+  document.getElementById("apply-reason").value = "";
+  document.getElementById("apply-residence").value = "";
+  document.getElementById("apply-other").value = "";
 };
 
 async function load() {

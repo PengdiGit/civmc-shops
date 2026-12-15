@@ -919,11 +919,39 @@ Deno.serve(async (req) => {
     if (action === "apply_courier") {
       if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
       if (me.is_courier) return json({ error: "You are already a courier." }, 400);
-      const statement = String(body.statement || "").trim();
-      if (statement.length < 10) return json({ error: "Tell us a bit more (10+ characters)." }, 400);
+      const reason = String(body.reason || "").trim();
+      const residence = String(body.residence || "").trim();
+      const otherInfo = String(body.other_info || "").trim();
+      // Back-compat: old clients sent `statement` only
+      const legacy = String(body.statement || "").trim();
+      if (!reason && legacy) {
+        // fall through with legacy as reason
+      } else if (!reason) {
+        return json({ error: "Why do you want to be a courier?" }, 400);
+      }
+      if (!residence && !legacy) {
+        return json({ error: "Where do you primarily reside?" }, 400);
+      }
+      const reasonFinal = (reason || legacy).slice(0, 2000);
+      const residenceFinal = residence.slice(0, 200);
+      const otherFinal = otherInfo.slice(0, 2000);
+      const statement = [
+        `Why: ${reasonFinal}`,
+        `Reside: ${residenceFinal || "(not given)"}`,
+        otherFinal ? `Other: ${otherFinal}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 4000);
       const { data, error } = await admin
         .from("courier_applications")
-        .insert({ applicant_id: me.id, statement: statement.slice(0, 2000) })
+        .insert({
+          applicant_id: me.id,
+          statement,
+          reason: reasonFinal,
+          residence: residenceFinal || null,
+          other_info: otherFinal || null,
+        })
         .select("*")
         .single();
       if (error) {

@@ -1196,9 +1196,14 @@ async function setupDeliveriesAdmin() {
       const rows = apps.data.applications || [];
       appsEl.innerHTML = rows.length ? rows.map(a => {
         const u = a.profiles || {};
+        const body = (a.reason || a.residence || a.other_info)
+          ? `<div class="meta"><strong>Why:</strong> ${esc(a.reason || "—")}</div>
+             <div class="meta"><strong>Reside:</strong> ${esc(a.residence || "—")}</div>
+             ${a.other_info ? `<div class="meta"><strong>Other:</strong> ${esc(a.other_info)}</div>` : ""}`
+          : `<div class="meta">${esc(a.statement || "")}</div>`;
         return `<div class="card admin-card">
           <div><strong>${esc(u.username || a.applicant_id)}</strong> · ${esc(a.status)}
-          <div class="meta">${esc(a.statement || "")}</div></div>
+          ${body}</div>
           ${a.status === "pending" ? `<div class="inline-actions" style="margin-top:8px">
             <button type="button" class="small primary" data-del-act="accept-app" data-id="${a.id}">Accept</button>
             <button type="button" class="small" data-del-act="deny-app" data-id="${a.id}">Deny</button>
