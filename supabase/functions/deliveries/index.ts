@@ -174,6 +174,15 @@ function siteBase() {
   return Deno.env.get("CIVSHOPS_PUBLIC_URL") || "https://civshops.pengworld.net";
 }
 
+/** Guild custom diamond emoji (renders as :diamond: in Discord). */
+const DISCORD_DIAMOND = "<:diamond:1557888997035081849>";
+
+const UNIT_MULT: Record<string, number> = { "": 1, ci: 64, cs: 4096 };
+function rawItemCount(amount: number, unit: string | null | undefined) {
+  const u = String(unit || "").toLowerCase();
+  return Number(amount || 0) * (UNIT_MULT[u] || 1);
+}
+
 async function discordChannelMessage(
   content: string,
   opts: { roleIds?: string[]; userIds?: string[] } = {}
@@ -220,7 +229,7 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   const content =
     `<@&${roleId}> **New delivery job** \`${type}\`\n` +
     `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
-    `Pay: **◆ ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    `Pay: **${DISCORD_DIAMOND} ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
     `Open job: ${jobUrl}`;
   const r = await discordChannelMessage(content, { roleIds: [roleId] });
   if (r.ok) {
@@ -613,10 +622,18 @@ Deno.serve(async (req) => {
         }
       }
 
-      // Item cost: prefer diamond-like want qty; else body override
+      const orderQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
+      const sellAmount = Number(listing.sell_amount) || 1;
+      const sellUnit = String(listing.sell_unit || "");
+      const sellItem = String(listing.sell_item || "item");
+      const wantAmount = Number(listing.want_amount) || 0;
+      const wantUnit = String(listing.want_unit || "");
+      const receiveRaw = orderQty * rawItemCount(sellAmount, sellUnit);
+
+      // Item cost: order qty × listing want (diamonds); body.item_cost may precompute
       let itemCost = Number(body.item_cost);
       if (!Number.isFinite(itemCost) || itemCost < 0) {
-        itemCost = Number(listing.want_qty) || 0;
+        itemCost = orderQty * rawItemCount(wantAmount, wantUnit);
       }
 
       const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
@@ -627,6 +644,9 @@ Deno.serve(async (req) => {
       expires.setDate(expires.getDate() + Number(settings.refund_days));
 
       const status = type === "STORE_BUY" ? "OPEN_FOR_CLAIM" : "PENDING_DROP";
+      const itemsSummary =
+        `${receiveRaw} ${sellItem}` +
+        (orderQty > 1 ? ` (${orderQty}× ${sellAmount}${sellUnit ? " " + sellUnit.toUpperCase() : ""})` : "");
       const { data: delivery, error } = await admin
         .from("deliveries")
         .insert({
@@ -649,12 +669,20 @@ Deno.serve(async (req) => {
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
           total_charged: q.total_charged,
-          items_summary: `${listing.sell_item || "item"} x${listing.sell_qty || 1}`,
+          items_summary: itemsSummary.slice(0, 500),
           expires_at: expires.toISOString(),
         })
         .select("*")
         .single();
       if (error) return json({ error: error.message }, 400);
+
+      await insertItems(admin, delivery.id, [
+        {
+          item_name: sellItem,
+          quantity: receiveRaw,
+          notes: `order_qty=${orderQty}; listing ${sellAmount}${sellUnit ? " " + sellUnit : ""}`,
+        },
+      ]);
 
       const tx = await monumentTransfer(admin, {
         from: fromAcc,
