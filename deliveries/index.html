@@ -366,11 +366,8 @@ function jobActionsHtml(d, opts) {
   if (o.board && d.status === "OPEN_FOR_CLAIM") {
     actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
   }
-  if (d.courier_id === me.id || me.is_head) {
-    if (d.status === "CLAIMED") actions += `<button type="button" class="primary small" data-act="start" data-id="${d.id}">Start (picked up)</button>`;
-    if (d.status === "CLAIMED" || d.status === "IN_TRANSIT") {
-      actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
-    }
+  if ((d.courier_id === me.id || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+    actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
   }
   if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
     actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
@@ -404,25 +401,80 @@ function paintJobCard(d, opts) {
   </a>`;
 }
 
+function jobStageInfo(d) {
+  if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
+    return { label: esc(d.status), deadline: null, hint: "" };
+  }
+  if (!d.pickup_arrived_at) {
+    return {
+      label: "Stage 1 — Reach pickup",
+      deadline: d.sla_start_deadline,
+      hint: "Be within 150 blocks of pickup within 30 minutes or the job is unclaimed."
+    };
+  }
+  if (!d.dropoff_arrived_at) {
+    return {
+      label: "Stage 2 — Reach drop-off",
+      deadline: d.sla_finish_deadline,
+      hint: "Finish within the remaining window (3 hours total from claim)."
+    };
+  }
+  return {
+    label: "Stage 3 — Finish",
+    deadline: d.sla_finish_deadline,
+    hint: "Press Finish when the delivery is complete."
+  };
+}
+
+function formatDeadline(iso) {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return esc(String(iso));
+  const ms = t - Date.now();
+  const abs = Math.abs(ms);
+  const m = Math.floor(abs / 60000);
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  const clock = new Date(iso).toLocaleString();
+  if (ms < 0) return `overdue (${h ? h + "h " : ""}${rem}m) · ${esc(clock)}`;
+  return `${h ? h + "h " : ""}${rem}m left · ${esc(clock)}`;
+}
+
 function paintDetail(d) {
   const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
   const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" });
   const showCourierPay = me.is_courier || me.is_head || d.courier_id === me.id;
-  // Billing (fee / total) for sender/receiver/seller/head — not for courier-only viewers.
   const showBilling =
     me.is_head ||
     d.sender_id === me.id ||
     d.receiver_id === me.id ||
     d.seller_id === me.id;
   const itemCost = Number(d.item_cost) || 0;
-  // Sender/receiver/seller see cost; couriers see their payout.
   const payHero = showBilling && (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id)
     ? { label: "Cost", amt: d.total_charged }
     : { label: "Pay", amt: d.courier_payout };
+  const stage = jobStageInfo(d);
+  const showLive =
+    showCourierPay ||
+    d.sender_id === me.id ||
+    d.receiver_id === me.id ||
+    me.is_head;
+  const liveCoords =
+    d.last_courier_x != null
+      ? `(${d.last_courier_x}, ${d.last_courier_y ?? "?"}, ${d.last_courier_z})`
+      : null;
   return `<div class="del-detail" id="job-${d.id}">
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
     <h2 style="margin:4px 0 0">${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
+    ${["CLAIMED","IN_TRANSIT"].includes(d.status) ? `
+      <div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
+        <p style="margin:0;font-weight:600">${stage.label}</p>
+        <p class="meta" style="margin:4px 0 0">Deadline: ${formatDeadline(stage.deadline)}</p>
+        <p class="meta" style="margin:4px 0 0">${esc(stage.hint)}</p>
+        ${d.pickup_arrived_at ? `<p class="meta" style="margin:4px 0 0">Pickup reached · ${esc(new Date(d.pickup_arrived_at).toLocaleString())}</p>` : ""}
+        ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">Drop-off reached · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
+      </div>` : ""}
     <dl>
       <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
       <dt>Pickup</dt><dd>${esc(d.pickup_city || "—")}${d.pickup_label ? ` · ${esc(d.pickup_label)}` : ""}</dd>
@@ -433,7 +485,8 @@ function paintDetail(d) {
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
-      ${showCourierPay && ["CLAIMED","IN_TRANSIT"].includes(d.status) ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
+      ${showLive ? `<dt>Courier coords</dt><dd>${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : "<span class=\"meta\">Waiting for tracking…</span>"}</dd>` : ""}
+      ${showLive && ["CLAIMED","IN_TRANSIT"].includes(d.status) ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
     </dl>
     <div class="del-detail-actions">${actions}</div>
   </div>`;
@@ -518,7 +571,7 @@ document.getElementById("app").addEventListener("click", async (e) => {
         : "(no pings yet — courier mod heartbeat)";
       return;
     }
-    const map = { claim: "claim", start: "start", finish: "finish", ready: "mark_ready", cancel: "cancel" };
+    const map = { claim: "claim", finish: "finish", ready: "mark_ready", cancel: "cancel" };
     if (!map[act]) return;
     actBtn.disabled = true;
     const r = await callFn("deliveries", { action: map[act], delivery_id: id });
