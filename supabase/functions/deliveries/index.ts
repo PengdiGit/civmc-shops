@@ -1565,23 +1565,37 @@ Deno.serve(async (req) => {
         courierProf.username || courierProf.id
       );
 
-      // Disburse: courier payout from escrow; seller item_cost if STORE_DROP
-      await monumentTransfer(admin, {
-        from: escrow.id,
-        to: courierAcc,
-        amount: Number(d.courier_payout),
-        memo: `Courier payout ${id}`,
-        deliveryId: id,
-      });
+      // Disburse: courier payout from escrow (skip when free / zero self-delivery fee).
+      const courierPay = Number(d.courier_payout) || 0;
+      if (courierPay > 0) {
+        await monumentTransfer(admin, {
+          from: escrow.id,
+          to: courierAcc,
+          amount: courierPay,
+          memo: `Courier payout ${id}`,
+          deliveryId: id,
+        });
+      }
 
-      if (d.type === "STORE_DROP" && d.seller_id && Number(d.item_cost) > 0) {
+      // Seller item payment:
+      // - STORE_DROP: always (courier did not buy the goods)
+      // - STORE_BUY + self_delivery: owner delivers their own stock; item_cost was escrowed
+      //   but is not folded into courier_payout (unlike network STORE_BUY reimbursement)
+      const itemCost = Number(d.item_cost) || 0;
+      const paySellerItems =
+        d.seller_id &&
+        itemCost > 0 &&
+        (d.type === "STORE_DROP" || (d.type === "STORE_BUY" && !!d.self_delivery));
+      if (paySellerItems) {
         const { data: seller } = await admin.from("profiles").select("*").eq("id", d.seller_id).single();
         if (seller) {
           const sellerAcc = await ensureMonumentAccount(admin, seller, seller.username || seller.id);
+          // If seller is also the courier and already received item_cost via courier_payout, skip.
+          // Self-delivery quotes keep item_cost separate, so this path is needed.
           await monumentTransfer(admin, {
             from: escrow.id,
             to: sellerAcc,
-            amount: Number(d.item_cost),
+            amount: itemCost,
             memo: `Seller item payment ${id}`,
             deliveryId: id,
           });
