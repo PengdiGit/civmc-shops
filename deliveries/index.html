@@ -74,6 +74,8 @@
   .del-detail dt { color:var(--dim); margin:0; }
   .del-detail dd { margin:0; }
   .del-detail-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .del-deadline { margin:4px 0 0; font-weight:700; color:#c62828; }
+  [data-theme="dark"] .del-deadline { color:#ff8a80; }
   #dropoff-custom[hidden], #pickup-custom[hidden],
   #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden],
   #panel-detail[hidden], #tabs[hidden] { display:none !important; }
@@ -213,6 +215,14 @@ let pickupPos = [];
 let dropPos = [];
 let currentTab = "mine";
 let viewingJobId = null;
+let liveRefreshTimer = null;
+let deadlineTickTimer = null;
+const ACTIVE_STATUSES = ["PENDING_DROP", "OPEN_FOR_CLAIM", "CLAIMED", "IN_TRANSIT"];
+
+function stopLiveRefresh() {
+  if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+  if (deadlineTickTimer) { clearInterval(deadlineTickTimer); deadlineTickTimer = null; }
+}
 
 function diaPay(amount) {
   if (typeof diamondPayHtml === "function") return diamondPayHtml(amount);
@@ -224,6 +234,7 @@ function diaPay(amount) {
 function showTab(name) {
   currentTab = name;
   viewingJobId = null;
+  stopLiveRefresh();
   document.getElementById("tabs").hidden = false;
   document.getElementById("panel-detail").hidden = true;
   document.querySelectorAll(".del-tabs button").forEach(b => {
@@ -449,6 +460,14 @@ function formatDeadline(iso) {
   return `${h ? h + "h " : ""}${rem}m left · ${esc(clock)}`;
 }
 
+function placeLine(city, label, x, y, z) {
+  const bits = [];
+  if (city) bits.push(esc(city));
+  if (label) bits.push(esc(label));
+  if (x != null && z != null) bits.push(`(${x}, ${y ?? "?"}, ${z})`);
+  return bits.length ? bits.join(" · ") : "—";
+}
+
 function paintDetail(d) {
   const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
   const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" });
@@ -472,37 +491,68 @@ function paintDetail(d) {
     d.last_courier_x != null
       ? `(${d.last_courier_x}, ${d.last_courier_y ?? "?"}, ${d.last_courier_z})`
       : null;
-  return `<div class="del-detail" id="job-${d.id}">
+  const live = ["CLAIMED", "IN_TRANSIT"].includes(d.status);
+  return `<div class="del-detail" id="job-${d.id}" data-deadline="${esc(stage.deadline || "")}">
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
     <h2 style="margin:4px 0 0">${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
-    ${["CLAIMED","IN_TRANSIT"].includes(d.status) ? `
+    ${live ? `
       <div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
-        <p style="margin:0;font-weight:600">${stage.label}</p>
-        <p class="meta" style="margin:4px 0 0">Deadline: ${formatDeadline(stage.deadline)}</p>
+        <p style="margin:0;font-weight:600" id="job-stage-label">${stage.label}</p>
+        <p class="del-deadline" id="job-deadline">Deadline: ${formatDeadline(stage.deadline)}</p>
         <p class="meta" style="margin:4px 0 0">${esc(stage.hint)}</p>
         ${d.pickup_arrived_at ? `<p class="meta" style="margin:4px 0 0">Pickup reached · ${esc(new Date(d.pickup_arrived_at).toLocaleString())}</p>` : ""}
         ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">Drop-off reached · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
       </div>` : ""}
     <dl>
       <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
-      <dt>Pickup</dt><dd>${esc(d.pickup_city || "—")}${d.pickup_label ? ` · ${esc(d.pickup_label)}` : ""}</dd>
-      <dt>Drop-off</dt><dd>${esc(d.dropoff_city || "—")}${d.dropoff_label ? ` · ${esc(d.dropoff_label)}` : ""}</dd>
-      <dt>Distance</dt><dd>${d.blocks_distance} blocks</dd>
+      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z)}</dd>
+      <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
+      <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>
       <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
       ${showBilling ? `<dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>` : ""}
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
-      ${showLive ? `<dt>Courier coords</dt><dd>${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : "<span class=\"meta\">Waiting for tracking…</span>"}</dd>` : ""}
-      ${showLive && ["CLAIMED","IN_TRANSIT"].includes(d.status) ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
+      ${showLive ? `<dt>Courier coords</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : "<span class=\"meta\">Waiting for tracking…</span>"}</dd>` : ""}
+      ${showLive && live ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
     </dl>
     <div class="del-detail-actions">${actions}</div>
   </div>`;
 }
 
+function startLiveRefresh(id) {
+  stopLiveRefresh();
+  deadlineTickTimer = setInterval(() => {
+    const el = document.getElementById("job-deadline");
+    const root = document.querySelector(".del-detail[data-deadline]");
+    if (!el || !root) return;
+    const iso = root.getAttribute("data-deadline");
+    if (iso) el.innerHTML = `Deadline: ${formatDeadline(iso)}`;
+  }, 1000);
+  liveRefreshTimer = setInterval(async () => {
+    if (viewingJobId !== id) { stopLiveRefresh(); return; }
+    const r = await callFn("deliveries", { action: "get", delivery_id: id });
+    if (!r.ok || viewingJobId !== id) return;
+    const trackEl = document.getElementById("track-" + id);
+    const trackOpen = trackEl && !trackEl.hidden;
+    const trackText = trackOpen ? trackEl.textContent : null;
+    document.getElementById("detail-body").innerHTML = paintDetail(r.data.delivery);
+    if (trackText != null) {
+      const pre = document.getElementById("track-" + id);
+      if (pre) { pre.hidden = false; pre.textContent = trackText; }
+    }
+    if (!ACTIVE_STATUSES.includes(r.data.delivery.status) ||
+        !["CLAIMED", "IN_TRANSIT"].includes(r.data.delivery.status)) {
+      // Keep deadline ticker; stop polling once job is no longer in progress
+      if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+    }
+  }, 4000);
+}
+
 async function openJobDetail(id, { push = true } = {}) {
   viewingJobId = id;
+  stopLiveRefresh();
   document.getElementById("tabs").hidden = true;
   ["mine", "new", "board", "apply"].forEach(t => {
     const el = document.getElementById("panel-" + t);
@@ -518,6 +568,9 @@ async function openJobDetail(id, { push = true } = {}) {
     return;
   }
   body.innerHTML = paintDetail(r.data.delivery);
+  if (["CLAIMED", "IN_TRANSIT"].includes(r.data.delivery.status)) {
+    startLiveRefresh(id);
+  }
   if (push) {
     const url = new URL(location.href);
     url.searchParams.set("job", id);
@@ -530,10 +583,18 @@ async function loadMine() {
   const el = document.getElementById("mine-list");
   if (!r.ok) { el.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
   const rows = r.data.deliveries || [];
-  el.innerHTML = rows.length
-    ? rows.map(d => paintJobCard(d, { courierView: d.courier_id === me.id && d.sender_id !== me.id }))
-        .join("")
-    : `<p class="meta">No deliveries yet.</p>`;
+  if (!rows.length) {
+    el.innerHTML = `<p class="meta">No deliveries yet.</p>`;
+    return;
+  }
+  const active = rows.filter(d => ACTIVE_STATUSES.includes(d.status));
+  const past = rows.filter(d => !ACTIVE_STATUSES.includes(d.status));
+  const card = d => paintJobCard(d, { courierView: d.courier_id === me.id && d.sender_id !== me.id });
+  el.innerHTML =
+    `<h3 class="del-section-title">Active</h3>` +
+    (active.length ? active.map(card).join("") : `<p class="meta">No active deliveries.</p>`) +
+    `<h3 class="del-section-title">Past</h3>` +
+    (past.length ? past.map(card).join("") : `<p class="meta">No past deliveries.</p>`);
 }
 
 async function loadBoard() {
