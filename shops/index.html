@@ -13,7 +13,7 @@
 <meta property="og:url" content="https://civshops.pengworld.net/shops/">
 <meta property="og:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="../style.css?v=42">
+<link rel="stylesheet" href="../style.css?v=43">
 </head>
 <body class="shop-page">
 <nav id="nav"></nav>
@@ -89,7 +89,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=57"></script>
+<script src="../app.js?v=58"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -269,7 +269,9 @@ function paintListings(staff, isOwner) {
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
     if (canUseDeliveries(me) && !listingIsOut(l) && !l.timed_out) {
-      end += `<button type="button" class="small primary" data-act="add-basket" data-id="${l.id}" title="Add to delivery basket">Add to basket</button>`;
+      end += typeof basketQtyControlHtml === "function"
+        ? basketQtyControlHtml(l.id)
+        : `<button type="button" class="small primary" data-act="add-basket" data-id="${l.id}" title="Add to delivery basket">Add to basket</button>`;
     }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });
@@ -670,6 +672,15 @@ async function loadComments(staff) {
   else if (!form.querySelector("textarea")) form.innerHTML = composerHtml("", "Say something about this shop (500 characters max). You can add a picture too.");
 }
 
+document.querySelector("main").addEventListener("change", e => {
+  const inp = e.target.closest(".basket-qty-input");
+  if (!inp || !inp.dataset.id) return;
+  if (!canUseDeliveries(me)) return;
+  updateBasketQuantity(inp.dataset.id, inp.value);
+  paintListings(isStaff(me), viewerOwnsShop());
+  setMsg(msg, basketQuantity(inp.dataset.id) > 0 ? "Basket updated." : "Removed from basket.", "ok");
+});
+
 document.querySelector("main").addEventListener("click", async e => {
   const tip = e.target.closest("button[data-tip]");
   if (tip) {
@@ -712,17 +723,31 @@ document.querySelector("main").addEventListener("click", async e => {
     renderShopCompare();
     return;
   }
-  if (act === "add-basket") {
+  if (act === "add-basket" || act === "basket-inc" || act === "basket-dec" || act === "basket-remove") {
     if (!canUseDeliveries(me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
     const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
-    if (!listing) return;
-    const r = addToDeliveryBasket(listing, shop, 1);
-    if (!r.ok) { setMsg(msg, r.message || "Could not add.", "err"); return; }
-    setMsg(msg, "Added to basket. ", "ok");
-    const link = document.createElement("a");
-    link.href = pageHref("basket");
-    link.textContent = "View basket";
-    msg.appendChild(link);
+    if (!listing || !shop) return;
+    if (act === "basket-remove") {
+      removeFromBasket(listing.id);
+      setMsg(msg, "Removed from basket.", "ok");
+    } else if (act === "basket-dec") {
+      const next = basketQuantity(listing.id) - 1;
+      updateBasketQuantity(listing.id, next);
+      setMsg(msg, next > 0 ? "Basket updated." : "Removed from basket.", "ok");
+    } else if (act === "basket-inc") {
+      const r = addToDeliveryBasket(listing, shop, 1);
+      if (!r.ok) { setMsg(msg, r.message || "Could not update.", "err"); return; }
+      setMsg(msg, "Basket updated.", "ok");
+    } else {
+      const r = addToDeliveryBasket(listing, shop, 1);
+      if (!r.ok) { setMsg(msg, r.message || "Could not add.", "err"); return; }
+      setMsg(msg, "Added to basket. ", "ok");
+      const link = document.createElement("a");
+      link.href = pageHref("basket");
+      link.textContent = "View basket";
+      msg.appendChild(link);
+    }
+    paintListings(isStaff(me), viewerOwnsShop());
     return;
   }
   if (act === "jump-feedback") {

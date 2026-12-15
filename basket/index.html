@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Basket - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=42">
+<link rel="stylesheet" href="../style.css?v=43">
 </head>
 <body class="basket-page">
 <nav id="nav"></nav>
@@ -59,7 +59,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=57"></script>
+<script src="../app.js?v=58"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -84,14 +84,22 @@ function cityGroups(items) {
 function lineHtml(it) {
   const shopHref = shopPath({ id: it.shop_id, name: it.shop_name });
   const qty = Math.max(1, Number(it.quantity) || 1);
+  const wa = Number(it.want_amount) || 0;
+  const sa = Number(it.sell_amount) || 1;
+  const trade = `${itemText(wa, it.want_item || "diamond", it.want_unit || "", true)}
+    <span class="arrow">&rarr;</span>
+    ${itemText(sa, it.sell_item || "item", it.sell_unit || "", true)}`;
   return `<div class="basket-line" data-listing="${esc(String(it.listing_id))}">
+    <div class="basket-line-trade">${trade}</div>
     <div class="basket-line-main">
-      <div class="basket-line-title">${esc(it.sell_item || "item")}</div>
       <div class="meta"><a href="${esc(shopHref)}">${esc(it.shop_name || "Shop")}</a>${it.shop_city ? ` · ${esc(it.shop_city)}` : ""}</div>
+      <div class="meta">Packs in basket</div>
     </div>
-    <label class="meta">Qty
-      <input type="number" class="bk-qty" min="1" step="1" value="${qty}" style="width:72px">
-    </label>
+    <span class="basket-qty-control">
+      <button type="button" class="small basket-qty-btn" data-act="dec" aria-label="Decrease quantity">−</button>
+      <input type="number" class="bk-qty basket-qty-input" min="1" step="1" value="${qty}" aria-label="Quantity">
+      <button type="button" class="small basket-qty-btn" data-act="inc" aria-label="Increase quantity">+</button>
+    </span>
     <button type="button" class="small" data-act="remove">Remove</button>
   </div>`;
 }
@@ -241,23 +249,33 @@ async function doPlace() {
   }
 }
 
+function invalidateQuote() {
+  lastQuote = null;
+  document.getElementById("bk-place").disabled = true;
+}
+
 document.getElementById("basket-groups").addEventListener("change", e => {
   const inp = e.target.closest(".bk-qty");
   if (!inp) return;
   const line = inp.closest("[data-listing]");
   if (!line) return;
   updateBasketQuantity(line.dataset.listing, inp.value);
-  lastQuote = null;
-  document.getElementById("bk-place").disabled = true;
+  invalidateQuote();
   renderBasket();
 });
 
 document.getElementById("basket-groups").addEventListener("click", e => {
-  const btn = e.target.closest("[data-act=remove]");
+  const btn = e.target.closest("[data-act]");
   if (!btn) return;
   const line = btn.closest("[data-listing]");
   if (!line) return;
-  removeFromBasket(line.dataset.listing);
+  const id = line.dataset.listing;
+  const act = btn.dataset.act;
+  if (act === "remove") removeFromBasket(id);
+  else if (act === "inc") updateBasketQuantity(id, basketQuantity(id) + 1);
+  else if (act === "dec") updateBasketQuantity(id, basketQuantity(id) - 1);
+  else return;
+  invalidateQuote();
   renderBasket();
 });
 
@@ -265,8 +283,7 @@ document.getElementById("bk-city").addEventListener("change", refreshPoOptions);
 document.getElementById("bk-city").addEventListener("blur", refreshPoOptions);
 document.getElementById("bk-po").addEventListener("change", () => {
   document.getElementById("bk-custom").hidden = document.getElementById("bk-po").value !== "__custom__";
-  lastQuote = null;
-  document.getElementById("bk-place").disabled = true;
+  invalidateQuote();
 });
 document.getElementById("bk-refresh-quote").onclick = doQuote;
 document.getElementById("bk-place").onclick = doPlace;

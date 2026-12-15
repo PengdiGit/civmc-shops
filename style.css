@@ -3966,10 +3966,18 @@ body.ads-page #ad-form { display: block; }
 .nav-basket-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.25rem;height:1.25rem;padding:0 .35rem;margin-left:.25rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 28%,transparent);color:var(--text);font-size:.72rem;font-weight:700;vertical-align:middle}
 .nav-basket-count[hidden]{display:none}
 a[data-basket-link].has-items{color:var(--accent)}
-.basket-line{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.basket-line{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
 .basket-line:first-child{border-top:0;padding-top:0}
-.basket-line-main{flex:1;min-width:160px}
+.basket-line-trade{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 220px;min-width:180px}
+.basket-line-main{flex:1 1 140px;min-width:120px}
 .basket-line-title{font-weight:600}
+.basket-qty-control{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.basket-qty-btn{min-width:2rem;padding-left:.55rem;padding-right:.55rem;font-weight:700;line-height:1.2}
+.basket-qty-input,.bk-qty.basket-qty-input{
+  width:3.2rem;text-align:center;padding:.35rem .25rem;
+  border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);color:var(--text);
+}
+.btns-end .basket-qty-control{margin-left:2px}
 .basket-job-quote{padding:10px 0;border-top:1px solid var(--line)}
 .basket-job-quote:first-child{border-top:0;padding-top:0}
 .basket-page .page-hero{margin-bottom:14px}
