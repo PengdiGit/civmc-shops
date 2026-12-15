@@ -408,19 +408,30 @@ function paintDetail(d) {
   const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
   const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" });
   const showCourierPay = me.is_courier || me.is_head || d.courier_id === me.id;
+  // Billing (fee / total) for sender/receiver/seller/head — not for courier-only viewers.
+  const showBilling =
+    me.is_head ||
+    d.sender_id === me.id ||
+    d.receiver_id === me.id ||
+    d.seller_id === me.id;
+  const itemCost = Number(d.item_cost) || 0;
+  // Sender/receiver/seller see total; couriers see their payout.
+  const payHero = showBilling && (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id)
+    ? { label: "Total", amt: d.total_charged }
+    : { label: "Pay", amt: d.courier_payout };
   return `<div class="del-detail" id="job-${d.id}">
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
     <h2 style="margin:4px 0 0">${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h2>
-    <div class="del-detail-pay" title="Courier payout">Pay: ${diaPay(d.courier_payout)}</div>
+    <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
     <dl>
       <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
       <dt>Pickup</dt><dd>${esc(d.pickup_city || "—")}${d.pickup_label ? ` · ${esc(d.pickup_label)}` : ""}</dd>
       <dt>Drop-off</dt><dd>${esc(d.dropoff_city || "—")}${d.dropoff_label ? ` · ${esc(d.dropoff_label)}` : ""}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks</dd>
       <dt>Courier pay</dt><dd>${diaPay(d.courier_payout)}</dd>
-      <dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>
-      <dt>Item cost</dt><dd>${diaPay(d.item_cost || 0)}</dd>
-      <dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>
+      ${showBilling ? `<dt>PFA fee</dt><dd>${diaPay(d.pfa_fee)}</dd>` : ""}
+      ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
+      ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
       ${showCourierPay && ["CLAIMED","IN_TRANSIT"].includes(d.status) ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
     </dl>
