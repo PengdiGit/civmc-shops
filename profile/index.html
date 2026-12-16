@@ -86,7 +86,7 @@
         <button id="usehead">Use my Minecraft head</button>
       </div>
 
-      <p class="note" id="edit-note">Your Minecraft name and Discord name can't be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="../settings/">Settings</a>.</p>
+      <p class="note" id="edit-note">Your Minecraft name and Discord name can't be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="/settings/" data-page="settings">Settings</a>.</p>
     </div>
   </div>
 
@@ -112,7 +112,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=73"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -455,7 +455,7 @@ async function load() {
         ? "The nation is set by the head admin. Extra detail goes in the description. Change the password in Settings."
         : "Mention a place in the description if you want one. Login details are changed by the head admin. Change the password in Settings.";
     } else {
-      editNote.innerHTML = 'Your Minecraft name and Discord name can\'t be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="../settings/">Settings</a>.';
+      editNote.innerHTML = 'Your Minecraft name and Discord name can\'t be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="' + pageHref("settings") + '">Settings</a>.';
       const pfa = editNote.querySelector(".pfa");
       if (pfa) pfa.textContent = PFA_HELP;
     }

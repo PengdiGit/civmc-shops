@@ -112,7 +112,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=73"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -433,14 +433,17 @@ async function renderIntel() {
   }).filter(Boolean).sort((a, b) => b.ratio - a.ratio).slice(0, 6);
 
   const { data: hist } = await warmMarketHistory();
-  const weekAgo = Date.now() - 7 * DAYMS;
+  const target = Date.now() - 7 * DAYMS;
   const older = {};
   (hist || []).forEach(h => {
     if (h.side !== "sell") return;
     const t = Date.parse(h.day);
-    if (t > weekAgo) return;
-    if (!older[h.item] || t > older[h.item].t) older[h.item] = { t, median: Number(h.median) };
+    const age = (Date.now() - t) / DAYMS;
+    if (age < 5 || age > 10) return;
+    const d = Math.abs(t - target);
+    if (!older[h.item] || d < older[h.item].d) older[h.item] = { t, d, median: Number(h.median) };
   });
+  const haveBaseline = Object.keys(older).length > 0;
   const movers = items.map(i => {
     const now = byItem[i].sell;
     const old = older[i];
@@ -449,18 +452,19 @@ async function renderIntel() {
     return { i, now, old, pct };
   }).filter(x => x && Math.abs(x.pct) >= 5).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, 6);
 
-  const line = (label, rows, render) => `<div class="intel-card"><h3>${label}</h3>${
-    rows.length ? rows.map(render).join("") : '<p class="meta" style="margin:0">Nothing notable yet.</p>'
+  const line = (label, rows, render, empty) => `<div class="intel-card"><h3>${label}</h3>${
+    rows.length ? rows.map(render).join("") : `<p class="meta" style="margin:0">${empty || "Nothing notable yet."}</p>`
   }</div>`;
 
   box.hidden = false;
   box.innerHTML =
     line("Movers (~7 days)", movers, m =>
       `<div class="rowline"><a href="#" data-open="${esc(m.i)}">${esc(m.i)}</a>
-        <span class="delta ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "+" : ""}${m.pct.toFixed(0)}%</span></div>`) +
+        <span class="delta ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "+" : ""}${m.pct.toFixed(0)}%</span></div>`,
+      haveBaseline ? "No big moves this week." : "Collecting price history. Check back soon.") +
     line("Wide spreads", spreads, s =>
       `<div class="rowline"><a href="#" data-open="${esc(s.i)}">${esc(s.i)}</a>
-        <span class="meta">\u00d7 range \u00b7 ${s.m.n} shops</span></div>`) +
+        <span class="meta">\u00d7${s.ratio >= 10 ? s.ratio.toFixed(0) : s.ratio.toFixed(1)} range \u00b7 ${s.m.n} shops</span></div>`) +
     line("Thin markets", thin, t =>
       `<div class="rowline"><a href="#" data-open="${esc(t.i)}">${esc(t.i)}</a>
         <span class="tag warn">${t.m.n} shop${t.m.n === 1 ? "" : "s"}</span></div>`);

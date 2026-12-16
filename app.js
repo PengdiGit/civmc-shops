@@ -4401,3 +4401,11 @@ document.addEventListener("keydown", e => {
     q.select();
   }
 });
+
+function resolvePageLinks(root) {
+  (root || document).querySelectorAll("a[data-page]").forEach(a => {
+    a.setAttribute("href", pageHref(a.getAttribute("data-page")));
+  });
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => resolvePageLinks());
+else resolvePageLinks();
