@@ -119,7 +119,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=70"></script>
+<script src="../app.js?v=71"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -208,6 +208,7 @@ function paintOwnerAlerts(shops) {
   const kindLabel = k => k === "stale" ? "stale" : k === "overprice" ? "price" : "restock";
   box.innerHTML = `<div class="owner-alerts-head"><b>Owner alerts</b>
     <span class="meta">${ownerAlertList.length} need attention</span>
+    <button type="button" class="small" data-act="ignore-all-alerts" title="Ignore every alert below">Ignore all</button>
     <a class="small" href="../settings/">Settings</a></div>` +
     ownerAlertList.map((a, i) => `<div class="owner-alert" data-alert="${i}">
       <span class="tag ${kindTag(a.kind)}">${kindLabel(a.kind)}</span>
@@ -1314,6 +1315,22 @@ document.getElementById("shops").addEventListener("input", e => { if (e.target.c
 document.getElementById("shops").addEventListener("focusin", e => { if (e.target.classList.contains("mcfield")) lastField = e.target; });
 
 document.getElementById("owner-alerts").addEventListener("click", async e => {
+  const all = e.target.closest("[data-act=ignore-all-alerts]");
+  if (all) {
+    const n = ownerAlertList.length;
+    if (!n) return;
+    if (!await confirmModal({
+      title: "Ignore all alerts",
+      body: `Ignore all ${n} alert${n === 1 ? "" : "s"}? Stale and price alerts come back after 7 days (or when you edit the listing).`,
+      confirmLabel: "Ignore all"
+    })) return;
+    all.disabled = true;
+    const r = await ignoreAllOwnerAlerts(ownerAlertList);
+    if (r.error) { setMsg(msg, r.error, "err"); all.disabled = false; return; }
+    setMsg(msg, `Ignored ${r.count} alert${r.count === 1 ? "" : "s"}.`, "ok");
+    render();
+    return;
+  }
   const btn = e.target.closest("[data-act=ignore-alert]");
   if (!btn) return;
   const a = ownerAlertList[Number(btn.dataset.i)];
