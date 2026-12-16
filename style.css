@@ -4111,7 +4111,17 @@ nav a.nav-ic .ui-ico, .nav-bell .ui-ico { display: block; }
   background: var(--accent); color: var(--btn-on-accent, #12150f);
 }
 .nav-ic-badge[hidden] { display: none; }
-nav a.nav-ic-m { display: none; }
+/* Deliveries + Basket live in the top-right button row next to the bell on every screen size. */
+nav .nav-left > a.nav-ic-d { display: none; }
+nav a.nav-ic-m {
+  display: inline-flex; align-items: center; justify-content: center; position: relative;
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px;
+  border: 1px solid var(--line); color: var(--text); text-decoration: none;
+}
+nav a.nav-ic-m:hover { color: var(--text); border-color: var(--accent); background: rgba(127, 179, 90, .08); }
+nav a.nav-ic-m.nav-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+nav a.nav-ic-m.has-items { color: var(--accent); }
+nav a.nav-ic-m .ui-ico, .nav-bell .ui-ico { width: 22px; height: 22px; }
 .nav-bell {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px;
