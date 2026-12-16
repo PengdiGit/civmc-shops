@@ -4190,3 +4190,14 @@ nav a.nav-bell:hover { color: var(--text); border-color: var(--accent); backgrou
 
 /* in-place repaint (late data arrived): don't replay the entrance animation */
 .shop-grid.no-anim .shop-card { animation: none; }
+
+/* Signed-in card in the menu drawer links to your profile */
+a.nav-drawer-card-link { color: inherit; text-decoration: none; position: relative; cursor: pointer; }
+a.nav-drawer-card-link::after {
+  content: "›"; margin-left: auto; padding-left: 8px; font-size: 1.4rem; line-height: 1; color: var(--dim);
+}
+a.nav-drawer-card-link:hover, a.nav-drawer-card-link:focus-visible {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--slot));
+}
+a.nav-drawer-card-link:hover::after { color: var(--accent); }
+a.nav-drawer-card-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

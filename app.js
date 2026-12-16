@@ -88,18 +88,19 @@ function navDrawerSep() {
 function navDrawerSection(title) {
   return `<div class="nav-drawer-section">${esc(title)}</div>`;
 }
-function navDrawerUserCard(profile, displayNameHtml, signedIn) {
+function navDrawerUserCard(profile, displayNameHtml, signedIn, href) {
   const avInner = profile
     ? avatarImg(profile, 32).replace('class="avatar"', 'class="avatar nav-drawer-avatar-img"')
     : '<span class="nav-drawer-avatar-fallback" aria-hidden="true">?</span>';
   const status = signedIn ? "Signed in" : "Guest";
-  return `<div class="nav-drawer-card">
-    <span class="slot md nav-drawer-avatar" aria-hidden="true">${avInner}</span>
+  const inner = `<span class="slot md nav-drawer-avatar" aria-hidden="true">${avInner}</span>
     <div class="nav-drawer-card-meta">
       <span class="nav-drawer-card-label">${status}</span>
       <strong class="nav-drawer-card-name">${displayNameHtml}</strong>
-    </div>
-  </div>`;
+    </div>`;
+  // Signed in: the whole card is a link to your profile.
+  if (href) return `<a class="nav-drawer-card nav-drawer-card-link" href="${href}" title="View your profile">${inner}</a>`;
+  return `<div class="nav-drawer-card">${inner}</div>`;
 }
 function hydrateIcons(root) {
   const scope = root && root.querySelectorAll ? root : document;
@@ -2736,25 +2737,13 @@ async function renderNav() {
     const dashHref = pageHref("dashboard");
     let myShopsHref = dashHref;
     let myShopsLabelHtml = esc("My shops");
-    drawer += navDrawerUserCard(profile, name, true);
+    drawer += navDrawerUserCard(profile, name, true, profilePath(profile, session.user.id));
     const unread = await unreadP;
     navUnreadForHint = unread;
     rightExtra += navDeliveryIconsHtml("m") + navBellHtml(unread);
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
-    drawer += navDrawerLink(pageHref("import"), "Import a shop", "plus");
-    drawer += navDrawerLink(pageHref("notifications"), "Notifications", "bell", "",
-      unread > 0 ? `Notifications <span class="tag warn">${unread}</span>` : "Notifications");
-    if (canUseDeliveries(profile) || navPageKey() === "deliveries" || navPageKey() === "basket") {
-      drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "map");
-      const bn = basketCount();
-      const basketLabel = bn > 0
-        ? `Basket <span class="tag">${bn > 99 ? "99+" : bn}</span>`
-        : "Basket";
-      drawer += navDrawerLink(pageHref("basket"), "Basket", "bookmark", "", basketLabel);
-    }
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
     drawer += navDrawerLink(pageHref("settings"), "Settings", "settings");
-    drawer += navDrawerLink(profilePath(profile, session.user.id), "My profile", "user");
     if (needsVerification(profile)) {
       drawer += navDrawerLink(pageHref("verify"), "Verify account", "link", "nav-drawer-primary");
     }
