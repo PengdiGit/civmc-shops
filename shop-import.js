@@ -85,7 +85,7 @@ const ShopImport = (function () {
     try {
       data = JSON.parse(stripFences(text));
     } catch (e) {
-      return { errors: ["That isn't valid JSON: " + e.message + ". Ask the Gem to output the file again."], warnings, shop: null, groups: [], listings: [] };
+      return { errors: ["That isn't valid JSON: " + e.message + ". Ask the Gemini skill to output the file again."], warnings, shop: null, groups: [], listings: [] };
     }
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       return { errors: ["The file must be a JSON object with \"shop\" and \"listings\"."], warnings, shop: null, groups: [], listings: [] };
