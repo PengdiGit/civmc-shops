@@ -777,6 +777,210 @@ async function nearestPostOffice(
   return best;
 }
 
+type LogRow = {
+  id: string;
+  courier_id: string;
+  delivery_id: string | null;
+  event_type: string;
+  x: number | null;
+  y: number | null;
+  z: number | null;
+  dimension: string | null;
+  payload_json: Record<string, unknown> | null;
+  created_at: string;
+};
+
+const VISIT_GAP_MS = 3 * 60_000;
+
+async function profileNames(admin: Admin, ids: string[]) {
+  const out: Record<string, { username: string | null; mc_username: string | null; is_courier: boolean }> = {};
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return out;
+  const { data } = await admin
+    .from("profiles")
+    .select("id, username, mc_username, is_courier")
+    .in("id", uniq);
+  for (const p of data || []) {
+    out[String(p.id)] = {
+      username: (p.username as string) ?? null,
+      mc_username: (p.mc_username as string) ?? null,
+      is_courier: !!p.is_courier,
+    };
+  }
+  return out;
+}
+
+async function activePostOffices(admin: Admin) {
+  const { data } = await admin
+    .from("po_boxes")
+    .select("id, code, name, city, x, z")
+    .eq("kind", "PICKUP")
+    .eq("is_active", true);
+  return (data || []).map((po) => ({
+    id: String(po.id),
+    code: String(po.code),
+    name: String(po.name),
+    city: String(po.city),
+    x: Number(po.x),
+    z: Number(po.z),
+  }));
+}
+
+type PoLite = Awaited<ReturnType<typeof activePostOffices>>[number];
+
+function poFor(row: LogRow, pos: PoLite[], radius: number): PoLite | null {
+  if (row.x == null || row.z == null) return null;
+  if (row.dimension && !/overworld$/i.test(row.dimension)) return null;
+  let best: PoLite | null = null;
+  let bestD = Infinity;
+  for (const po of pos) {
+    const d = blocksDistance(Number(row.x), Number(row.z), po.x, po.z);
+    if (d <= radius && d < bestD) {
+      best = po;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Lifecycle events (claim / pickup / drop-off / delivered) for a courier's jobs as pseudo log events. */
+async function jobEventsFor(admin: Admin, courierIds: string[], fromIso: string | null, toIso: string | null) {
+  if (!courierIds.length) return [] as Array<Record<string, unknown>>;
+  const { data } = await admin
+    .from("deliveries")
+    .select("id, courier_id, type, status, claimed_at, pickup_arrived_at, dropoff_arrived_at, delivered_at")
+    .in("courier_id", courierIds)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  const evs: Array<Record<string, unknown>> = [];
+  for (const d of data || []) {
+    const add = (at: unknown, label: string) => {
+      if (!at) return;
+      const t = String(at);
+      if (fromIso && t < fromIso) return;
+      if (toIso && t > toIso) return;
+      evs.push({
+        id: `job:${d.id}:${label}`,
+        courier_id: d.courier_id,
+        delivery_id: d.id,
+        event_type: "JOB",
+        label,
+        job_type: d.type,
+        created_at: t,
+      });
+    };
+    add(d.claimed_at, "Claimed job");
+    add(d.pickup_arrived_at, "Reached pickup (stage 2)");
+    add(d.dropoff_arrived_at, "Reached drop-off (stage 3)");
+    add(d.delivered_at, "Finished job");
+  }
+  return evs;
+}
+
+function shapeLogRow(r: LogRow, poById: Record<string, PoLite>) {
+  const p = (r.payload_json || {}) as Record<string, unknown>;
+  const poId = p.po_id ? String(p.po_id) : null;
+  return {
+    id: r.id,
+    t: r.created_at,
+    type: r.event_type,
+    x: r.x,
+    y: r.y,
+    z: r.z,
+    dimension: r.dimension,
+    delivery_id: r.delivery_id,
+    po_code: p.po_code ? String(p.po_code) : poId && poById[poId] ? poById[poId].code : null,
+    reason: p.reason ? String(p.reason) : r.delivery_id ? "JOB" : null,
+    payload: r.event_type === "PING" ? null : r.payload_json,
+  };
+}
+
+/** Group a courier's telemetry into post-office visits ("time x - time y" near a registered PO). */
+async function buildPoVisits(
+  admin: Admin,
+  opts: { courierId?: string | null; fromIso: string; toIso: string; radius: number }
+) {
+  const pos = await activePostOffices(admin);
+  const poById: Record<string, PoLite> = Object.fromEntries(pos.map((p) => [p.id, p]));
+  let q = admin
+    .from("telemetry_logs")
+    .select("*")
+    .gte("created_at", opts.fromIso)
+    .lte("created_at", opts.toIso)
+    .order("created_at", { ascending: false })
+    .limit(30000);
+  if (opts.courierId) q = q.eq("courier_id", opts.courierId);
+  const { data } = await q;
+  const rows = ((data || []) as LogRow[]).slice().reverse();
+
+  const byCourier = new Map<string, LogRow[]>();
+  for (const r of rows) {
+    if (!byCourier.has(r.courier_id)) byCourier.set(r.courier_id, []);
+    byCourier.get(r.courier_id)!.push(r);
+  }
+  const jobEvents = await jobEventsFor(admin, [...byCourier.keys()], opts.fromIso, opts.toIso);
+  const names = await profileNames(admin, [...byCourier.keys()]);
+
+  type Visit = {
+    courier_id: string;
+    po: PoLite;
+    start: string;
+    end: string;
+    rows: LogRow[];
+  };
+  const visits: Visit[] = [];
+  for (const [cid, list] of byCourier) {
+    let cur: Visit | null = null;
+    let curLast = 0;
+    for (const r of list) {
+      const t = Date.parse(r.created_at);
+      const po = poFor(r, pos, opts.radius);
+      if (cur && (!po || po.id !== cur.po.id || t - curLast > VISIT_GAP_MS)) {
+        visits.push(cur);
+        cur = null;
+      }
+      if (po) {
+        if (!cur) cur = { courier_id: cid, po, start: r.created_at, end: r.created_at, rows: [] };
+        cur.end = r.created_at;
+        curLast = t;
+      }
+    }
+    if (cur) visits.push(cur);
+  }
+
+  const out = visits.map((v) => {
+    const t0 = Date.parse(v.start);
+    const t1 = Date.parse(v.end);
+    const inWindow = (byCourier.get(v.courier_id) || []).filter((r) => {
+      const t = Date.parse(r.created_at);
+      return t >= t0 && t <= t1;
+    });
+    const pings = inWindow.filter((r) => r.event_type === "PING");
+    const others = inWindow.filter((r) => r.event_type !== "PING").map((r) => shapeLogRow(r, poById));
+    const jobs = jobEvents
+      .filter((e) => e.courier_id === v.courier_id && Date.parse(String(e.created_at)) >= t0 && Date.parse(String(e.created_at)) <= t1)
+      .map((e) => ({ id: e.id, t: e.created_at, type: "JOB", label: e.label, delivery_id: e.delivery_id }));
+    const events = [...others, ...jobs].sort((a, b) => Date.parse(String(a.t)) - Date.parse(String(b.t)));
+    const firstP = pings[0];
+    const lastP = pings[pings.length - 1];
+    return {
+      courier_id: v.courier_id,
+      player: names[v.courier_id] || null,
+      po: v.po,
+      start: v.start,
+      end: v.end,
+      duration_s: Math.max(0, Math.round((t1 - t0) / 1000)),
+      pings: pings.length,
+      first: firstP ? { x: firstP.x, z: firstP.z } : null,
+      last: lastP ? { x: lastP.x, z: lastP.z } : null,
+      on_job: inWindow.some((r) => !!r.delivery_id),
+      events,
+    };
+  });
+  out.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+  return out;
+}
+
 /** Apply proximity rules for an active job given courier coords. */
 async function applyCourierProximity(
   admin: Admin,
@@ -2262,6 +2466,117 @@ Deno.serve(async (req) => {
         .order("created_at", { ascending: true })
         .limit(300);
       return json({ pings: pings || [] });
+    }
+
+    // ---- Head-admin logs page ----
+    if (action === "logs_summary") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data: rows, error: sErr } = await admin.rpc("courier_log_summary");
+      if (sErr) return json({ error: sErr.message }, 400);
+      const list = (rows || []) as Array<Record<string, unknown>>;
+      const names = await profileNames(admin, list.map((r) => String(r.courier_id)));
+      const { count: openWarnings } = await admin
+        .from("admin_warnings")
+        .select("id", { count: "exact", head: true })
+        .eq("resolved", false);
+      const players = list
+        .map((r) => ({
+          courier_id: String(r.courier_id),
+          player: names[String(r.courier_id)] || null,
+          pings: Number(r.pings) || 0,
+          inventory: Number(r.inventory) || 0,
+          drops: Number(r.drops) || 0,
+          first_at: r.first_at,
+          last_at: r.last_at,
+        }))
+        .sort((a, b) => Date.parse(String(b.last_at)) - Date.parse(String(a.last_at)));
+      return json({ players, open_warnings: openWarnings || 0 });
+    }
+
+    if (action === "logs_events") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const courierId = String(body.courier_id || "");
+      if (!courierId) return json({ error: "courier_id required." }, 400);
+      const allowed = new Set(["PING", "INVENTORY_DIFF", "ITEM_DROP", "JOB"]);
+      const wanted = (Array.isArray(body.types) ? body.types.map(String) : ["INVENTORY_DIFF", "ITEM_DROP", "JOB"])
+        .filter((t: string) => allowed.has(t));
+      const limit = Math.min(500, Math.max(1, Math.floor(Number(body.limit) || 200)));
+      const before = body.before ? String(body.before) : null;
+      const fromIso = body.from ? String(body.from) : null;
+      const toIso = body.to ? String(body.to) : null;
+      const tele = wanted.filter((t: string) => t !== "JOB");
+      let rows: LogRow[] = [];
+      if (tele.length) {
+        let q = admin
+          .from("telemetry_logs")
+          .select("*")
+          .eq("courier_id", courierId)
+          .in("event_type", tele)
+          .order("created_at", { ascending: false })
+          .limit(limit + 1);
+        if (before) q = q.lt("created_at", before);
+        if (fromIso) q = q.gte("created_at", fromIso);
+        if (toIso) q = q.lte("created_at", toIso);
+        const { data, error: qErr } = await q;
+        if (qErr) return json({ error: qErr.message }, 400);
+        rows = (data || []) as LogRow[];
+      }
+      const pos = await activePostOffices(admin);
+      const poById: Record<string, PoLite> = Object.fromEntries(pos.map((p) => [p.id, p]));
+      let events: Array<Record<string, unknown>> = rows.map((r) => shapeLogRow(r, poById));
+      if (wanted.includes("JOB")) {
+        const jobs = await jobEventsFor(admin, [courierId], fromIso, toIso);
+        for (const e of jobs) {
+          if (before && String(e.created_at) >= before) continue;
+          events.push({ id: e.id, t: e.created_at, type: "JOB", label: e.label, delivery_id: e.delivery_id, job_type: e.job_type });
+        }
+      }
+      events.sort((a, b) => Date.parse(String(b.t)) - Date.parse(String(a.t)));
+      const hasMore = events.length > limit;
+      events = events.slice(0, limit);
+      const names = await profileNames(admin, [courierId]);
+      return json({ player: names[courierId] || null, events, has_more: hasMore });
+    }
+
+    if (action === "logs_visits") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const settings = await getSettings(admin);
+      const toIso = body.to ? String(body.to) : new Date().toISOString();
+      const fromIso = body.from ? String(body.from) : new Date(Date.parse(toIso) - 7 * 86400_000).toISOString();
+      const visits = await buildPoVisits(admin, {
+        courierId: body.courier_id ? String(body.courier_id) : null,
+        fromIso,
+        toIso,
+        radius: pickupRadius(settings),
+      });
+      return json({ visits: visits.slice(0, 300), from: fromIso, to: toIso, radius: pickupRadius(settings) });
+    }
+
+    if (action === "logs_other") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const kind = String(body.kind || "warnings");
+      if (kind === "unmodded") {
+        const { data, error: uErr } = await admin
+          .from("courier_unmodded_sessions")
+          .select("*")
+          .order("start_time", { ascending: false })
+          .limit(200);
+        if (uErr) return json({ error: uErr.message }, 400);
+        const names = await profileNames(admin, (data || []).map((r) => String(r.courier_id)));
+        return json({
+          rows: (data || []).map((r) => ({ ...r, player: names[String(r.courier_id)] || null })),
+        });
+      }
+      const { data, error: wErr } = await admin
+        .from("admin_warnings")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300);
+      if (wErr) return json({ error: wErr.message }, 400);
+      const names = await profileNames(admin, (data || []).map((r) => String(r.courier_id || "")));
+      return json({
+        rows: (data || []).map((r) => ({ ...r, player: r.courier_id ? names[String(r.courier_id)] || null : null })),
+      });
     }
 
     if (action === "admin_warnings") {
