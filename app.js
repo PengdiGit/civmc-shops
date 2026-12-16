@@ -179,7 +179,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "logs", "notifications"
+  "deliveries", "basket", "logs", "notifications", "import"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -2678,6 +2678,7 @@ async function renderNav() {
     try { unread = await countUnreadNotifications(session.user.id); } catch (e) {}
     rightExtra += navDeliveryIconsHtml("m") + navBellHtml(unread);
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
+    drawer += navDrawerLink(pageHref("import"), "Import a shop", "plus");
     drawer += navDrawerLink(pageHref("notifications"), "Notifications", "bell", "",
       unread > 0 ? `Notifications <span class="tag warn">${unread}</span>` : "Notifications");
     if (canUseDeliveries(profile) || navPageKey() === "deliveries" || navPageKey() === "basket") {
