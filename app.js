@@ -175,7 +175,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket"
+  "deliveries", "basket", "logs"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -2695,6 +2695,9 @@ async function renderNav() {
       if (profile && (profile.is_admin || profile.is_head)) {
         drawer += navDrawerLink(pageHref("admin"), "Admin", "columns");
         drawer += navDrawerLink(pageHref("ads"), "Directory ads", "bookmark");
+      }
+      if (profile && profile.is_head) {
+        drawer += navDrawerLink(pageHref("logs"), "Logs", "shield");
       }
     }
     drawer += navDrawerSep();

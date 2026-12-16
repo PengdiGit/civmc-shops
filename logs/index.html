@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Logs - CivShops</title>
+<link rel="stylesheet" href="../style.css?v=46">
+<style>
+  .logs-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 12px; }
+  .logs-tabs button.on { border-color:var(--accent); color:var(--accent); }
+  .logs-split { display:grid; grid-template-columns: 280px minmax(0,1fr); gap:14px; align-items:start; }
+  .logs-players { display:flex; flex-direction:column; gap:6px; max-height:72vh; overflow:auto; }
+  .logs-player { text-align:left; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer; font:inherit; }
+  .logs-player:hover, .logs-player.on { border-color:var(--accent); }
+  .logs-player .nm { font-weight:600; display:block; }
+  .logs-player .st { font-size:.78rem; color:var(--dim); display:block; margin-top:2px; }
+  .logs-filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; }
+  .logs-filters button.on { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .logs-day { margin:16px 0 6px; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); border-bottom:1px solid var(--line); padding-bottom:4px; }
+  .logs-row { display:grid; grid-template-columns: 82px 92px minmax(0,1fr); gap:10px; padding:7px 0; border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent); align-items:start; }
+  .logs-row .tm { font-variant-numeric: tabular-nums; color:var(--dim); font-size:.85rem; }
+  .logs-row .what { min-width:0; overflow-wrap:anywhere; }
+  .logs-row .loc { color:var(--dim); font-size:.82rem; }
+  .logs-visit { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:10px; background:var(--panel); }
+  .logs-visit-head { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:baseline; }
+  .logs-visit-head .range { font-variant-numeric: tabular-nums; font-weight:600; }
+  .logs-visit-events { margin-top:8px; border-top:1px dashed var(--line); padding-top:6px; }
+  .logs-table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  .logs-table th, .logs-table td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .logs-table th { color:var(--dim); font-weight:500; font-size:.78rem; text-transform:uppercase; letter-spacing:.05em; }
+  .tag.t-inv { color:#6ec3ff; border-color:#6ec3ff; }
+  .tag.t-drop { color:var(--warn); border-color:var(--warn); }
+  .tag.t-job { color:var(--accent); border-color:var(--accent); }
+  .tag.t-po { color:#d9a8ff; border-color:#d9a8ff; }
+  /* Inventory picture */
+  .inv-wrap { margin:8px 0 4px; display:inline-block; padding:10px; border:1px solid var(--line); border-radius:8px; background:color-mix(in srgb, var(--panel) 70%, #000); }
+  .inv-top { display:flex; gap:12px; align-items:flex-start; }
+  .inv-col { display:flex; flex-direction:column; gap:3px; }
+  .inv-grid { display:grid; grid-template-columns:repeat(9, 36px); gap:3px; }
+  .inv-gap { height:8px; }
+  .inv-label { font-size:.7rem; color:var(--dim); margin:0 0 3px; text-transform:uppercase; letter-spacing:.05em; }
+  .inv-slot { position:relative; width:36px; height:36px; border:1px solid color-mix(in srgb, var(--line) 80%, #fff 6%); border-radius:3px; background:color-mix(in srgb, var(--bg) 80%, #000); }
+  .inv-slot img { position:absolute; inset:3px; width:30px; height:30px; image-rendering:pixelated; object-fit:contain; }
+  .inv-slot .q { position:absolute; right:2px; bottom:0; font-size:.72rem; font-weight:700; color:#fff; text-shadow:1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+  .inv-slot .fb { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.7rem; color:var(--dim); }
+  @media (max-width: 720px) {
+    .logs-split { grid-template-columns: 1fr; }
+    .logs-players { max-height:240px; }
+    .logs-row { grid-template-columns: 74px minmax(0,1fr); }
+    .logs-row .ty { grid-column: 1 / -1; order:-1; }
+    .inv-grid { grid-template-columns:repeat(9, 30px); }
+    .inv-slot { width:30px; height:30px; }
+    .inv-slot img { width:24px; height:24px; }
+    .logs-table { display:block; overflow-x:auto; }
+  }
+</style>
+</head>
+<body class="admin-page">
+<nav id="nav"></nav>
+<main>
+  <header class="mod-hero">
+    <div class="mod-hero-copy">
+      <span class="mod-eyebrow">Head admin</span>
+      <h1>Logs</h1>
+      <p class="sub">Every courier we have logs on: position, inventory scans, item drops, job milestones, and post-office visits. Times are shown in your local timezone.</p>
+    </div>
+  </header>
+
+  <div class="msg" id="msg"></div>
+
+  <div class="logs-tabs" id="tabs" role="tablist">
+    <button type="button" class="small on" data-tab="players">Players</button>
+    <button type="button" class="small" data-tab="visits">Post office visits</button>
+    <button type="button" class="small" data-tab="warnings">Warnings</button>
+    <button type="button" class="small" data-tab="unmodded">Unmodded sessions</button>
+  </div>
+
+  <section id="tab-players">
+    <div class="logs-split">
+      <div>
+        <input id="player-filter" type="search" placeholder="Filter players…" autocomplete="off" style="width:100%;margin-bottom:8px">
+        <div class="logs-players" id="players"></div>
+      </div>
+      <div>
+        <div id="player-head" class="meta">Pick a player.</div>
+        <div class="logs-filters" id="event-filters" hidden>
+          <button type="button" class="small on" data-type="INVENTORY_DIFF">Inventory</button>
+          <button type="button" class="small on" data-type="ITEM_DROP">Drops</button>
+          <button type="button" class="small on" data-type="JOB">Jobs</button>
+          <button type="button" class="small" data-type="PING">Positions</button>
+          <button type="button" class="small" id="refresh-events">Refresh</button>
+        </div>
+        <div id="events"></div>
+        <div style="margin-top:12px"><button type="button" class="small" id="more-events" hidden>Load older</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-visits" hidden>
+    <div class="logs-filters">
+      <label class="meta">Player
+        <select id="visit-player"><option value="">All players</option></select>
+      </label>
+      <label class="meta">Range
+        <select id="visit-range">
+          <option value="1">Last 24 hours</option>
+          <option value="7" selected>Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+      </label>
+      <button type="button" class="small" id="visit-refresh">Refresh</button>
+    </div>
+    <p class="meta" id="visit-note"></p>
+    <div id="visits"></div>
+  </section>
+
+  <section id="tab-warnings" hidden><div id="warnings"></div></section>
+  <section id="tab-unmodded" hidden><div id="unmodded"></div></section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=65"></script>
+<script>
+(function () {
+const msg = document.getElementById("msg");
+let players = [];
+let selected = null;
+let events = [];
+let hasMore = false;
+let activeTypes = new Set(["INVENTORY_DIFF", "ITEM_DROP", "JOB"]);
+
+const fmtDate = t => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const fmtTime = t => new Date(t).toLocaleTimeString(undefined, { hour12: false });
+const fmtFull = t => new Date(t).toLocaleString(undefined, { hour12: false });
+const pname = p => (p && (p.username || p.mc_username)) || "unknown";
+function dur(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return (h ? h + "h " : "") + (h || m ? m + "m " : "") + r + "s";
+}
+function coords(e) {
+  if (e.x == null && e.z == null) return "";
+  const dim = e.dimension ? String(e.dimension).replace(/^minecraft:/, "") : "";
+  return `(${e.x ?? "?"}, ${e.y ?? "?"}, ${e.z ?? "?"})${dim && dim !== "overworld" ? " · " + esc(dim) : ""}`;
+}
+function jobLink(id) {
+  if (!id) return "";
+  return `<a href="${esc(pageHref("deliveries", "job=" + encodeURIComponent(id)))}" target="_blank" rel="noopener">job ${esc(String(id).slice(0, 8))}</a>`;
+}
+
+/* ---- inventory picture ---- */
+function itemKey(id) {
+  const m = /([a-z0-9_]+)$/i.exec(String(id || ""));
+  return m ? m[1].toLowerCase() : "";
+}
+function slotHtml(it, label) {
+  if (!it) return `<div class="inv-slot" title="${esc(label || "empty")}"></div>`;
+  const nm = itemKey(it.id).replace(/_/g, " ");
+  const q = Number(it.count) > 1 ? `<span class="q">${Number(it.count)}</span>` : "";
+  return `<div class="inv-slot" title="${esc(nm)} ×${Number(it.count) || 1} (slot ${Number(it.slot)})">
+    <span class="fb">${esc(nm.slice(0, 2))}</span>
+    <img src="${esc(itemImg(nm))}" alt="" onload="this.previousElementSibling.remove()" onerror="this.remove()">${q}</div>`;
+}
+function inventoryHtml(payload) {
+  const items = (payload && Array.isArray(payload.items)) ? payload.items : [];
+  const bySlot = new Map(items.map(i => [Number(i.slot), i]));
+  const grid = (from, to) => {
+    let h = "";
+    for (let s = from; s <= to; s++) h += slotHtml(bySlot.get(s), "empty slot " + s);
+    return h;
+  };
+  // Player inventory slots: 0-8 hotbar, 9-35 main, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand
+  const armor = [39, 38, 37, 36].map(s => slotHtml(bySlot.get(s), "armor slot " + s)).join("");
+  const nonempty = payload && payload.nonempty != null ? payload.nonempty : items.length;
+  return `<div class="inv-wrap">
+    <div class="inv-top">
+      <div><p class="inv-label">Armor</p><div class="inv-col">${armor}</div></div>
+      <div>
+        <p class="inv-label">Inventory · ${nonempty} stack${nonempty === 1 ? "" : "s"}</p>
+        <div class="inv-grid">${grid(9, 35)}</div>
+        <div class="inv-gap"></div>
+        <p class="inv-label">Hotbar</p>
+        <div class="inv-grid">${grid(0, 8)}</div>
+      </div>
+      <div><p class="inv-label">Off-hand</p><div class="inv-col">${slotHtml(bySlot.get(40), "off-hand")}</div></div>
+    </div>
+  </div>`;
+}
+
+/* ---- event rows ---- */
+function typeTag(e) {
+  if (e.type === "INVENTORY_DIFF") return `<span class="tag t-inv">inventory</span>`;
+  if (e.type === "ITEM_DROP") return `<span class="tag t-drop">item drop</span>`;
+  if (e.type === "JOB") return `<span class="tag t-job">job</span>`;
+  return `<span class="tag">position</span>`;
+}
+function eventBody(e, openInv) {
+  const loc = coords(e);
+  const po = e.po_code ? ` <span class="tag t-po" title="Inside a registered post office zone">PO ${esc(e.po_code)}</span>` : "";
+  const job = e.delivery_id ? ` · ${jobLink(e.delivery_id)}` : "";
+  const locHtml = loc ? `<div class="loc">${loc}${job}${po}</div>` : (job || po ? `<div class="loc">${job.replace(/^ · /, "")}${po}</div>` : "");
+  if (e.type === "INVENTORY_DIFF") {
+    const p = e.payload || {};
+    const n = p.nonempty != null ? p.nonempty : (Array.isArray(p.items) ? p.items.length : 0);
+    const how = p.periodic ? "periodic scan" : "closed an inventory/chest";
+    const id = "inv-" + String(e.id).replace(/[^a-z0-9]/gi, "");
+    return `<div class="what"><b>Inventory scan</b> · ${n} stack${n === 1 ? "" : "s"} <span class="meta">(${how})</span>
+      <button type="button" class="small" data-inv-toggle="${id}" style="margin-left:6px">${openInv ? "Hide" : "Show"} inventory</button>
+      ${locHtml}<div id="${id}" ${openInv ? "" : "hidden"}>${inventoryHtml(p)}</div></div>`;
+  }
+  if (e.type === "ITEM_DROP") return `<div class="what"><b>Dropped an item</b>${locHtml}</div>`;
+  if (e.type === "JOB") return `<div class="what"><b>${esc(e.label || "Job event")}</b>${locHtml}</div>`;
+  return `<div class="what">Position${locHtml}</div>`;
+}
+function eventRow(e, openInv) {
+  return `<div class="logs-row" title="${esc(new Date(e.t).toISOString())}">
+    <div class="tm">${esc(fmtTime(e.t))}</div><div class="ty">${typeTag(e)}</div>${eventBody(e, openInv)}</div>`;
+}
+function renderEvents() {
+  const box = document.getElementById("events");
+  if (!events.length) { box.innerHTML = `<p class="meta">No logs for these filters.</p>`; return; }
+  let html = "", day = "", firstInv = true;
+  for (const e of events) {
+    const d = fmtDate(e.t);
+    if (d !== day) { day = d; html += `<div class="logs-day">${esc(d)}</div>`; }
+    const open = e.type === "INVENTORY_DIFF" && firstInv;
+    if (e.type === "INVENTORY_DIFF") firstInv = false;
+    html += eventRow(e, open);
+  }
+  box.innerHTML = html;
+  document.getElementById("more-events").hidden = !hasMore;
+}
+
+/* ---- players ---- */
+function renderPlayers() {
+  const q = document.getElementById("player-filter").value.trim().toLowerCase();
+  const box = document.getElementById("players");
+  const list = players.filter(p => !q || pname(p.player).toLowerCase().includes(q) || String(p.player?.mc_username || "").toLowerCase().includes(q));
+  box.innerHTML = list.length ? list.map(p => `
+    <button type="button" class="logs-player${selected === p.courier_id ? " on" : ""}" data-id="${esc(p.courier_id)}">
+      <span class="nm">${esc(pname(p.player))}${p.player && p.player.is_courier ? "" : ` <span class="tag warn">not a courier</span>`}</span>
+      <span class="st">${p.inventory} inventory · ${p.drops} drops · ${p.pings} positions</span>
+      <span class="st">last ${esc(fmtFull(p.last_at))}</span>
+    </button>`).join("") : `<p class="meta">No players with logs.</p>`;
+}
+async function loadPlayers() {
+  const r = await callFn("deliveries", { action: "logs_summary" });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  players = r.data.players || [];
+  renderPlayers();
+  fillVisitPlayers();
+  const open = r.data.open_warnings || 0;
+  document.querySelector('[data-tab="warnings"]').textContent = open ? `Warnings (${open})` : "Warnings";
+}
+async function loadEvents(more) {
+  if (!selected) return;
+  const types = [...activeTypes];
+  if (!types.length) { events = []; hasMore = false; renderEvents(); return; }
+  const before = more && events.length ? events[events.length - 1].t : null;
+  const r = await callFn("deliveries", { action: "logs_events", courier_id: selected, types, limit: 200, before });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "");
+  events = more ? events.concat(r.data.events || []) : (r.data.events || []);
+  hasMore = !!r.data.has_more;
+  document.getElementById("player-head").innerHTML = `<h2 style="margin:0 0 4px;font-size:1.15rem">${esc(pname(r.data.player))}</h2>
+    <span class="meta">${events.length} entr${events.length === 1 ? "y" : "ies"} loaded${r.data.player && r.data.player.mc_username ? " · MC " + esc(r.data.player.mc_username) : ""}</span>`;
+  renderEvents();
+}
+
+document.getElementById("players").addEventListener("click", e => {
+  const b = e.target.closest(".logs-player");
+  if (!b) return;
+  selected = b.dataset.id;
+  document.getElementById("event-filters").hidden = false;
+  renderPlayers();
+  loadEvents(false);
+});
+document.getElementById("player-filter").addEventListener("input", renderPlayers);
+document.getElementById("event-filters").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "refresh-events") { loadEvents(false); return; }
+  const t = b.dataset.type;
+  if (!t) return;
+  if (activeTypes.has(t)) activeTypes.delete(t); else activeTypes.add(t);
+  b.classList.toggle("on", activeTypes.has(t));
+  loadEvents(false);
+});
+document.getElementById("more-events").addEventListener("click", () => loadEvents(true));
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-inv-toggle]");
+  if (!t) return;
+  const el = document.getElementById(t.dataset.invToggle);
+  if (!el) return;
+  el.hidden = !el.hidden;
+  t.textContent = (el.hidden ? "Show" : "Hide") + " inventory";
+});
+
+/* ---- post office visits ---- */
+function fillVisitPlayers() {
+  const sel = document.getElementById("visit-player");
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">All players</option>` + players.map(p =>
+    `<option value="${esc(p.courier_id)}">${esc(pname(p.player))}</option>`).join("");
+  sel.value = cur;
+}
+function visitHtml(v) {
+  const evs = (v.events || []).map(e => eventRow({ ...e, po_code: null }, false)).join("");
+  const route = v.first && v.last && v.first.x != null
+    ? `${v.pings} position ping${v.pings === 1 ? "" : "s"} · (${v.first.x}, ${v.first.z}) → (${v.last.x}, ${v.last.z})`
+    : `${v.pings} position ping${v.pings === 1 ? "" : "s"}`;
+  return `<div class="logs-visit">
+    <div class="logs-visit-head">
+      <span class="range" title="${esc(new Date(v.start).toISOString())} – ${esc(new Date(v.end).toISOString())}">
+        ${esc(fmtDate(v.start))} · ${esc(fmtTime(v.start))} – ${esc(fmtTime(v.end))}</span>
+      <span class="meta">${esc(dur(v.duration_s))}</span>
+      <span class="tag t-po">PO ${esc(v.po.code)}</span>
+      <span class="meta">${esc(v.po.name)} · ${esc(v.po.city)}</span>
+      <b>${esc(pname(v.player))}</b>
+      ${v.on_job ? `<span class="tag t-job">on a job</span>` : ""}
+    </div>
+    <div class="meta" style="margin-top:4px">${esc(route)}</div>
+    ${evs ? `<div class="logs-visit-events">${evs}</div>` : `<div class="meta" style="margin-top:6px">Nothing else logged in this window.</div>`}
+  </div>`;
+}
+async function loadVisits() {
+  const days = Number(document.getElementById("visit-range").value) || 7;
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 86400000);
+  const cid = document.getElementById("visit-player").value || null;
+  const box = document.getElementById("visits");
+  box.innerHTML = `<p class="meta">Loading…</p>`;
+  const r = await callFn("deliveries", { action: "logs_visits", courier_id: cid, from: from.toISOString(), to: to.toISOString() });
+  if (!r.ok) { box.innerHTML = ""; setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "");
+  const vs = r.data.visits || [];
+  document.getElementById("visit-note").textContent =
+    `Time spent within ${r.data.radius} blocks of a registered post office, with everything else logged in that window. Also kept in each player's normal logs.`;
+  box.innerHTML = vs.length ? vs.map(visitHtml).join("") : `<p class="meta">No post-office visits in this range.</p>`;
+}
+document.getElementById("visit-refresh").addEventListener("click", loadVisits);
+document.getElementById("visit-player").addEventListener("change", loadVisits);
+document.getElementById("visit-range").addEventListener("change", loadVisits);
+
+/* ---- warnings / unmodded ---- */
+async function loadOther(kind, boxId) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = `<p class="meta">Loading…</p>`;
+  const r = await callFn("deliveries", { action: "logs_other", kind });
+  if (!r.ok) { box.innerHTML = ""; setMsg(msg, r.message, "err"); return; }
+  const rows = r.data.rows || [];
+  if (!rows.length) { box.innerHTML = `<p class="meta">Nothing logged.</p>`; return; }
+  if (kind === "unmodded") {
+    box.innerHTML = `<table class="logs-table"><thead><tr><th>Start</th><th>End</th><th>Player</th><th>Job</th></tr></thead><tbody>` +
+      rows.map(x => `<tr><td>${esc(fmtFull(x.start_time))}</td><td>${x.end_time ? esc(fmtFull(x.end_time)) : "<span class='meta'>ongoing</span>"}</td>
+        <td>${esc(pname(x.player))}</td><td>${jobLink(x.delivery_id)}</td></tr>`).join("") + `</tbody></table>`;
+    return;
+  }
+  box.innerHTML = `<table class="logs-table"><thead><tr><th>Time</th><th>Level</th><th>Type</th><th>Player</th><th>Details</th><th>Status</th></tr></thead><tbody>` +
+    rows.map(x => `<tr><td>${esc(fmtFull(x.created_at))}</td>
+      <td><span class="tag ${x.severity === "critical" ? "bad" : x.severity === "warn" ? "warn" : ""}">${esc(x.severity)}</span></td>
+      <td>${esc(x.type)}</td><td>${esc(pname(x.player))}</td>
+      <td>${esc(x.details || "")}${x.delivery_id ? " · " + jobLink(x.delivery_id) : ""}</td>
+      <td>${x.resolved ? "resolved" : "open"}</td></tr>`).join("") + `</tbody></table>`;
+}
+
+/* ---- tabs ---- */
+const loaded = {};
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]");
+  if (!b) return;
+  const tab = b.dataset.tab;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  ["players", "visits", "warnings", "unmodded"].forEach(t => {
+    document.getElementById("tab-" + t).hidden = t !== tab;
+  });
+  if (!loaded[tab]) {
+    loaded[tab] = true;
+    if (tab === "visits") loadVisits();
+    if (tab === "warnings") loadOther("warnings", "warnings");
+    if (tab === "unmodded") loadOther("unmodded", "unmodded");
+  }
+});
+
+(async function init() {
+  const ctx = await requireLogin("head");
+  if (!ctx) return;
+  await loadPlayers();
+})();
+
+})();
+</script>
+</body>
+</html>
