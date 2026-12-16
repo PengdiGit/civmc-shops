@@ -499,25 +499,61 @@ function navDiscordHtml() {
     '</a>'
   );
 }
+// Page-transition + prefetch niceties (progressive: browsers without support just skip them).
+(function () {
+  try {
+    if ("onpagereveal" in window) document.documentElement.classList.add("has-vt");
+    if (HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules")) {
+      const sr = document.createElement("script");
+      sr.type = "speculationrules";
+      sr.textContent = JSON.stringify({
+        prefetch: [{ where: { and: [{ href_matches: "/*" }, { not: { selector_matches: "[data-no-prefetch], [download], [target=_blank]" } }] }, eagerness: "moderate" }]
+      });
+      document.head.appendChild(sr);
+    }
+  } catch (e) {}
+})();
+/** Last known nav state for this user, so the first paint already has the final layout (no jump). */
+function readNavHint() {
+  try {
+    const raw = localStorage.getItem("civshops_nav_hint");
+    if (!raw || typeof SUPABASE_URL === "undefined") return null;
+    const h = JSON.parse(raw);
+    const key = "sb-" + new URL(SUPABASE_URL).hostname.split(".")[0] + "-auth-token";
+    const tok = JSON.parse(localStorage.getItem(key) || "null");
+    const uid = tok && ((tok.user && tok.user.id) || (tok.currentSession && tok.currentSession.user && tok.currentSession.user.id));
+    if (!uid || uid !== h.uid || Date.now() - h.t > 7 * 86400000) return null;
+    return h;
+  } catch (e) { return null; }
+}
+function saveNavHint(uid, del, unread, drawer) {
+  try { localStorage.setItem("civshops_nav_hint", JSON.stringify({ uid, del: !!del, unread: unread || 0, drawer, t: Date.now() })); } catch (e) {}
+}
 // Draw a basic nav straight away, so a page is never left without links even if something below fails.
 (function () {
   const nav = document.getElementById("nav");
   if (!nav) return;
+  const hint = readNavHint();
+  if (hint) {
+    _navProfileForLinks = { deliveries_beta: !!hint.del };
+    nav.classList.add("nav-logged");
+  }
   nav.innerHTML =
     brandHtml() +
     navLeftHtml() +
     '<span class="nav-right">' +
       navDeliveryIconsHtml("m") +
+      (hint ? navBellHtml(hint.unread) : "") +
       navDiscordHtml() +
       '<button type="button" class="nav-menu-btn" id="nav-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-drawer">' +
         '<span class="nav-burger" aria-hidden="true"><span></span><span></span><span></span></span>' +
       '</button>' +
     '</span>';
   ensureNavChrome();
-  paintNavDrawer(
+  paintNavDrawer(hint && hint.drawer ? hint.drawer : (
     navDrawerLink(pageHref("login"), "Log in", "logIn") +
     navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary")
-  );
+  ));
   wireNavMenu();
 })();
 
@@ -852,7 +888,7 @@ function itemIcon(name, big) {
   // inventory-slot tile around the texture; missing textures just disappear
   const cls = big ? "icon-lg" : "icon";
   const slot = big ? "md" : "sm";
-  return `<span class="slot ${slot}"><img class="${cls}" src="${esc(itemImg(name))}" alt="" onerror="this.parentElement.remove()"></span>`;
+  return `<span class="slot ${slot}"><img class="${cls}" src="${esc(itemImg(name))}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.remove()"></span>`;
 }
 
 // How many raw items one unit is.
@@ -1537,7 +1573,7 @@ function avatarUrl(p, size) {
 }
 function avatarImg(p, size) {
   const px = size || 24;
-  return `<img class="avatar" width="${px}" height="${px}" src="${esc(avatarUrl(p, px))}" alt="" onerror="this.style.visibility='hidden'">`;
+  return `<img class="avatar" width="${px}" height="${px}" src="${esc(avatarUrl(p, px))}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`;
 }
 /** Primary site name = login username (Minecraft name stays for heads / secondary facts). */
 function userName(p) {
@@ -1895,18 +1931,36 @@ function honestyBadge(listings, historyScores) {
   const spark = honestySparkline(historyScores);
   return `<span class="honesty-wrap" title="${esc(h.tip + " \u00b7 score " + h.score)}"><span class="tag ${h.cls} honesty">${esc(h.label)}</span>${spark}</span>`;
 }
-async function loadHonestyHistory(shopIds) {
-  const ids = (shopIds || []).map(Number).filter(n => !isNaN(n));
-  const out = {}; // shopId -> scores oldest→newest
-  if (!ids.length) return out;
+let _honestyRowsP = null;
+let _honestyRowsAt = 0;
+/** Shared (60s) fetch of the recent honesty rows so repeated searches / page sections don't re-download them. */
+function warmHonestyHistory() {
+  if (_honestyRowsP && Date.now() - _honestyRowsAt < 60000) return _honestyRowsP;
   const since = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
-  const { data } = await sb.from("shop_honesty_history")
+  _honestyRowsAt = Date.now();
+  _honestyRowsP = sb.from("shop_honesty_history")
     .select("day, shop_id, score")
     .gte("day", since)
-    .order("day", { ascending: true });
-  (data || []).forEach(r => {
-    if (!ids.some(id => String(id) === String(r.shop_id))) return;
+    .order("day", { ascending: true })
+    .then(r => r.data || [], () => []);
+  return _honestyRowsP;
+}
+let _tipVotesP = null;
+let _tipVotesAt = 0;
+function warmTipVotes() {
+  if (_tipVotesP && Date.now() - _tipVotesAt < 60000) return _tipVotesP;
+  _tipVotesAt = Date.now();
+  _tipVotesP = sb.from("tip_votes").select("listing_id").then(r => r.data || [], () => []);
+  return _tipVotesP;
+}
+async function loadHonestyHistory(shopIds) {
+  const ids = new Set((shopIds || []).map(Number).filter(n => !isNaN(n)).map(String));
+  const out = {}; // shopId -> scores oldest→newest
+  if (!ids.size) return out;
+  const rows = await warmHonestyHistory();
+  rows.forEach(r => {
     const k = String(r.shop_id);
+    if (!ids.has(k)) return;
     (out[k] = out[k] || []).push(r.score);
   });
   return out;
@@ -2370,7 +2424,7 @@ function shopIcon(s, size) {
     px = size;
     slotCls = size >= 100 ? "hero" : size >= 48 ? "card" : "md";
   }
-  return `<span class="slot ${slotCls} shopicon-wrap"><img class="shopicon${custom ? "" : " pix"}" width="${px}" height="${px}" src="${esc(url)}" alt="" onerror="this.parentElement.style.visibility='hidden'"></span>`;
+  return `<span class="slot ${slotCls} shopicon-wrap"><img class="shopicon${custom ? "" : " pix"}" width="${px}" height="${px}" src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.style.visibility='hidden'"></span>`;
 }
 
 // ------------------------------------------------------------ session + profile
@@ -2614,9 +2668,15 @@ async function getSession() {
   return _validatedSession.inflight;
 }
 
+const _profileInflight = {};
 async function getProfile(uid) {
-  const { data } = await sb.from("profiles").select("*").eq("id", uid).single();
-  return data;
+  // renderNav and the page both ask for the profile at load; share one request (and only briefly,
+  // so edits made right after still re-read fresh data).
+  const hit = _profileInflight[uid];
+  if (hit && Date.now() - hit.at < 1500) return hit.p;
+  const p = Promise.resolve(sb.from("profiles").select("*").eq("id", uid).single()).then(r => r.data);
+  _profileInflight[uid] = { at: Date.now(), p };
+  return p;
 }
 const isStaff = p => !!(p && (p.is_admin || p.is_mod) && !stillTimedOut(p));
 /** Public verified badge only (head admin Accept). Prefer hasAccountAccess for permissions. */
@@ -2647,6 +2707,7 @@ async function requireLogin(need = null) {
   return { session, profile };
 }
 
+let navUnreadForHint = 0;
 async function renderNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -2655,7 +2716,9 @@ async function renderNav() {
   let drawer = "";
   let rightExtra = "";
 
+  let unreadP = null;
   if (session) {
+    unreadP = countUnreadNotifications(session.user.id).catch(() => 0);
     const profile = await getProfile(session.user.id);
     if (profile && stillTimedOut(profile)) { await kickTimedOut(); return; }
     hadSession = true;
@@ -2674,8 +2737,8 @@ async function renderNav() {
     let myShopsHref = dashHref;
     let myShopsLabelHtml = esc("My shops");
     drawer += navDrawerUserCard(profile, name, true);
-    let unread = 0;
-    try { unread = await countUnreadNotifications(session.user.id); } catch (e) {}
+    const unread = await unreadP;
+    navUnreadForHint = unread;
     rightExtra += navDeliveryIconsHtml("m") + navBellHtml(unread);
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
     drawer += navDrawerLink(pageHref("import"), "Import a shop", "plus");
@@ -2736,6 +2799,8 @@ async function renderNav() {
 
   paintNavDrawer(drawer);
   wireNavMenu();
+  if (session) saveNavHint(session.user.id, canUseDeliveries(_navProfileForLinks), navUnreadForHint, drawer);
+  else { try { localStorage.removeItem("civshops_nav_hint"); } catch (e) {} }
   if (wasOpen) setNavMenuOpen(true);
   renderImpersonateBar();
   renderVerifyBanner(session ? nagProfile : null);

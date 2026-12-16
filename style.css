@@ -73,7 +73,7 @@ body {
   html { scroll-behavior: smooth; }
   /* fade-in only - transform on main breaks sticky toolbars / confuses fixed chrome layout */
   main {
-    animation: fade-in .35s ease both;
+    animation: fade-in .18s ease-out both;
   }
   .shop-grid .shop-card,
   .offers > .listing-row,
@@ -81,15 +81,16 @@ body {
   .intel-card,
   .review,
   .comment {
-    animation: fade-up .4s ease both;
+    animation: fade-up .24s ease-out both;
   }
-  .shop-grid .shop-card:nth-child(1), .offers > .listing-row:nth-child(1) { animation-delay: .02s; }
-  .shop-grid .shop-card:nth-child(2), .offers > .listing-row:nth-child(2) { animation-delay: .05s; }
-  .shop-grid .shop-card:nth-child(3), .offers > .listing-row:nth-child(3) { animation-delay: .08s; }
-  .shop-grid .shop-card:nth-child(4), .offers > .listing-row:nth-child(4) { animation-delay: .11s; }
-  .shop-grid .shop-card:nth-child(5), .offers > .listing-row:nth-child(5) { animation-delay: .14s; }
-  .shop-grid .shop-card:nth-child(6), .offers > .listing-row:nth-child(6) { animation-delay: .17s; }
-  .shop-grid .shop-card:nth-child(n+7), .offers > .listing-row:nth-child(n+7) { animation-delay: .2s; }
+  .shop-grid .shop-card:nth-child(1), .offers > .listing-row:nth-child(1) { animation-delay: 0s; }
+  .shop-grid .shop-card:nth-child(2), .offers > .listing-row:nth-child(2) { animation-delay: .02s; }
+  .shop-grid .shop-card:nth-child(3), .offers > .listing-row:nth-child(3) { animation-delay: .04s; }
+  .shop-grid .shop-card:nth-child(4), .offers > .listing-row:nth-child(4) { animation-delay: .06s; }
+  .shop-grid .shop-card:nth-child(5), .offers > .listing-row:nth-child(5) { animation-delay: .08s; }
+  .shop-grid .shop-card:nth-child(n+6), .offers > .listing-row:nth-child(n+6) { animation-delay: .1s; }
+  /* long lists: only the first screenful animates (hundreds of animated rows janks on phones) */
+  .shop-grid .shop-card:nth-child(n+13), .offers > .listing-row:nth-child(n+13) { animation: none; }
   button, .citychips button, a.place-chip, a.navbtn {
     transition: border-color .15s ease, color .15s ease, background .15s ease, transform .15s ease;
   }
@@ -125,7 +126,6 @@ nav {
   box-shadow:
     0 1px 0 color-mix(in srgb, #fff 4%, transparent),
     0 8px 24px rgba(0, 0, 0, .18);
-  backdrop-filter: blur(10px);
   position: sticky; top: var(--top-chrome-h); z-index: 40;
   min-height: 52px;
   box-sizing: border-box;
@@ -4136,4 +4136,44 @@ nav a.nav-bell:hover { color: var(--text); border-color: var(--accent); backgrou
 }
 @media (max-width: 360px) {
   nav .brand-text { display: none; }
+}
+
+
+/* =====================================================================
+   Speed + smoothness
+   ===================================================================== */
+/* Cross-page transitions (multi-page app): the nav stays put, the page fades. Unsupported browsers ignore this. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  nav { view-transition-name: site-nav; }
+  ::view-transition-group(site-nav) { animation: none; }
+  ::view-transition-old(root) { animation: vt-out .12s ease-in both; }
+  ::view-transition-new(root) { animation: vt-in .18s ease-out both; }
+  /* with a real page transition the per-page fade would double up */
+  html.has-vt main { animation: none; }
+}
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .shop-card, .icon-btn, .nav-bell, nav a.nav-ic, .nav-menu-btn, a.small, a.nav-discord-btn, .dash-new-shop-toggle {
+    transition: transform .14s ease, border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .18s ease;
+  }
+  .shop-card:hover { transform: translateY(-2px); }
+  .icon-btn:active, a.small:active, .nav-bell:active, nav a.nav-ic:active, .nav-menu-btn:active { transform: scale(.94); }
+  /* dialogs / drawers / toasts ease in instead of popping */
+  .modal-overlay { animation: fade-in .16s ease-out both; }
+  .modal-overlay > .modal { animation: modal-pop .2s cubic-bezier(.2, .8, .2, 1) both; }
+  .msg:not(:empty) { animation: fade-in .2s ease-out both; }
+  .nav-note-badge, .nav-ic-badge { animation: badge-pop .28s cubic-bezier(.3, 1.5, .5, 1) both; }
+}
+@keyframes modal-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes badge-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Phones: blurring the content scrolling behind sticky bars is costly and the bars are opaque anyway. */
+@media (max-width: 720px) {
+  .stickybar, .find-board-search.stickybar, body.market-page .stickybar.market-sticky, .compare-tray {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html { scroll-behavior: auto; }
 }

@@ -16,7 +16,9 @@
 <meta name="twitter:title" content="CivShops">
 <meta name="twitter:description" content="Find shops on CivMC, compare diamond prices, and browse the live market on CivShops.">
 <meta name="twitter:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
-<link rel="stylesheet" href="../style.css?v=47">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=48">
 </head>
 <body class="find-page">
 <nav id="nav"></nav>
@@ -177,7 +179,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=67"></script>
+<script src="../app.js?v=68"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -966,7 +968,7 @@ async function paintShopResults(all) {
 async function ensureTipCounts(shops) {
   if (Object.keys(tipCountByShop).length) return;
   try {
-    const { data } = await sb.from("tip_votes").select("listing_id");
+    const data = await warmTipVotes();
     const lidToShop = {};
     (shops || lastShopRows || []).forEach(s => (s.listings || []).forEach(l => { lidToShop[String(l.id)] = s.id; }));
     if (!Object.keys(lidToShop).length) {
@@ -1299,20 +1301,25 @@ syncModeUi();
   loadHere();
   const preferClose = !!getHere();
   fillSorts(preferClose);
-  try {
-    const session = await getSession();
-    if (session) {
-      const profile = await getProfile(session.user.id);
-      findMe = { session, profile };
-    }
-  } catch (e) {}
-  // Prefetch shop names + enchant catalog for autocomplete
-  try {
-    const { data } = await sb.from("shops").select("name").order("name").limit(500);
-    shopNameCache = (data || []).map(s => s.name).filter(Boolean);
-  } catch (e) {}
-  try { await loadEnchantCatalog(); } catch (e) {}
-  try { await loadDirectoryAdSlot(document.getElementById("directory-ad-slot"), "web"); } catch (e) {}
+  // Everything below is independent: kick it all off at once instead of one request after another.
+  // Autocomplete data, the ad slot and the vote / honesty tables only need to be ready by first render.
+  const profileP = (async () => {
+    try {
+      const session = await getSession();
+      if (session) {
+        const profile = await getProfile(session.user.id);
+        findMe = { session, profile };
+      }
+    } catch (e) {}
+  })();
+  sb.from("shops").select("name").order("name").limit(500)
+    .then(({ data }) => { shopNameCache = (data || []).map(s => s.name).filter(Boolean); })
+    .catch(() => {});
+  loadEnchantCatalog().catch(() => {});
+  loadDirectoryAdSlot(document.getElementById("directory-ad-slot"), "web").catch(() => {});
+  warmTipVotes();
+  warmHonestyHistory();
+  await profileP;
   const ps = new URLSearchParams(location.search);
   const defaults = loadFilterDefaults();
   // URL wins; otherwise restore saved defaults
