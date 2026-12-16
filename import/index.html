@@ -32,7 +32,7 @@
   <header class="page-hero">
     <span class="page-eyebrow">Shop owners</span>
     <h1>Import a shop</h1>
-    <p class="sub">Paste your shop info into a free Gemini Gem, save the file it gives you, and upload it here. Your shop and all its listings are created in one go instead of typing each one.</p>
+    <p class="sub">Paste your shop info into our Gemini skill, save the file it gives you, and upload it here. Your shop and all its listings are created in one go instead of typing each one.</p>
   </header>
 
   <div class="msg" id="msg"></div>
@@ -41,18 +41,25 @@
   </div>
 
   <section class="imp-step">
-    <h2><span class="imp-num">1</span> Make your Gemini Gem (once)</h2>
-    <p class="meta">Open <a href="https://gemini.google.com/gems/create" target="_blank" rel="noopener">Gemini &rarr; Gems &rarr; New Gem</a>, name it "CivShops Store Importer", and paste these instructions into the Instructions box.</p>
+    <h2><span class="imp-num">1</span> Open the CivShops Store Importer skill</h2>
+    <p class="meta">It's already made for you. Open it in Gemini (you need a Google account) and add it to your skills.</p>
     <div class="row" style="gap:8px;margin:8px 0">
-      <button type="button" class="small primary" id="copy-gem">Copy instructions</button>
-      <a class="small" href="gem-instructions.txt" download="civshops-gem-instructions.txt">Download .txt</a>
+      <a class="small primary" id="skill-link" href="https://gemini.google.com/customize/skills/d/1-X03r_hqs-L79W38kqcGQIEWFJQb_4jt?usp=sharing" target="_blank" rel="noopener" data-no-prefetch>Open the Gemini skill</a>
     </div>
-    <textarea class="imp-box" id="gem-text" readonly></textarea>
+    <details style="margin-top:10px">
+      <summary class="meta" style="cursor:pointer">Want to make your own copy of the skill? (optional)</summary>
+      <p class="meta" style="margin:8px 0">In Gemini, create a new skill (Customize &rarr; Skills) named "CivShops Store Importer" and paste these instructions into it.</p>
+      <div class="row" style="gap:8px;margin:8px 0">
+        <button type="button" class="small" id="copy-gem">Copy instructions</button>
+        <a class="small" href="gem-instructions.txt" download="civshops-skill-instructions.txt">Download .txt</a>
+      </div>
+      <textarea class="imp-box" id="gem-text" readonly></textarea>
+    </details>
   </section>
 
   <section class="imp-step">
-    <h2><span class="imp-num">2</span> Give the Gem your store info</h2>
-    <p>Chat with your Gem and paste everything: your Discord ad, price list, coordinates, directions. It replies with a JSON block. Copy it into a file called <code>shop.json</code> (or just paste it in step 3). Want to see the format first?
+    <h2><span class="imp-num">2</span> Give the skill your store info</h2>
+    <p>Chat with the skill and paste everything: your Discord ad, price list, coordinates, directions. It replies with a JSON block. Copy it into a file called <code>shop.json</code> (or just paste it in step 3). Want to see the format first?
       <a href="example.json" download="civshops-example-shop.json">Download an example file</a>.</p>
   </section>
 
@@ -86,7 +93,7 @@
 <script src="../config.js"></script>
 <script src="../items.js"></script>
 <script src="../app.js?v=71"></script>
-<script src="../shop-import.js?v=1"></script>
+<script src="../shop-import.js?v=2"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -97,7 +104,7 @@
     .catch(() => { document.getElementById("gem-text").value = "Couldn't load the instructions. Use the download link."; });
   document.getElementById("copy-gem").onclick = async () => {
     const ok = await copyText(document.getElementById("gem-text").value);
-    setMsg(msg, ok ? "Instructions copied. Paste them into your Gem's Instructions box." : "Couldn't copy - select the text and copy it manually.", ok ? "ok" : "err");
+    setMsg(msg, ok ? "Instructions copied. Paste them into your new skill." : "Couldn't copy - select the text and copy it manually.", ok ? "ok" : "err");
   };
 
   const unitLabel = u => u ? " " + u.toUpperCase() : "";
@@ -112,7 +119,7 @@
       p.warnings.map(w => `<li class="warn">${esc(w)}</li>`).join("");
     const box = document.getElementById("preview");
     if (!p.shop || p.errors.length) {
-      box.innerHTML = p.errors.length ? `<p class="meta">Fix the problems above (ask your Gem to correct them), then upload again.</p>` : "";
+      box.innerHTML = p.errors.length ? `<p class="meta">Fix the problems above (ask the skill to correct them), then upload again.</p>` : "";
       document.getElementById("create").disabled = true;
       document.getElementById("create-note").textContent = "";
       return;
