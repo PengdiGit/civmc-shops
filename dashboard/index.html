@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My shops - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=46">
+<link rel="stylesheet" href="../style.css?v=47">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav>
@@ -16,7 +16,6 @@
   </header>
   <div id="verify"></div>
   <div id="owner-alerts" class="owner-alerts" hidden></div>
-  <div id="notifications" class="owner-alerts dash-notifications" hidden></div>
 
   <div class="panel" id="owner-global-prefs" style="margin:14px 0 18px" hidden>
     <h2 style="margin-top:0;font-size:1.15rem">Shop settings</h2>
@@ -117,7 +116,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=65"></script>
+<script src="../app.js?v=66"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -127,7 +126,6 @@ let openSaleForms = new Set();      // shop ids with start-sale form expanded
 let lastField = null;               // last colour-code text box you clicked in
 let marketByItem = {};              // for owner price alerts
 let ownerAlertList = [];
-let myNotifications = [];
 let dashDirty = false;              // unsaved listing / shop-detail edits
 const msg = document.getElementById("msg");
 
@@ -216,48 +214,6 @@ function paintOwnerAlerts(shops) {
     </div>`).join("");
 }
 
-async function paintNotifications() {
-  const box = document.getElementById("notifications");
-  if (!box || !me) return;
-  const { data } = await loadMyNotifications(me.session.user.id, 30);
-  myNotifications = data || [];
-  const invites = myNotifications.filter(n => n.type === "sale_invite" && !n.read_at);
-  const others = myNotifications.filter(n => !n.read_at && n.type !== "sale_invite");
-  if (!invites.length && !others.length) {
-    box.hidden = true;
-    box.innerHTML = "";
-    return;
-  }
-  box.hidden = false;
-  let html = `<div class="owner-alerts-head"><b>Notifications</b>
-    <span class="meta">${invites.length + others.length} unread</span></div>`;
-  invites.forEach(n => {
-    const p = n.payload || {};
-    const scope = p.scope === "nation" ? ("nation " + (p.nation || "?")) : "server-wide";
-    const pct = p.percent_off != null ? (p.percent_off + "% off") : (p.label || "sale");
-    html += `<div class="owner-alert" data-note="${n.id}">
-      <span class="tag sale">sale</span>
-      <span class="owner-alert-body"><b>${esc(p.name || "Sale")}</b> (${esc(scope)}, ${esc(String(pct))})  - 
-        There is a sale happening, want to participate?</span>
-      <button type="button" class="small primary" data-act="sale-yes" data-note="${n.id}">Yes</button>
-      <button type="button" class="small" data-act="sale-no" data-note="${n.id}">No</button>
-    </div>`;
-  });
-  others.forEach(n => {
-    const p = n.payload || {};
-    const body = n.type === "delivery"
-      ? `<b>${esc(p.title || "Delivery")}</b> — ${esc(p.body || "")}`
-      : esc(JSON.stringify(p));
-    html += `<div class="owner-alert" data-note="${n.id}">
-      <span class="tag">${esc(n.type)}</span>
-      <span class="owner-alert-body">${body}</span>
-      <button type="button" class="small" data-act="note-read" data-note="${n.id}">Dismiss</button>
-    </div>`;
-  });
-  box.innerHTML = html;
-  if (location.hash === "#notifications") box.scrollIntoView({ block: "start" });
-}
-
 function salePanelHtml(s) {
   if (shopSaleActive(s)) {
     const until = s.sale_ends_at ? (" until " + new Date(s.sale_ends_at).toLocaleString()) : " (until cancelled)";
@@ -307,7 +263,6 @@ async function load() {
   }
   setupNewShopForm();
   await loadMarketForAlerts();
-  await paintNotifications();
   await setupOwnerGlobalPrefs();
   render();
 }
@@ -1352,33 +1307,6 @@ shopsRoot.addEventListener("drop", async e => {
 // live preview + remember which colour-code box you're in
 document.getElementById("shops").addEventListener("input", e => { if (e.target.classList.contains("mcfield")) updatePreview(e.target); });
 document.getElementById("shops").addEventListener("focusin", e => { if (e.target.classList.contains("mcfield")) lastField = e.target; });
-
-document.getElementById("notifications").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-act]");
-  if (!btn) return;
-  const noteId = Number(btn.dataset.note);
-  const note = myNotifications.find(n => String(n.id) === String(noteId));
-  if (!note) return;
-  if (btn.dataset.act === "sale-yes") {
-    const shops = Object.values(shopsData);
-    const r = await acceptSaleInvite(note, shops);
-    if (r.error) { setMsg(msg, r.error, "err"); return; }
-    setMsg(msg, "Joined sale on " + r.joined + " shop" + (r.joined === 1 ? "" : "s") + ".", "ok");
-    await paintNotifications();
-    render();
-    return;
-  }
-  if (btn.dataset.act === "sale-no") {
-    await declineSaleInvite(note);
-    setMsg(msg, "Sale invite declined.", "ok");
-    await paintNotifications();
-    return;
-  }
-  if (btn.dataset.act === "note-read") {
-    await markNotificationRead(note.id);
-    await paintNotifications();
-  }
-});
 
 document.getElementById("owner-alerts").addEventListener("click", async e => {
   const btn = e.target.closest("[data-act=ignore-alert]");

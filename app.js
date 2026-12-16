@@ -48,12 +48,16 @@ const UI_ICONS = {
   bookmark: '<path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
   logIn: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
-  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>'
+  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
+  delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>'
 };
-function uiIcon(name) {
+function uiIcon(name, size) {
   const body = UI_ICONS[name];
   if (!body) return "";
-  return `<svg class="ui-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const px = size || 16;
+  return `<svg class="ui-ico" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 /** Square icon button. opts: { tag, title, attrs, cls, danger, primary, on } */
 function iconBtn(icon, opts) {
@@ -175,7 +179,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "logs"
+  "deliveries", "basket", "logs", "notifications"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -454,28 +458,33 @@ let _navProfileForLinks = null;
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
 }
+/** Icon-only nav links for Deliveries + Basket. `where` = "d" (desktop, in nav-left) or "m" (phone, top button row). */
+function navDeliveryIconsHtml(where) {
+  const k = navPageKey();
+  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries" || k === "basket";
+  if (!showDel) return "";
+  const n = typeof basketCount === "function" ? basketCount() : 0;
+  const cls = c => ["nav-ic", "nav-ic-" + where, c].filter(Boolean).join(" ");
+  const delCls = cls(k === "deliveries" ? "nav-active" : "");
+  const basketCls = cls([k === "basket" ? "nav-active" : "", n > 0 ? "has-items" : ""].filter(Boolean).join(" "));
+  return (
+    `<a href="${pageHref("deliveries")}" class="${delCls}" title="Deliveries" aria-label="Deliveries"${k === "deliveries" ? ' aria-current="page"' : ""}>${uiIcon("delivery", 20)}</a>` +
+    `<a href="${pageHref("basket")}" class="${basketCls}" title="Basket" aria-label="Basket" data-basket-link${k === "basket" ? ' aria-current="page"' : ""}>${uiIcon("basket", 20)}` +
+      `<span class="nav-ic-badge" data-basket-count${n <= 0 ? " hidden" : ""}>${n > 0 ? (n > 99 ? "99+" : n) : ""}</span></a>`
+  );
+}
+function navBellHtml(unread) {
+  const n = Number(unread) || 0;
+  const badge = n > 0 ? `<span class="nav-note-badge" aria-hidden="true">${n > 9 ? "9+" : n}</span>` : "";
+  const label = n > 0 ? `Notifications (${n} unread)` : "Notifications";
+  return `<a class="nav-bell" href="${pageHref("notifications")}" title="${label}" aria-label="${label}">${uiIcon("bell", 20)}${badge}</a>`;
+}
 function navLeftHtml() {
   const k = navPageKey();
-  // Show Deliveries when beta-gated OR already on the page (avoids flash / missing active state).
-  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries" || k === "basket";
-  let extra = "";
-  if (showDel) {
-    const n = typeof basketCount === "function" ? basketCount() : 0;
-    const delCls = k === "deliveries" ? ' class="nav-active" aria-current="page"' : "";
-    const basketCls = [
-      k === "basket" ? "nav-active" : "",
-      n > 0 ? "has-items" : ""
-    ].filter(Boolean).join(" ");
-    const basketAttrs = (basketCls ? ` class="${basketCls}"` : "") +
-      (k === "basket" ? ' aria-current="page"' : "");
-    extra =
-      `<a href="${pageHref("deliveries")}"${delCls}>Deliveries</a>` +
-      `<a href="${pageHref("basket")}" data-basket-link${basketAttrs}>Basket <span class="nav-basket-count" data-basket-count${n <= 0 ? " hidden" : ""}>${n > 0 ? (n > 99 ? "99+" : n) : ""}</span></a>`;
-  }
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
     `<a href="${pageHref("market")}"${k === "market" ? ' class="nav-active" aria-current="page"' : ""}>Market</a>` +
-    extra +
+    navDeliveryIconsHtml("d") +
     "</span>";
 }
 function navDiscordHtml() {
@@ -498,6 +507,7 @@ function navDiscordHtml() {
     brandHtml() +
     navLeftHtml() +
     '<span class="nav-right">' +
+      navDeliveryIconsHtml("m") +
       navDiscordHtml() +
       '<button type="button" class="nav-menu-btn" id="nav-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-drawer">' +
         '<span class="nav-burger" aria-hidden="true"><span></span><span></span><span></span></span>' +
@@ -2664,16 +2674,12 @@ async function renderNav() {
     let myShopsHref = dashHref;
     let myShopsLabelHtml = esc("My shops");
     drawer += navDrawerUserCard(profile, name, true);
-    try {
-      const unread = await countUnreadNotifications(session.user.id);
-      if (unread > 0) {
-        const dashNotes = pageHref("dashboard", "", "#notifications");
-        rightExtra += `<a class="nav-note-badge" href="${dashNotes}" title="${unread} unread notification${unread === 1 ? "" : "s"}">${unread > 9 ? "9+" : unread}</a>`;
-        myShopsHref = dashNotes;
-        myShopsLabelHtml = `My shops <span class="tag warn">${unread}</span>`;
-      }
-    } catch (e) {}
+    let unread = 0;
+    try { unread = await countUnreadNotifications(session.user.id); } catch (e) {}
+    rightExtra += navDeliveryIconsHtml("m") + navBellHtml(unread);
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
+    drawer += navDrawerLink(pageHref("notifications"), "Notifications", "bell", "",
+      unread > 0 ? `Notifications <span class="tag warn">${unread}</span>` : "Notifications");
     if (canUseDeliveries(profile) || navPageKey() === "deliveries" || navPageKey() === "basket") {
       drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "map");
       const bn = basketCount();
@@ -2716,6 +2722,7 @@ async function renderNav() {
   }
 
   const wasOpen = document.body.classList.contains("nav-menu-open");
+  nav.classList.toggle("nav-logged", !!session);
   nav.innerHTML =
     brandHtml() +
     navLeftHtml() +
