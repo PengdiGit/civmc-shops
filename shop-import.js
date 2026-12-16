@@ -181,8 +181,8 @@ const ShopImport = (function () {
       });
     });
 
-    if (shop && listings.some(l => l.price.item !== "diamond") ) {
-      warnings.push("Some listings are not priced in diamonds. They will be listed, but delivery orders only work for diamond-priced listings.");
+    if (shop && listings.some(l => l.price.item !== "diamond")) {
+      warnings.push("Some listings are not priced in diamonds (barter listings). They will be listed as written.");
     }
     return { errors, warnings, shop, groups, listings };
   }

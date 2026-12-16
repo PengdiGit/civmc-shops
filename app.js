@@ -3206,7 +3206,14 @@ function basketQtyControlHtml(listingId, listing) {
   </span>`;
 }
 /** Delivery pricing tag only when this listing can be ordered (or is diamond + in stock). */
+function deliveryUiAllowed() {
+  // Delivery features are beta-only: use the live profile once known, else the cached nav hint.
+  if (canUseDeliveries(_navProfileForLinks)) return true;
+  const h = typeof readNavHint === "function" ? readNavHint() : null;
+  return !!(h && h.del);
+}
 function listingDeliveryTagHtml(listing, ownerOrShop) {
+  if (!deliveryUiAllowed()) return "";
   if (!listing || listing.is_unknown || listing.timed_out) return "";
   if (!listingPaysDiamonds(listing)) return "";
   if (listingOrderMaxQty(listing) <= 0) return "";
