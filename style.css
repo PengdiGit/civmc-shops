@@ -4177,3 +4177,6 @@ nav a.nav-bell:hover { color: var(--text); border-color: var(--accent); backgrou
   }
   html { scroll-behavior: auto; }
 }
+
+/* in-place repaint (late data arrived): don't replay the entrance animation */
+.shop-grid.no-anim .shop-card { animation: none; }
