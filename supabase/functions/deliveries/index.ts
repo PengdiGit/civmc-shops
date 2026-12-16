@@ -743,6 +743,39 @@ async function recordCourierCoords(
   });
 }
 
+/**
+ * Registered post office (active PICKUP P.O.) within `radius` blocks (X/Z), overworld only.
+ * Returns the closest one or null.
+ */
+async function nearestPostOffice(
+  admin: Admin,
+  x: number,
+  z: number,
+  radius: number,
+  dimension?: string | null
+) {
+  if (dimension && !/overworld$/i.test(dimension)) return null;
+  const { data } = await admin
+    .from("po_boxes")
+    .select("id, code, name, city, x, z")
+    .eq("kind", "PICKUP")
+    .eq("is_active", true);
+  let best: { id: string; code: string; name: string; city: string; distance: number } | null = null;
+  for (const po of data || []) {
+    const d = blocksDistance(x, z, Number(po.x), Number(po.z));
+    if (d <= radius && (!best || d < best.distance)) {
+      best = {
+        id: String(po.id),
+        code: String(po.code),
+        name: String(po.name),
+        city: String(po.city),
+        distance: d,
+      };
+    }
+  }
+  return best;
+}
+
 /** Apply proximity rules for an active job given courier coords. */
 async function applyCourierProximity(
   admin: Admin,
@@ -2029,21 +2062,33 @@ Deno.serve(async (req) => {
 
     if (action === "heartbeat") {
       if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
-      const now = new Date().toISOString();
-      await admin.from("profiles").update({ last_mod_heartbeat_at: now }).eq("id", me.id);
       const x = body.x != null ? Math.trunc(Number(body.x)) : null;
       const y = body.y != null ? Math.trunc(Number(body.y)) : null;
       const z = body.z != null ? Math.trunc(Number(body.z)) : null;
       const dimension = body.dimension ? String(body.dimension) : null;
       const settings = await getSettings(admin);
+      const hasCoords = x != null && z != null && Number.isFinite(x) && Number.isFinite(z);
       const { data: active } = await admin
         .from("deliveries")
         .select("*")
         .eq("courier_id", me.id)
         .in("status", ["CLAIMED", "IN_TRANSIT"]);
-      if (active?.length && x != null && Number.isFinite(x) && Number.isFinite(z)) {
+      const zone = hasCoords
+        ? await nearestPostOffice(admin, x as number, z as number, pickupRadius(settings), dimension)
+        : null;
+
+      // Tracking window = active claimed job OR inside a registered post-office radius.
+      // Outside both, nothing is logged, saved, or used (not even a presence stamp).
+      if (!active?.length && !zone) {
+        return json({ ok: true, tracking: false, active_jobs: 0, reasons: [] });
+      }
+
+      const now = new Date().toISOString();
+      await admin.from("profiles").update({ last_mod_heartbeat_at: now }).eq("id", me.id);
+
+      if (active?.length && hasCoords) {
         for (const d of active) {
-          await applyCourierProximity(admin, d, x, y ?? 64, z, settings);
+          await applyCourierProximity(admin, d, x as number, y ?? 64, z as number, settings);
         }
       } else if (active?.length && x != null) {
         const rows = active.map((d) => ({
@@ -2057,7 +2102,30 @@ Deno.serve(async (req) => {
         }));
         await admin.from("telemetry_logs").insert(rows);
       }
-      return json({ ok: true, active_jobs: active?.length || 0 });
+      if (zone && !active?.length) {
+        await admin.from("telemetry_logs").insert({
+          delivery_id: null,
+          courier_id: me.id,
+          event_type: "PING",
+          x,
+          y,
+          z,
+          dimension,
+          payload_json: { reason: "PO_ZONE", po_id: zone.id, po_code: zone.code, distance: zone.distance },
+        });
+      }
+      const reasons: string[] = [];
+      if (active?.length) reasons.push("JOB");
+      if (zone) reasons.push("PO_ZONE");
+      return json({
+        ok: true,
+        tracking: true,
+        active_jobs: active?.length || 0,
+        reasons,
+        po_zone: zone
+          ? { id: zone.id, code: zone.code, name: zone.name, city: zone.city, distance: zone.distance }
+          : null,
+      });
     }
 
     /** Discord / test harness: username signal codes 1 / 2 / 3 coords */
@@ -2110,15 +2178,42 @@ Deno.serve(async (req) => {
       if (!["PING", "INVENTORY_DIFF", "ITEM_DROP"].includes(eventType)) {
         return json({ error: "Bad event_type." }, 400);
       }
+      const tx = body.x != null ? Math.trunc(Number(body.x)) : null;
+      const ty = body.y != null ? Math.trunc(Number(body.y)) : null;
+      const tz = body.z != null ? Math.trunc(Number(body.z)) : null;
+      const tdim = body.dimension ? String(body.dimension) : null;
+      const { data: activeJobs } = await admin
+        .from("deliveries")
+        .select("id")
+        .eq("courier_id", me.id)
+        .in("status", ["CLAIMED", "IN_TRANSIT"]);
+      let deliveryId: string | null = body.delivery_id ? String(body.delivery_id) : null;
+      if (deliveryId && !(activeJobs || []).some((j) => String(j.id) === deliveryId)) deliveryId = null;
+      if (!deliveryId && activeJobs?.length) deliveryId = String(activeJobs[0].id);
+      let zone: Awaited<ReturnType<typeof nearestPostOffice>> = null;
+      if (!deliveryId && tx != null && tz != null && Number.isFinite(tx) && Number.isFinite(tz)) {
+        const settings = await getSettings(admin);
+        zone = await nearestPostOffice(admin, tx, tz, pickupRadius(settings), tdim);
+      }
+      // Same gate as heartbeat: only keep telemetry during a job or inside a post-office radius.
+      if (!deliveryId && !zone) return json({ ok: true, ignored: true });
+      const payload = (body.payload_json && typeof body.payload_json === "object"
+        ? { ...(body.payload_json as Record<string, unknown>) }
+        : {}) as Record<string, unknown>;
+      if (zone) {
+        payload.reason = "PO_ZONE";
+        payload.po_id = zone.id;
+        payload.po_code = zone.code;
+      }
       const { error } = await admin.from("telemetry_logs").insert({
-        delivery_id: body.delivery_id ? String(body.delivery_id) : null,
+        delivery_id: deliveryId,
         courier_id: me.id,
         event_type: eventType,
-        x: body.x != null ? Math.trunc(Number(body.x)) : null,
-        y: body.y != null ? Math.trunc(Number(body.y)) : null,
-        z: body.z != null ? Math.trunc(Number(body.z)) : null,
-        dimension: body.dimension ? String(body.dimension) : null,
-        payload_json: body.payload_json ?? null,
+        x: tx,
+        y: ty,
+        z: tz,
+        dimension: tdim,
+        payload_json: Object.keys(payload).length ? payload : null,
       });
       if (error) return json({ error: error.message }, 400);
       await admin.from("profiles").update({ last_mod_heartbeat_at: new Date().toISOString() }).eq("id", me.id);
