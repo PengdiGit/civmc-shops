@@ -13,7 +13,9 @@
 <meta property="og:url" content="https://civshops.pengworld.net/market/">
 <meta property="og:image" content="https://civshops.pengworld.net/Minecraft_Items/diamond.png">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="../style.css?v=47">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=48">
 </head>
 <body class="market-page">
 <nav id="nav"></nav>
@@ -110,7 +112,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=67"></script>
+<script src="../app.js?v=68"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -309,6 +311,16 @@ function findHref(mode, item) {
   return "../home/?" + q.toString();
 }
 
+let _marketHistP = null;
+function warmMarketHistory() {
+  if (!_marketHistP) {
+    // Promise.resolve runs the lazy query builder once so every await shares the same response.
+    _marketHistP = Promise.resolve(sb.from("market_history").select("day, item, side, median")
+      .eq("side", "sell").order("day", { ascending: false }).limit(400));
+  }
+  return _marketHistP;
+}
+
 async function loadSparks() {
   sparkByItem = {};
   const since = new Date(Date.now() - 30 * DAYMS).toISOString().slice(0, 10);
@@ -377,7 +389,10 @@ async function load() {
   const prefs = loadMarketFilterPrefs();
   includeUnknownMarket = !!prefs.includeUnknown;
   updateMarketFilterChrome();
-  try { await sb.rpc("take_market_snapshot"); } catch (e) {}
+  // One parallel wave: the core tables plus the crowd-scanned unknowns, sparkline and intel history.
+  const unknownP = loadUnknownListings();
+  const sparksP = loadSparks();
+  warmMarketHistory();
   const [{ data: shops }, { data: listings }, { data: profiles }] = await Promise.all([
     sb.from("shops").select("id, nation, city, timed_out, archived, is_open, owner_id"),
     sb.from("listings").select("*"),
@@ -386,15 +401,17 @@ async function load() {
   allShops = shops || [];
   allListings = listings || [];
   allProfiles = profiles || [];
-  await loadUnknownListings();
+  await unknownP;
   const ps = new URLSearchParams(location.search);
   const urlNation = ps.get("nation") || "";
   const urlCity = ps.get("city") || "";
   if (urlNation && allShops.some(s => placeEquals(s.nation, urlNation))) nationEl.value = urlNation;
   fillPlaceOptions();
   if (urlCity && allShops.some(s => placeFilterMatch(s, urlCity, nationEl.value))) cityEl.value = urlCity;
-  await loadSparks();
+  await sparksP;
   await recompute();
+  // Daily snapshot is housekeeping; never make the page wait for it.
+  sb.rpc("take_market_snapshot").then(() => {}, () => {});
   const psItem = new URLSearchParams(location.search);
   const want = psItem.get("item");
   if (want && byItem[want]) openItem(want, { enchant: psItem.get("enchant") || undefined });
@@ -415,8 +432,7 @@ async function renderIntel() {
     return { i, m, ratio: m.high / m.low };
   }).filter(Boolean).sort((a, b) => b.ratio - a.ratio).slice(0, 6);
 
-  const { data: hist } = await sb.from("market_history").select("day, item, side, median")
-    .eq("side", "sell").order("day", { ascending: false }).limit(400);
+  const { data: hist } = await warmMarketHistory();
   const weekAgo = Date.now() - 7 * DAYMS;
   const older = {};
   (hist || []).forEach(h => {
