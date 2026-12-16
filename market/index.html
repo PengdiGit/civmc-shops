@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=54">
+<link rel="stylesheet" href="../style.css?v=56">
 </head>
 <body class="market-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -44,8 +44,8 @@
         <span>Filters</span>
         <span class="find-filter-badge" id="market-filter-badge" hidden>0</span>
       </button>
-      <span class="meta">Show</span>
-      <select id="unit" aria-label="Price unit"><option value="1">diamonds per item</option><option value="64">diamonds per stack (64)</option></select>
+      <span class="market-unit"><label class="meta" for="unit">Show</label>
+      <select id="unit" aria-label="Price unit"><option value="1">diamonds per item</option><option value="64">diamonds per stack (64)</option></select></span>
     </div>
   </div>
   <div class="msg" id="msg"></div>
@@ -113,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=76"></script>
+<script src="../app.js?v=77"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
