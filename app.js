@@ -3962,6 +3962,23 @@ async function ignoreOwnerAlert(alert) {
   const { error } = await sb.from("listings").update(patch).eq("id", alert.listing.id);
   return { error: error ? error.message : null };
 }
+/** Ignore every alert at once (same effect as pressing Ignore on each). */
+async function ignoreAllOwnerAlerts(alerts) {
+  const list = (alerts || []).filter(a => a && a.listing);
+  if (!list.length) return { error: null, count: 0 };
+  const now = new Date().toISOString();
+  const staleIds = [...new Set(list.filter(a => a.kind === "stale").map(a => a.listing.id))];
+  const priceIds = [...new Set(list.filter(a => a.kind !== "stale").map(a => a.listing.id))];
+  if (staleIds.length) {
+    const r = await sb.from("listings").update({ stale_acked_at: now }).in("id", staleIds);
+    if (r.error) return { error: r.error.message };
+  }
+  if (priceIds.length) {
+    const r = await sb.from("listings").update({ price_alert_acked_at: now }).in("id", priceIds);
+    if (r.error) return { error: r.error.message };
+  }
+  return { error: null, count: list.length };
+}
 function alertsEnabled(profile) {
   return !(profile && profile.alerts_enabled === false);
 }
