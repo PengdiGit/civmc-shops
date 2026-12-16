@@ -166,6 +166,7 @@ async function main() {
     listingsByShop.get(k).push(l);
   }
 
+  const sitemap = ["/home/", "/market/", "/shops/"].map((u) => SITE + u);
   let shopN = 0;
   let listingN = 0;
   for (const s of visible) {
@@ -194,6 +195,7 @@ async function main() {
       image,
       authorName: ownerName,
     }));
+    sitemap.push(landerUrl);
     shopN++;
 
     const shopListings = listingsByShop.get(Number(s.id)) || [];
@@ -273,6 +275,12 @@ async function main() {
     }));
     profN++;
   }
+
+  await writeFile(
+    join(ROOT, "sitemap.xml"),
+    '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      sitemap.map((u) => "  <url><loc>" + esc(u) + "</loc></url>").join("\n") + "\n</urlset>\n",
+  );
 
   console.log(
     "Generated OG landers: " + shopN + " shops → shops/{slug}/, " +

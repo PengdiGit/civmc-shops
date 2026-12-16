@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /moderation/
+Disallow: /logs/
+Disallow: /deliveries/
+Disallow: /basket/
+Sitemap: https://civshops.pengworld.net/sitemap.xml

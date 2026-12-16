@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Profile - CivShops</title>
 <meta name="description" content="CivMC trader profile on CivShops.">
@@ -15,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=53">
+<link rel="stylesheet" href="../style.css?v=54">
 </head>
 <body class="profile-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -81,7 +82,7 @@
       <label>Profile picture</label>
       <p class="meta" id="picnote" style="margin:0 0 6px"></p>
       <div class="row" id="picrow">
-        <input type="file" id="picfile" accept="image/png,image/jpeg,image/webp">
+        <input type="file" id="picfile" aria-label="Profile picture" accept="image/png,image/jpeg,image/webp">
         <button id="savepic">Upload picture</button>
         <button id="usehead">Use my Minecraft head</button>
       </div>
@@ -112,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=75"></script>
+<script src="../app.js?v=76"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");

@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=53">
+<link rel="stylesheet" href="../style.css?v=54">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -96,7 +97,7 @@
     <div class="row">
       <span id="s-iconprev"></span>
       <button type="button" id="s-pick-icon">Use an item as the icon</button>
-      <input type="file" id="s-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" id="s-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       <button type="button" id="s-clear-icon" data-ico="x" title="Clear icon" aria-label="Clear icon" hidden></button>
     </div>
     <p class="meta" style="margin:4px 0 0">Upload overrides the item icon. Default is a chest.</p>
@@ -119,7 +120,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=75"></script>
+<script src="../app.js?v=76"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -441,7 +442,7 @@ function panelHtml(s) {
     <div class="row">
       <span class="p-iconprev">${iconPrev}</span>
       <button type="button" data-act="pick-icon">Use an item as the icon</button>
-      <input type="file" class="p-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" class="p-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       ${s.icon_path ? iconBtn("trash", { danger: true, title: "Remove uploaded picture", attrs: 'data-act="remove-pic"' }) : ""}
     </div>
     <p class="meta" style="margin:4px 0 0">An uploaded picture is used instead of the item icon. With neither, your shop gets a chest.</p>

@@ -27,7 +27,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A shops profile/ || true
+          git add -A shops profile/ sitemap.xml || true
           # Keep SPA entrypoints; only landers + nested folders are expected to change
           if git diff --staged --quiet; then
             echo "No OG lander changes"
