@@ -210,7 +210,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=63"></script>
+<script src="../app.js?v=64"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -414,6 +414,13 @@ function deliveryAllIn(d) {
   }
   return payout + pfa;
 }
+/** Stage 3: pickup AND drop-off visited in game. Non-courier owner self-delivery can't be tracked. */
+function canFinishNow(d) {
+  if (!d) return false;
+  if (d.self_delivery && !(me && me.is_courier)) return true;
+  if (me && me.is_head && !iAmCourierOn(d)) return true;
+  return !!(d.pickup_arrived_at && d.dropoff_arrived_at);
+}
 function canClaimJob(d) {
   if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
   // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
@@ -427,9 +434,15 @@ function jobActionsHtml(d, opts) {
     actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
   }
   if ((iAmCourierOn(d) || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
-    actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
-    if (Number(d.item_cost) > 0) {
-      actions += `<button type="button" class="small" data-act="finish-partial" data-id="${d.id}" title="Store had less stock than ordered">Short stock…</button>`;
+    const ready = canFinishNow(d);
+    if (ready) {
+      actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
+      if (Number(d.item_cost) > 0) {
+        actions += `<button type="button" class="small" data-act="finish-partial" data-id="${d.id}" title="Store had less stock than ordered">Short stock…</button>`;
+      }
+    } else {
+      const need = !d.pickup_arrived_at ? "pickup" : "drop-off";
+      actions += `<button type="button" class="primary small" disabled title="Reach the ${need} in game (within 150 blocks, CivShops mod running) to unlock Finish">Finish locked · reach ${need}</button>`;
     }
   }
   if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {

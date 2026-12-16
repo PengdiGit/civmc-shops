@@ -419,10 +419,11 @@ async function notifyUser(
 ) {
   if (!profileId) return;
   try {
+    const jobMatch = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(body);
     await admin.from("notifications").insert({
       user_id: profileId,
       type: "delivery",
-      payload: { title, body },
+      payload: jobMatch ? { title, body, job_id: jobMatch[0].toLowerCase() } : { title, body },
     });
   } catch (_) {
     /* ignore notify failures */
@@ -1658,6 +1659,26 @@ Deno.serve(async (req) => {
         return json({ error: "Job cannot be finished from this status." }, 400);
       }
 
+      // Stage 3 gate: you must have been at the pickup AND the drop-off in game (within the
+      // arrival radius, verified by the mod's tracking). Owner self-delivery by a non-courier
+      // can't be tracked, so it is exempt. Head admins can force-finish stuck jobs.
+      const { data: gateCourier } = await admin
+        .from("profiles")
+        .select("is_courier")
+        .eq("id", d.courier_id)
+        .maybeSingle();
+      const needsStage3 = !(d.self_delivery && !gateCourier?.is_courier);
+      const headForce = !!me.is_head && body.force === true;
+      if (needsStage3 && !headForce && !(d.pickup_arrived_at && d.dropoff_arrived_at)) {
+        const missing = !d.pickup_arrived_at ? "the pickup" : "the drop-off";
+        return json({
+          error: `You can’t finish yet — reach ${missing} in game (within 150 blocks, with the CivShops mod running) first.`,
+          stage_required: 3,
+          pickup_arrived: !!d.pickup_arrived_at,
+          dropoff_arrived: !!d.dropoff_arrived_at,
+        }, 400);
+      }
+
       const itemCost = Number(d.item_cost) || 0;
       const orderQty = d.order_quantity != null ? Math.floor(Number(d.order_quantity)) : null;
       let fulfilledItemCost = itemCost;
@@ -2061,7 +2082,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "heartbeat") {
-      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      // Only listed couriers are ever tracked.
+      if (!me.is_courier) return json({ error: "Couriers only." }, 403);
       const x = body.x != null ? Math.trunc(Number(body.x)) : null;
       const y = body.y != null ? Math.trunc(Number(body.y)) : null;
       const z = body.z != null ? Math.trunc(Number(body.z)) : null;
@@ -2173,7 +2195,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "telemetry") {
-      if (!me.is_courier && !me.is_head) return json({ error: "Couriers only." }, 403);
+      if (!me.is_courier) return json({ error: "Couriers only." }, 403);
       const eventType = String(body.event_type || "");
       if (!["PING", "INVENTORY_DIFF", "ITEM_DROP"].includes(eventType)) {
         return json({ error: "Bad event_type." }, 400);
