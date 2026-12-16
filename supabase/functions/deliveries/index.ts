@@ -981,6 +981,23 @@ async function buildPoVisits(
   return out;
 }
 
+function logItemKey(id: unknown) {
+  return String(id || "").replace(/^.*[:.]/, "").replace(/_/g, " ").toLowerCase().trim();
+}
+
+/** Does an inventory scan payload contain the item (substring or exact), at least minCount in total? */
+function inventoryMatch(payload: unknown, q: string, exact: boolean, minCount: number) {
+  const items = (payload as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return null;
+  const matched = (items as Array<Record<string, unknown>>).filter((it) => {
+    const k = logItemKey(it.id);
+    return exact ? k === q : k.includes(q);
+  });
+  const total = matched.reduce((sum, it) => sum + (Number(it.count) || 1), 0);
+  if (!matched.length || total < minCount) return null;
+  return { total, slots: matched.map((it) => Number(it.slot)), items: matched };
+}
+
 /** Apply proximity rules for an active job given courier coords. */
 async function applyCourierProximity(
   admin: Admin,
@@ -2550,6 +2567,102 @@ Deno.serve(async (req) => {
         radius: pickupRadius(settings),
       });
       return json({ visits: visits.slice(0, 300), from: fromIso, to: toIso, radius: pickupRadius(settings) });
+    }
+
+    if (action === "logs_search") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const settings = await getSettings(admin);
+      const radius = pickupRadius(settings);
+      const courierId = body.courier_id ? String(body.courier_id) : null;
+      const toIso = body.to ? String(body.to) : new Date().toISOString();
+      const fromIso = body.from ? String(body.from) : new Date(Date.parse(toIso) - 7 * 86400_000).toISOString();
+      const before = body.before ? String(body.before) : null;
+      const limit = Math.min(300, Math.max(1, Math.floor(Number(body.limit) || 100)));
+      const nearPo = body.near_po === true;
+      const q = String(body.contains || "").toLowerCase().replace(/^minecraft:/, "").replace(/_/g, " ").trim();
+      const exact = body.exact === true;
+      const minCount = Math.max(1, Math.floor(Number(body.min_count) || 1));
+      const allowed = new Set(["PING", "INVENTORY_DIFF", "ITEM_DROP", "JOB"]);
+      let wanted: string[] = (Array.isArray(body.types) && body.types.length ? body.types.map(String) : ["INVENTORY_DIFF", "ITEM_DROP", "JOB"])
+        .filter((t: string) => allowed.has(t));
+      // Item-content search only makes sense for inventory scans.
+      if (q) wanted = wanted.filter((t) => t === "INVENTORY_DIFF");
+      if (!wanted.length) return json({ events: [], has_more: false, total_scanned: 0 });
+
+      const pos = await activePostOffices(admin);
+      const poById: Record<string, PoLite> = Object.fromEntries(pos.map((p) => [p.id, p]));
+      let results: Array<Record<string, unknown>> = [];
+      let scanned = 0;
+
+      if (nearPo) {
+        const visits = await buildPoVisits(admin, { courierId, fromIso, toIso, radius });
+        for (const v of visits) {
+          for (const e of v.events) {
+            const ev = e as Record<string, unknown>;
+            if (!wanted.includes(String(ev.type))) continue;
+            scanned++;
+            let m: ReturnType<typeof inventoryMatch> = null;
+            if (q) {
+              m = inventoryMatch(ev.payload, q, exact, minCount);
+              if (!m) continue;
+            }
+            results.push({
+              ...ev,
+              courier_id: v.courier_id,
+              player: v.player,
+              po_code: v.po.code,
+              visit: { start: v.start, end: v.end },
+              match: m,
+            });
+          }
+        }
+      } else {
+        const tele = wanted.filter((t) => t !== "JOB");
+        if (tele.length) {
+          let tq = admin
+            .from("telemetry_logs")
+            .select("*")
+            .in("event_type", tele)
+            .gte("created_at", fromIso)
+            .lte("created_at", toIso)
+            .order("created_at", { ascending: false })
+            .limit(q ? 5000 : limit * 3);
+          if (courierId) tq = tq.eq("courier_id", courierId);
+          if (before) tq = tq.lt("created_at", before);
+          if (q) tq = tq.ilike("payload_json->>items", `%${q.replace(/ /g, "_").replace(/[%,]/g, "")}%`);
+          const { data, error: sErr } = await tq;
+          if (sErr) return json({ error: sErr.message }, 400);
+          for (const r of (data || []) as LogRow[]) {
+            scanned++;
+            let m: ReturnType<typeof inventoryMatch> = null;
+            if (q) {
+              m = inventoryMatch(r.payload_json, q, exact, minCount);
+              if (!m) continue;
+            }
+            results.push({ ...shapeLogRow(r, poById), courier_id: r.courier_id, match: m });
+          }
+        }
+        if (wanted.includes("JOB")) {
+          const cids = courierId ? [courierId] : [...new Set(results.map((r) => String(r.courier_id)))];
+          let jobCourierIds = cids;
+          if (!courierId) {
+            const { data: cs } = await admin.rpc("courier_log_summary");
+            jobCourierIds = ((cs || []) as Array<Record<string, unknown>>).map((r) => String(r.courier_id));
+          }
+          const jobs = await jobEventsFor(admin, jobCourierIds, fromIso, toIso);
+          for (const e of jobs) {
+            if (before && String(e.created_at) >= before) continue;
+            results.push({ id: e.id, t: e.created_at, type: "JOB", label: e.label, delivery_id: e.delivery_id, courier_id: e.courier_id });
+          }
+        }
+      }
+
+      results.sort((a, b) => Date.parse(String(b.t)) - Date.parse(String(a.t)));
+      const hasMore = results.length > limit;
+      results = results.slice(0, limit);
+      const names = await profileNames(admin, results.map((r) => String(r.courier_id)));
+      for (const r of results) r.player = names[String(r.courier_id)] || r.player || null;
+      return json({ events: results, has_more: hasMore, total_scanned: scanned, from: fromIso, to: toIso, radius });
     }
 
     if (action === "logs_other") {
