@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CivShops</title>
 <meta name="description" content="Find shops on CivMC, compare diamond prices, and browse the live market on CivShops.">
@@ -18,10 +19,10 @@
 <meta name="twitter:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=56">
 </head>
 <body class="find-page">
-<nav id="nav"></nav>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <header class="find-board">
     <div class="find-board-top">
@@ -45,18 +46,18 @@
     </div>
     <div class="stickybar find-board-search">
       <div class="row find-command-row">
-        <select id="mode">
+        <select id="mode" aria-label="Search mode">
           <option value="sell" selected>Who is selling</option>
           <option value="want">Who is buying</option>
           <option value="shop">Shop name</option>
           <option value="enchant">Enchants</option>
         </select>
-        <input type="search" id="q" list="items" placeholder="diamond" autocomplete="off">
+        <input type="search" id="q" aria-label="Search" list="items" placeholder="diamond" autocomplete="off">
         <input type="search" id="enchant-pick" class="find-enchant-pick" placeholder="Search enchantsâ€¦" autocomplete="off" hidden aria-label="Search enchantments">
         <button class="primary" id="go">Search</button>
         <span class="find-sort">
           <span class="meta">Sort</span>
-          <select id="sort"></select>
+          <select id="sort" aria-label="Sort results"></select>
         </span>
         <button type="button" class="find-filter-btn" id="filter-open" aria-haspopup="dialog" aria-controls="filter-overlay" title="Filters">
           <svg class="find-filter-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
@@ -179,7 +180,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=78"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -984,17 +985,10 @@ async function ensureTipCounts(shops) {
   if (Object.keys(tipCountByShop).length) return;
   try {
     const data = await warmTipVotes();
-    const lidToShop = {};
-    (shops || lastShopRows || []).forEach(s => (s.listings || []).forEach(l => { lidToShop[String(l.id)] = s.id; }));
-    if (!Object.keys(lidToShop).length) {
-      const { data: ls } = await sb.from("listings").select("id, shop_id").limit(2000);
-      (ls || []).forEach(l => { lidToShop[String(l.id)] = l.shop_id; });
-    }
     tipCountByShop = {};
-    (data || []).forEach(v => {
-      const sid = lidToShop[String(v.listing_id)];
-      if (sid == null) return;
-      tipCountByShop[String(sid)] = (tipCountByShop[String(sid)] || 0) + 1;
+    (data || []).forEach(r => {
+      if (r.shop_id == null) return;
+      tipCountByShop[String(r.shop_id)] = Number(r.votes) || 0;
     });
   } catch (e) { tipCountByShop = tipCountByShop || {}; }
 }

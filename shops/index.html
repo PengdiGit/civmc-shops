@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shop - CivShops</title>
 <meta name="description" content="Shop page on CivShops — listings, reviews, and location.">
@@ -15,14 +16,14 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=56">
 </head>
 <body class="shop-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero shop-storefront">
     <div class="shop-hero-bar">
-      <a class="back" href="../home/">&larr; Back to search</a>
+      <a class="back" href="/home/" data-page="home">&larr; Back to search</a>
       <div class="action-cluster shop-hero-actions" id="shop-actions">
         <button type="button" class="small shop-jump-feedback" data-act="jump-feedback" title="Jump to reviews and comments">Reviews &amp; comments</button>
         <button type="button" id="favbtn" class="icon-btn" data-act="fav" hidden title="Favourite this shop" aria-label="Favourite this shop" data-ico="star"></button>
@@ -44,8 +45,8 @@
     <div class="shop-catalog-main">
       <div class="shop-filter" id="listingfilter" hidden>
         <div class="row">
-          <input type="search" id="lq" placeholder="Filter listings in this shop..." style="flex:1;min-width:160px">
-          <select id="lstock">
+          <input type="search" id="lq" aria-label="Filter listings in this shop" placeholder="Filter listings in this shop..." style="flex:1;min-width:160px">
+          <select id="lstock" aria-label="Filter by stock">
             <option value="all" selected>All listings</option>
             <option value="in">In stock only</option>
             <option value="hide">Hide out of stock</option>
@@ -91,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=78"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -137,7 +138,7 @@ let reviewCache = [];
 let reviewSort = "newest";
 let shopSlugChoices = null;
 
-const verifyHelp = () => `Connect Discord and Minecraft first. <a href="../verify/">Verify here</a>.`;
+const verifyHelp = () => `Connect Discord and Minecraft first. <a href="${pageHref("verify")}">Verify here</a>.`;
 
 function paintFavBtn() {
   const fb = document.getElementById("favbtn");
@@ -613,7 +614,7 @@ async function loadReviews(staff, isOwner) {
         <label class="meta" style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
           <input type="checkbox" id="rtraded"> I traded here
         </label>
-        <textarea id="rbody" maxlength="500" placeholder="What was it like trading here? (optional, 500 characters max)"></textarea>
+        <textarea id="rbody" aria-label="Review text" maxlength="500" placeholder="What was it like trading here? (optional, 500 characters max)"></textarea>
         <button class="primary" data-act="post-review">Post review</button>
       </div>`;
   }
@@ -626,8 +627,8 @@ document.getElementById("rsort").addEventListener("change", () => {
 
 function composerHtml(parent, placeholder) {
   return `<div class="composer" data-parent="${parent || ""}">
-    <textarea maxlength="500" placeholder="${esc(placeholder)}"></textarea>
-    <div class="row"><input type="file" accept="image/png,image/jpeg,image/webp"><button class="primary small" data-act="post">Post</button></div>
+    <textarea maxlength="500" aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}"></textarea>
+    <div class="row"><input type="file" aria-label="Attach a picture" accept="image/png,image/jpeg,image/webp"><button class="primary small" data-act="post">Post</button></div>
   </div>`;
 }
 
@@ -994,7 +995,7 @@ async function boot() {
     history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
   }
 }
-boot();
+boot().finally(pageReady);
 </script>
 </body>
 </html>

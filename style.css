@@ -656,7 +656,7 @@ a.card { display: block; color: inherit; text-decoration: none; }
 }
 .shop-card .meta-line {
   margin-top: 0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal; overflow-wrap: anywhere;
 }
 .shop-card-actions { margin-top: 4px; padding-top: 0; }
 .cardrow { display: flex; gap: 12px; align-items: center; }
@@ -4022,7 +4022,7 @@ a[data-basket-link].has-items{color:var(--accent)}
 @media (max-width: 640px) {
   /* nav: when Deliveries / Basket links are present they wrap onto their own
      row instead of pushing the Discord + menu buttons off-screen */
-  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; }
+  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
   nav.nav-logged .brand { order: 1; }
   nav.nav-logged .nav-right { order: 2; }
   nav.nav-logged .nav-left {
@@ -4201,3 +4201,50 @@ a.nav-drawer-card-link:hover, a.nav-drawer-card-link:focus-visible {
 }
 a.nav-drawer-card-link:hover::after { color: var(--accent); }
 a.nav-drawer-card-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Hide async-filled pages until their first render so content does not jump; the animation is a failsafe. */
+main.is-loading { min-height: 70vh; }
+main.is-loading > * { visibility: hidden; animation: reveal-failsafe 0s 4s forwards; }
+@keyframes reveal-failsafe { to { visibility: visible; } }
+
+/* Comfortable tap targets on phones (desktop unchanged). */
+@media (max-width: 640px) {
+  a.back, a.maplink, .profile-follower-count, .collapse-toggle, .chip-btn, .intel-card .rowline a {
+    display: inline-flex; align-items: center; min-height: 40px;
+  }
+  nav .brand { position: relative; }
+  nav .brand::before { content: ""; position: absolute; inset: -10px -6px; }
+  button.tag.ok, button.tag.bad { min-height: 36px; }
+  a.small { min-height: 36px; display: inline-flex; align-items: center; }
+}
+
+/* Phone Find: search first, extras (Share, Favourites, coords) in a compact row below it. */
+@media (max-width: 640px) {
+  .find-board { display: flex; flex-direction: column; }
+  .find-board-top { display: contents; }
+  .find-hero-copy { order: 1; padding: 16px 16px 6px; }
+  .find-hero-copy .sub { display: none; }
+  .find-board .find-directory-ad { order: 2; margin: 0 16px; }
+  .find-board-search { order: 3; }
+  .find-board-side {
+    order: 4; flex-direction: row; flex-wrap: wrap; align-items: center;
+    width: auto; justify-self: stretch; gap: 8px; padding: 10px 14px 14px;
+  }
+  .find-board-side > #find-share, .find-board-side > .btn-favourites { flex: 1 1 40%; min-height: 40px; }
+  .find-board-side .find-loc { flex: 1 1 100%; flex-direction: row; align-items: center; gap: 10px; }
+  .find-board-side .find-loc-inputs { flex: 1; display: flex; }
+  .find-board-side .find-loc-label { white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  .find-board-side .find-loc-inputs { flex-direction: row !important; }
+  .find-board-side .find-loc-inputs input { flex: 1; width: auto; }
+}
+@media (max-width: 640px) {
+  .find-board-side .find-loc { min-width: 0; }
+  .find-board-side .find-loc-inputs { min-width: 0; }
+  .find-board-side .find-loc-inputs input { min-width: 0; flex: 1 1 0; }
+}
+
+.market-unit { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.owner-alerts-actions { display: inline-flex; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.owner-alerts-toggle { margin-top: 8px; }

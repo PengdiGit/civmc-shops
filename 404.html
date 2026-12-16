@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CivShops</title>
+<title>Page not found - CivShops</title>
 <meta name="robots" content="noindex">
 <script>
 (function () {
@@ -40,12 +40,17 @@
     return;
   }
 
-  location.replace(base + "/home/" + hash);
+  var legacy = path.match(/^\/([a-z]+)\.html$/);
+  var known = { home: 1, market: 1, dashboard: 1, profile: 1, shops: 1, settings: 1, login: 1, signup: 1, verify: 1, favourites: 1, import: 1, notifications: 1, deliveries: 1, basket: 1, admin: 1, moderation: 1 };
+  if (path === "/" || path === "") { location.replace(base + "/home/" + hash); return; }
+  if (legacy && known[legacy[1]]) { location.replace(base + "/" + legacy[1] + "/" + params.toString().replace(/^(.)/, "?$1") + hash); return; }
+  document.addEventListener("DOMContentLoaded", function () { document.getElementById("nf").hidden = false; });
 })();
 </script>
 </head>
 <body style="font-family:system-ui,sans-serif;background:#1a1c18;color:#e8eadf;padding:24px">
-<p><a id="fallback" href="/home/" style="color:#7fb35a">CivShops</a></p>
+<div id="nf" hidden><h1 style="margin:0 0 8px">Page not found</h1><p>That page does not exist or has moved.</p></div>
+<p><a id="fallback" href="/home/" style="color:#7fb35a">Back to CivShops</a></p>
 <script>
 document.getElementById("fallback").href = (location.pathname.indexOf("/civmc-shops") === 0 ? "/civmc-shops" : "") + "/home/";
 </script>

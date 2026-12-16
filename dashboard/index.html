@@ -2,15 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=56">
 </head>
 <body class="dash-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero">
     <span class="page-eyebrow">Workshop</span>
     <h1>My shops <span class="owner-alert-badge" id="alert-badge" hidden></span></h1>
@@ -96,7 +97,7 @@
     <div class="row">
       <span id="s-iconprev"></span>
       <button type="button" id="s-pick-icon">Use an item as the icon</button>
-      <input type="file" id="s-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" id="s-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       <button type="button" id="s-clear-icon" data-ico="x" title="Clear icon" aria-label="Clear icon" hidden></button>
     </div>
     <p class="meta" style="margin:4px 0 0">Upload overrides the item icon. Default is a chest.</p>
@@ -119,7 +120,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=78"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -184,7 +185,9 @@ async function loadMarketForAlerts() {
   } catch (e) {}
 }
 
+let lastAlertShops = [];
 function paintOwnerAlerts(shops) {
+  lastAlertShops = shops;
   const box = document.getElementById("owner-alerts");
   const badge = document.getElementById("alert-badge");
   if (!alertsEnabled(me && me.profile)) {
@@ -206,17 +209,25 @@ function paintOwnerAlerts(shops) {
   box.hidden = false;
   const kindTag = k => k === "stale" ? "warn" : k === "overprice" ? "bad" : "warn";
   const kindLabel = k => k === "stale" ? "stale" : k === "overprice" ? "price" : "restock";
+  const ALERT_PREVIEW = 3;
+  const shown = alertsExpanded ? ownerAlertList : ownerAlertList.slice(0, ALERT_PREVIEW);
   box.innerHTML = `<div class="owner-alerts-head"><b>Owner alerts</b>
     <span class="meta">${ownerAlertList.length} need attention</span>
-    <button type="button" class="small" data-act="ignore-all-alerts" title="Ignore every alert below">Ignore all</button>
-    <a class="small" href="../settings/">Settings</a></div>` +
-    ownerAlertList.map((a, i) => `<div class="owner-alert" data-alert="${i}">
+    <span class="owner-alerts-actions">
+      <button type="button" class="small" data-act="ignore-all-alerts" title="Ignore every alert below">Ignore all</button>
+      <a class="small" href="../settings/">Settings</a>
+    </span></div>` +
+    shown.map((a, i) => `<div class="owner-alert" data-alert="${i}">
       <span class="tag ${kindTag(a.kind)}">${kindLabel(a.kind)}</span>
       <span class="owner-alert-body"><a href="${shopPath(a.shop, { listing: a.listing.id })}">${esc(a.shop.name)}</a>
         \u00b7 ${esc(a.text)}</span>
       <button type="button" class="small" data-act="ignore-alert" data-i="${i}">Ignore</button>
-    </div>`).join("");
+    </div>`).join("") +
+    (ownerAlertList.length > ALERT_PREVIEW
+      ? `<button type="button" class="small owner-alerts-toggle" data-act="toggle-alerts">${alertsExpanded ? "Show fewer" : "Show all " + ownerAlertList.length}</button>`
+      : "");
 }
+let alertsExpanded = false;
 
 function salePanelHtml(s) {
   if (shopSaleActive(s)) {
@@ -441,7 +452,7 @@ function panelHtml(s) {
     <div class="row">
       <span class="p-iconprev">${iconPrev}</span>
       <button type="button" data-act="pick-icon">Use an item as the icon</button>
-      <input type="file" class="p-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" class="p-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       ${s.icon_path ? iconBtn("trash", { danger: true, title: "Remove uploaded picture", attrs: 'data-act="remove-pic"' }) : ""}
     </div>
     <p class="meta" style="margin:4px 0 0">An uploaded picture is used instead of the item icon. With neither, your shop gets a chest.</p>
@@ -1331,6 +1342,8 @@ document.getElementById("owner-alerts").addEventListener("click", async e => {
     render();
     return;
   }
+  const tog = e.target.closest("[data-act=toggle-alerts]");
+  if (tog) { alertsExpanded = !alertsExpanded; paintOwnerAlerts(lastAlertShops); return; }
   const btn = e.target.closest("[data-act=ignore-alert]");
   if (!btn) return;
   const a = ownerAlertList[Number(btn.dataset.i)];
@@ -1939,7 +1952,7 @@ document.getElementById("shops").addEventListener("focusout", async e => {
   });
 });
 
-load();
+load().finally(pageReady);
 </script>
 </body>
 </html>

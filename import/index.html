@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import a shop - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=56">
 <style>
   .imp-step { margin-top:18px; }
   .imp-step h2 { display:flex; align-items:center; gap:10px; font-size:1.1rem; margin:0 0 8px; }
@@ -27,7 +28,7 @@
 </style>
 </head>
 <body>
-<nav id="nav"></nav>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <header class="page-hero">
     <span class="page-eyebrow">Shop owners</span>
@@ -53,7 +54,7 @@
         <button type="button" class="small" id="copy-gem">Copy instructions</button>
         <a class="small" href="gem-instructions.txt" download="civshops-skill-instructions.txt">Download .txt</a>
       </div>
-      <textarea class="imp-box" id="gem-text" readonly></textarea>
+      <textarea class="imp-box" id="gem-text" aria-label="Skill instructions to copy" readonly></textarea>
     </details>
   </section>
 
@@ -67,11 +68,11 @@
     <h2><span class="imp-num">3</span> Upload it</h2>
     <div class="imp-drop" id="drop">
       <p style="margin:0 0 8px">Drop your <b>.json</b> file here, or</p>
-      <input type="file" id="file" accept=".json,.txt,application/json,text/plain">
+      <input type="file" id="file" aria-label="Import file" accept=".json,.txt,application/json,text/plain">
     </div>
     <details style="margin-top:10px">
       <summary class="meta" style="cursor:pointer">...or paste the JSON instead</summary>
-      <textarea class="imp-box" id="paste" placeholder='{ "civshops_import": 1, "shop": { ... }, "listings": [ ... ] }' style="margin-top:8px"></textarea>
+      <textarea class="imp-box" id="paste" aria-label="Pasted import JSON" placeholder='{ "civshops_import": 1, "shop": { ... }, "listings": [ ... ] }' style="margin-top:8px"></textarea>
       <div style="margin-top:8px"><button type="button" class="small" id="check-paste">Check pasted JSON</button></div>
     </details>
   </section>
@@ -92,7 +93,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=78"></script>
 <script src="../shop-import.js?v=3"></script>
 <script>
 (function () {

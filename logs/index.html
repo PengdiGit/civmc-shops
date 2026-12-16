@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Logs - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=56">
 <style>
   .logs-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 12px; }
   .logs-tabs button.on { border-color:var(--accent); color:var(--accent); }
@@ -67,7 +68,7 @@
 </style>
 </head>
 <body class="admin-page">
-<nav id="nav"></nav>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <header class="mod-hero">
     <div class="mod-hero-copy">
@@ -90,7 +91,7 @@
   <section id="tab-players">
     <div class="logs-split">
       <div>
-        <input id="player-filter" type="search" placeholder="Filter players…" autocomplete="off" style="width:100%;margin-bottom:8px">
+        <input id="player-filter" aria-label="Filter players" type="search" placeholder="Filter players…" autocomplete="off" style="width:100%;margin-bottom:8px">
         <div class="logs-players" id="players"></div>
       </div>
       <div>
@@ -176,7 +177,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=72"></script>
+<script src="../app.js?v=78"></script>
 <script>
 (function () {
 const msg = document.getElementById("msg");
