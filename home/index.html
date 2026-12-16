@@ -18,7 +18,7 @@
 <meta name="twitter:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=48">
+<link rel="stylesheet" href="../style.css?v=49">
 </head>
 <body class="find-page">
 <nav id="nav"></nav>
@@ -179,7 +179,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=68"></script>
+<script src="../app.js?v=69"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -957,13 +957,28 @@ async function paintShopResults(all) {
   setMsg(msg, (note ? note.trim() : ""));
   setResultCount(data.length, totalBeforeFilters, "shop");
   results.className = "shop-grid";
-  const hist = await loadHonestyHistory(data.map(s => s.id));
-  results.innerHTML = data.map(s => shopCardHtml(s, {
-    listingCount: (s.listings || []).length,
-    honestyHtml: honestyBadge(s.listings, hist[String(s.id)]),
-    distText: sortSel.value === "close" ? distText(s, h) : ""
-  })).join("");
+  // Show the cards right away; the honesty sparkline history is a slow extra query, so if it isn't
+  // back within a moment, draw without it and fill the badges in when it arrives.
+  const histP = loadHonestyHistory(data.map(s => s.id));
+  const seq = ++shopPaintSeq;
+  const draw = hist => {
+    results.innerHTML = data.map(s => shopCardHtml(s, {
+      listingCount: (s.listings || []).length,
+      honestyHtml: honestyBadge(s.listings, hist[String(s.id)]),
+      distText: sortSel.value === "close" ? distText(s, h) : ""
+    })).join("");
+  };
+  const early = await Promise.race([histP, new Promise(r => setTimeout(() => r(null), 120))]);
+  draw(early || {});
+  if (!early) {
+    histP.then(late => {
+      if (seq !== shopPaintSeq) return; // a newer search replaced these cards
+      results.classList.add("no-anim");
+      draw(late);
+    });
+  }
 }
+let shopPaintSeq = 0;
 
 async function ensureTipCounts(shops) {
   if (Object.keys(tipCountByShop).length) return;
@@ -1008,7 +1023,12 @@ async function showShops(term) {
   if (error) { setMsg(msg, "Couldn't load shops: " + error.message, "err"); return; }
   const data = (all || []).filter(s => shopListedPublicly(s, s.profiles));
   shopNameCache = data.map(s => s.name).filter(Boolean);
-  await ensureTipCounts(data);
+  // Tip counts only feed the "featured" ordering; don't hold the whole list for them.
+  const tipsP = ensureTipCounts(data);
+  if (sortSel.value === "featured") {
+    const tipsDone = await Promise.race([tipsP.then(() => true), new Promise(r => setTimeout(() => r(false), 250))]);
+    if (!tipsDone) tipsP.then(() => { if (sortSel.value === "featured" && results.classList.contains("shop-grid")) paintShopResults(data); });
+  }
   if (!data.length && !activeFilterCount()) {
     setMsg(msg, "");
     setResultCount(null);
