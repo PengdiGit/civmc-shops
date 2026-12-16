@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deliveries - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=45">
+<link rel="stylesheet" href="../style.css?v=46">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -79,6 +79,19 @@
   #dropoff-custom[hidden], #pickup-custom[hidden],
   #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden],
   #panel-detail[hidden], #tabs[hidden] { display:none !important; }
+  @media (max-width:560px) {
+    .del-tabs button { min-height:40px; }
+    .del-card { padding:12px; }
+    .del-card-main { grid-template-columns:auto minmax(0,1fr); gap:10px 12px; }
+    .del-card-body { min-width:0; overflow-wrap:anywhere; }
+    .del-card-pay { min-width:3.8rem; }
+    .del-card-actions > * { min-height:40px; }
+    .del-detail { padding:14px; }
+    .del-detail dl { grid-template-columns:minmax(0,1fr); gap:0; }
+    .del-detail dt { margin-top:10px; font-size:.85rem; }
+    .del-detail dd { overflow-wrap:anywhere; }
+    .del-detail-actions > * { min-height:40px; }
+  }
 </style>
 </head>
 <body class="settings-page">

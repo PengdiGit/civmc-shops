@@ -4014,3 +4014,82 @@ a[data-basket-link].has-items{color:var(--accent)}
 .basket-job-quote{padding:10px 0;border-top:1px solid var(--line)}
 .basket-job-quote:first-child{border-top:0;padding-top:0}
 .basket-page .page-hero{margin-bottom:14px}
+
+/* =====================================================================
+   Phone layout fixes (<= 720px). Desktop (>= 721px) is intentionally
+   untouched: every rule below lives inside a max-width media query.
+   ===================================================================== */
+@media (max-width: 640px) {
+  /* nav: when Deliveries / Basket links are present they wrap onto their own
+     row instead of pushing the Discord + menu buttons off-screen */
+  nav:has(.nav-left > a:nth-child(3)) { flex-wrap: wrap; row-gap: 6px; }
+  nav:has(.nav-left > a:nth-child(3)) .brand { order: 1; }
+  nav:has(.nav-left > a:nth-child(3)) .nav-right { order: 2; }
+  nav:has(.nav-left > a:nth-child(3)) .nav-left {
+    order: 3; flex: 1 1 100%; gap: 2px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  nav .nav-left::-webkit-scrollbar { display: none; }
+  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 9px; }
+}
+@media (max-width: 420px) {
+  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 6px; font-size: .9rem; }
+}
+@media (max-width: 340px) {
+  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 4px; font-size: .86rem; }
+}
+@media (max-width: 720px) {
+  /* long usernames / shop names never push the page wider than the screen */
+  h1, h2, h3, .profile-hero h1, .facts dd { overflow-wrap: anywhere; }
+  img, video, canvas { max-width: 100%; }
+
+  /* tap targets */
+  .icon-btn { width: 40px; height: 40px; }
+  button.small, a.button.small { min-height: 40px; }
+  .basket-qty-btn { min-width: 40px; }
+  .basket-qty-input, .bk-qty.basket-qty-input { min-height: 40px; }
+
+  /* action clusters / button rows can wrap and right-align instead of clipping */
+  .action-cluster { max-width: 100%; }
+  input[type="file"] { max-width: 100%; }
+
+  .shop-grid, .find-page .shop-grid { grid-template-columns: minmax(0, 1fr); }
+  .shop-card { min-width: 0; }
+
+  /* shop cards: let the stats line wrap so the honesty badge is not clipped */
+  .shop-card .meta-line:not(.owner-line) { white-space: normal; text-overflow: clip; }
+  .compare-tray { max-height: 60vh; max-height: 60dvh; overflow-y: auto; }
+
+  /* modals fit the viewport and scroll internally */
+  .modal { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; }
+  .ui-modal-actions { flex-wrap: wrap; }
+  .modal [style*="grid-template-columns"] > *,
+  [style*="grid-template-columns:1fr 1fr 1fr"] > * { min-width: 0; }
+  [style*="grid-template-columns:1fr 1fr 1fr"] input,
+  .modal [style*="grid-template-columns"] input { min-width: 0; width: 100%; box-sizing: border-box; }
+
+  /* admin directory-ad editor */
+  .directory-ad-admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .directory-ad-admin-grid > * { min-width: 0; }
+  .directory-ad-form .field-inline { flex: 1 1 140px; min-width: 0; }
+
+  /* dashboard listing editor: give the fields more room */
+  body.dash-page .dash-drag-handle { width: 26px; }
+  body.dash-page .dash-listing-row { padding-right: 10px; }
+  body.dash-page .dash-listing-stock-col label.meta { margin-top: 0; }
+}
+@media (max-width: 560px) {
+  /* profile header: actions sit in their own row, text gets the full width */
+  .profile-hero, .profile-hero:has(#toggledit:not([hidden])) { padding: 14px; }
+  .profile-hero > .profile-hero-actions {
+    position: static; grid-column: 1 / -1; order: -1; justify-self: end;
+  }
+  body.fav-page .shop-grid, .profile-shop-grid { grid-template-columns: minmax(0, 1fr); }
+  .profile-hero-identity { max-width: none; }
+  .facts { grid-template-columns: max-content minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .profile-hero, .profile-hero:has(#toggledit:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .profile-hero-avcol { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .profile-hero-avcol .profile-follow-btn { width: auto; flex: 1 1 120px; }
+}
