@@ -4022,7 +4022,7 @@ a[data-basket-link].has-items{color:var(--accent)}
 @media (max-width: 640px) {
   /* nav: when Deliveries / Basket links are present they wrap onto their own
      row instead of pushing the Discord + menu buttons off-screen */
-  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; }
+  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
   nav.nav-logged .brand { order: 1; }
   nav.nav-logged .nav-right { order: 2; }
   nav.nav-logged .nav-left {
@@ -4201,3 +4201,8 @@ a.nav-drawer-card-link:hover, a.nav-drawer-card-link:focus-visible {
 }
 a.nav-drawer-card-link:hover::after { color: var(--accent); }
 a.nav-drawer-card-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Hide async-filled pages until their first render so content does not jump; the animation is a failsafe. */
+main.is-loading { min-height: 70vh; }
+main.is-loading > * { visibility: hidden; animation: reveal-failsafe 0s 4s forwards; }
+@keyframes reveal-failsafe { to { visibility: visible; } }

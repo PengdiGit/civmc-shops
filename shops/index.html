@@ -15,11 +15,11 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=53">
 </head>
 <body class="shop-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero shop-storefront">
     <div class="shop-hero-bar">
       <a class="back" href="/home/" data-page="home">&larr; Back to search</a>
@@ -91,7 +91,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=73"></script>
+<script src="../app.js?v=75"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -994,7 +994,7 @@ async function boot() {
     history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
   }
 }
-boot();
+boot().finally(pageReady);
 </script>
 </body>
 </html>

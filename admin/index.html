@@ -6,11 +6,11 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=53">
 </head>
 <body class="admin-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="mod-hero">
     <div class="mod-hero-copy">
       <span class="mod-eyebrow">Control room</span>
@@ -386,7 +386,7 @@
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=73"></script>
+<script src="../app.js?v=75"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -1324,7 +1324,7 @@ document.getElementById("form").addEventListener("submit", async e => {
   render();
 });
 
-load();
+load().finally(pageReady);
 </script>
 </body>
 </html>

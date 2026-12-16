@@ -6,11 +6,11 @@
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=51">
+<link rel="stylesheet" href="../style.css?v=53">
 </head>
 <body class="dash-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero">
     <span class="page-eyebrow">Workshop</span>
     <h1>My shops <span class="owner-alert-badge" id="alert-badge" hidden></span></h1>
@@ -119,7 +119,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=73"></script>
+<script src="../app.js?v=75"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -1939,7 +1939,7 @@ document.getElementById("shops").addEventListener("focusout", async e => {
   });
 });
 
-load();
+load().finally(pageReady);
 </script>
 </body>
 </html>

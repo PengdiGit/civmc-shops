@@ -538,6 +538,8 @@ function saveNavHint(uid, del, unread, drawer) {
   if (hint) {
     _navProfileForLinks = { deliveries_beta: !!hint.del };
     nav.classList.add("nav-logged");
+  } else {
+    nav.classList.remove("nav-logged");
   }
   nav.innerHTML =
     brandHtml() +
@@ -4409,3 +4411,8 @@ function resolvePageLinks(root) {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => resolvePageLinks());
 else resolvePageLinks();
+
+function pageReady() {
+  const m = document.querySelector("main.is-loading");
+  if (m) m.classList.remove("is-loading");
+}
