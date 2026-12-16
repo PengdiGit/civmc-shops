@@ -4022,21 +4022,21 @@ a[data-basket-link].has-items{color:var(--accent)}
 @media (max-width: 640px) {
   /* nav: when Deliveries / Basket links are present they wrap onto their own
      row instead of pushing the Discord + menu buttons off-screen */
-  nav:has(.nav-left > a:nth-child(3)) { flex-wrap: wrap; row-gap: 6px; }
-  nav:has(.nav-left > a:nth-child(3)) .brand { order: 1; }
-  nav:has(.nav-left > a:nth-child(3)) .nav-right { order: 2; }
-  nav:has(.nav-left > a:nth-child(3)) .nav-left {
+  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; }
+  nav.nav-logged .brand { order: 1; }
+  nav.nav-logged .nav-right { order: 2; }
+  nav.nav-logged .nav-left {
     order: 3; flex: 1 1 100%; gap: 2px;
     overflow-x: auto; scrollbar-width: none;
   }
   nav .nav-left::-webkit-scrollbar { display: none; }
-  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 9px; }
+  nav.nav-logged .nav-left > a { padding: 8px 9px; }
 }
 @media (max-width: 420px) {
-  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 6px; font-size: .9rem; }
+  nav.nav-logged .nav-left > a { padding: 8px 6px; font-size: .9rem; }
 }
 @media (max-width: 340px) {
-  nav:has(.nav-left > a:nth-child(3)) .nav-left > a { padding: 8px 4px; font-size: .86rem; }
+  nav.nav-logged .nav-left > a { padding: 8px 4px; font-size: .86rem; }
 }
 @media (max-width: 720px) {
   /* long usernames / shop names never push the page wider than the screen */
@@ -4092,4 +4092,48 @@ a[data-basket-link].has-items{color:var(--accent)}
   .profile-hero, .profile-hero:has(#toggledit:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
   .profile-hero-avcol { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .profile-hero-avcol .profile-follow-btn { width: auto; flex: 1 1 120px; }
+}
+
+/* =====================================================================
+   Nav icons: notification bell, Deliveries (truck) and Basket icons.
+   Desktop: Deliveries + Basket icons sit in the left links where the text links were.
+   Phone (<= 640px): they move to the top row of buttons next to the bell.
+   ===================================================================== */
+nav .nav-left > a.nav-ic {
+  display: inline-flex; align-items: center; justify-content: center;
+  position: relative; padding: 6px 10px;
+}
+nav a.nav-ic .ui-ico, .nav-bell .ui-ico { display: block; }
+.nav-ic-badge {
+  position: absolute; top: -3px; right: -3px;
+  min-width: 1.05rem; height: 1.05rem; padding: 0 4px; box-sizing: border-box;
+  border-radius: 999px; font-size: .66rem; font-weight: 700; line-height: 1.05rem; text-align: center;
+  background: var(--accent); color: var(--btn-on-accent, #12150f);
+}
+.nav-ic-badge[hidden] { display: none; }
+nav a.nav-ic-m { display: none; }
+.nav-bell {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px;
+  border: 1px solid var(--line); color: var(--text); text-decoration: none;
+}
+nav a.nav-bell:hover { color: var(--text); border-color: var(--accent); background: rgba(127, 179, 90, .08); }
+.nav-bell .nav-note-badge {
+  position: absolute; top: -7px; right: -7px; margin: 0;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+@media (max-width: 640px) {
+  nav .nav-left > a.nav-ic-d { display: none; }
+  nav a.nav-ic-m {
+    display: inline-flex; align-items: center; justify-content: center; position: relative;
+    width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px;
+    border: 1px solid var(--line); color: var(--text);
+  }
+  nav a.nav-ic-m.nav-active { border-color: var(--accent); color: var(--accent); }
+  nav a.nav-ic-m.has-items { color: var(--accent); }
+  nav .nav-right { gap: 6px; }
+  .nav-bell { width: 36px; height: 36px; }
+}
+@media (max-width: 360px) {
+  nav .brand-text { display: none; }
 }
