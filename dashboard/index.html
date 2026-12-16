@@ -65,6 +65,7 @@
 
   <div class="dash-new-shop-bar">
     <button type="button" class="dash-new-shop-toggle" id="toggle-new-shop" data-ico="plus">New shop</button>
+    <a class="small" id="import-shop-link" href="../import/" title="Upload a file made with the Gemini helper to create a shop and all its listings at once" style="margin-left:8px">Import from file</a>
   </div>
   <div class="dash-new-shop-wrap" id="newshop-wrap" hidden>
   <h2>New shop</h2>
@@ -116,7 +117,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=66"></script>
+<script src="../app.js?v=67"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -241,6 +242,8 @@ function setNewShopOpen(open) {
   if (!wrap || !toggle) return;
   wrap.hidden = !open;
   toggle.hidden = open;
+  const impLink = document.getElementById("import-shop-link");
+  if (impLink) impLink.hidden = open;
   if (open) {
     const name = document.getElementById("s-name");
     if (name && !name.disabled) name.focus();
