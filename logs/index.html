@@ -41,6 +41,14 @@
   .inv-gap { height:8px; }
   .inv-label { font-size:.7rem; color:var(--dim); margin:0 0 3px; text-transform:uppercase; letter-spacing:.05em; }
   .inv-slot { position:relative; width:36px; height:36px; border:1px solid color-mix(in srgb, var(--line) 80%, #fff 6%); border-radius:3px; background:color-mix(in srgb, var(--bg) 80%, #000); }
+  .inv-slot.hit { outline:2px solid var(--accent); outline-offset:-1px; background:color-mix(in srgb, var(--accent) 22%, var(--bg)); }
+  .srch-form { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px 14px; align-items:end; margin:10px 0; }
+  .srch-form label { display:flex; flex-direction:column; gap:4px; font-size:.78rem; color:var(--dim); }
+  .srch-form input, .srch-form select { width:100%; box-sizing:border-box; }
+  .srch-form .chk { flex-direction:row; align-items:center; gap:8px; font-size:.9rem; color:var(--text); }
+  .srch-quick { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 4px; }
+  .srch-quick input { flex:1 1 320px; min-width:0; }
+  .srch-by { font-weight:600; }
   .inv-slot img { position:absolute; inset:3px; width:30px; height:30px; image-rendering:pixelated; object-fit:contain; }
   .inv-slot .q { position:absolute; right:2px; bottom:0; font-size:.72rem; font-weight:700; color:#fff; text-shadow:1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
   .inv-slot .fb { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.7rem; color:var(--dim); }
@@ -71,6 +79,7 @@
 
   <div class="logs-tabs" id="tabs" role="tablist">
     <button type="button" class="small on" data-tab="players">Players</button>
+    <button type="button" class="small" data-tab="search">Search</button>
     <button type="button" class="small" data-tab="visits">Post office visits</button>
     <button type="button" class="small" data-tab="warnings">Warnings</button>
     <button type="button" class="small" data-tab="unmodded">Unmodded sessions</button>
@@ -95,6 +104,50 @@
         <div style="margin-top:12px"><button type="button" class="small" id="more-events" hidden>Load older</button></div>
       </div>
     </div>
+  </section>
+
+  <section id="tab-search" hidden>
+    <p class="meta">Find logs by type, time and what was in an inventory. Type a query or fill in the form.</p>
+    <div class="srch-quick">
+      <input id="q-quick" type="text" placeholder="Type: Near PO   Time: 5pm UTC 26 December - 7pm UTC 26 December   Contains: Diamond" autocomplete="off">
+      <button type="button" class="small primary" id="q-run-quick">Search</button>
+    </div>
+    <div class="srch-form">
+      <label>Type
+        <select id="q-type">
+          <option value="any">Any</option>
+          <option value="INVENTORY_DIFF">Inventory scan</option>
+          <option value="ITEM_DROP">Item drop</option>
+          <option value="JOB">Job milestone</option>
+          <option value="PING">Position</option>
+          <option value="near_po">Near PO (anything near a post office)</option>
+        </select>
+      </label>
+      <label>Player
+        <select id="q-player"><option value="">All players</option></select>
+      </label>
+      <label>From
+        <input id="q-from" type="datetime-local">
+      </label>
+      <label>To
+        <input id="q-to" type="datetime-local">
+      </label>
+      <label>Times are in
+        <select id="q-tz"><option value="utc" selected>UTC</option><option value="local">My local time</option></select>
+      </label>
+      <label>Contains (item in inventory)
+        <input id="q-contains" type="text" placeholder="e.g. diamond" autocomplete="off">
+      </label>
+      <label>At least
+        <input id="q-min" type="number" min="1" step="1" placeholder="any amount">
+      </label>
+      <label class="chk"><input id="q-exact" type="checkbox"> Exact item only <span class="meta">(diamond, not diamond pickaxe)</span></label>
+      <label class="chk"><input id="q-near" type="checkbox"> Only while near a post office</label>
+      <div><button type="button" class="small primary" id="q-run">Search logs</button> <button type="button" class="small" id="q-clear">Clear</button></div>
+    </div>
+    <p class="meta" id="q-summary"></p>
+    <div id="q-results"></div>
+    <div style="margin-top:12px"><button type="button" class="small" id="q-more" hidden>Load older</button></div>
   </section>
 
   <section id="tab-visits" hidden>
@@ -155,24 +208,24 @@ function itemKey(id) {
   const m = /([a-z0-9_]+)$/i.exec(String(id || ""));
   return m ? m[1].toLowerCase() : "";
 }
-function slotHtml(it, label) {
+function slotHtml(it, label, hit) {
   if (!it) return `<div class="inv-slot" title="${esc(label || "empty")}"></div>`;
   const nm = itemKey(it.id).replace(/_/g, " ");
   const q = Number(it.count) > 1 ? `<span class="q">${Number(it.count)}</span>` : "";
-  return `<div class="inv-slot" title="${esc(nm)} ×${Number(it.count) || 1} (slot ${Number(it.slot)})">
+  return `<div class="inv-slot${hit ? " hit" : ""}" title="${esc(nm)} ×${Number(it.count) || 1} (slot ${Number(it.slot)})">
     <span class="fb">${esc(nm.slice(0, 2))}</span>
     <img src="${esc(itemImg(nm))}" alt="" onload="this.previousElementSibling.remove()" onerror="this.remove()">${q}</div>`;
 }
-function inventoryHtml(payload) {
+function inventoryHtml(payload, hits) {
   const items = (payload && Array.isArray(payload.items)) ? payload.items : [];
   const bySlot = new Map(items.map(i => [Number(i.slot), i]));
   const grid = (from, to) => {
     let h = "";
-    for (let s = from; s <= to; s++) h += slotHtml(bySlot.get(s), "empty slot " + s);
+    for (let s = from; s <= to; s++) h += slotHtml(bySlot.get(s), "empty slot " + s, hits && hits.has(s));
     return h;
   };
   // Player inventory slots: 0-8 hotbar, 9-35 main, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand
-  const armor = [39, 38, 37, 36].map(s => slotHtml(bySlot.get(s), "armor slot " + s)).join("");
+  const armor = [39, 38, 37, 36].map(s => slotHtml(bySlot.get(s), "armor slot " + s, hits && hits.has(s))).join("");
   const nonempty = payload && payload.nonempty != null ? payload.nonempty : items.length;
   return `<div class="inv-wrap">
     <div class="inv-top">
@@ -184,7 +237,7 @@ function inventoryHtml(payload) {
         <p class="inv-label">Hotbar</p>
         <div class="inv-grid">${grid(0, 8)}</div>
       </div>
-      <div><p class="inv-label">Off-hand</p><div class="inv-col">${slotHtml(bySlot.get(40), "off-hand")}</div></div>
+      <div><p class="inv-label">Off-hand</p><div class="inv-col">${slotHtml(bySlot.get(40), "off-hand", hits && hits.has(40))}</div></div>
     </div>
   </div>`;
 }
@@ -205,10 +258,12 @@ function eventBody(e, openInv) {
     const p = e.payload || {};
     const n = p.nonempty != null ? p.nonempty : (Array.isArray(p.items) ? p.items.length : 0);
     const how = p.periodic ? "periodic scan" : "closed an inventory/chest";
-    const id = "inv-" + String(e.id).replace(/[^a-z0-9]/gi, "");
-    return `<div class="what"><b>Inventory scan</b> · ${n} stack${n === 1 ? "" : "s"} <span class="meta">(${how})</span>
+    const id = "inv-" + String(e.id).replace(/[^a-z0-9]/gi, "") + (e.match ? "s" : "");
+    const hits = e.match ? new Set(e.match.slots || []) : null;
+    const matchNote = e.match ? ` <span class="tag t-job" title="Items matching your search">${e.match.total} matching</span>` : "";
+    return `<div class="what"><b>Inventory scan</b> · ${n} stack${n === 1 ? "" : "s"}${matchNote} <span class="meta">(${how})</span>
       <button type="button" class="small" data-inv-toggle="${id}" style="margin-left:6px">${openInv ? "Hide" : "Show"} inventory</button>
-      ${locHtml}<div id="${id}" ${openInv ? "" : "hidden"}>${inventoryHtml(p)}</div></div>`;
+      ${locHtml}<div id="${id}" ${openInv ? "" : "hidden"}>${inventoryHtml(p, hits)}</div></div>`;
   }
   if (e.type === "ITEM_DROP") return `<div class="what"><b>Dropped an item</b>${locHtml}</div>`;
   if (e.type === "JOB") return `<div class="what"><b>${esc(e.label || "Job event")}</b>${locHtml}</div>`;
@@ -251,6 +306,7 @@ async function loadPlayers() {
   players = r.data.players || [];
   renderPlayers();
   fillVisitPlayers();
+  fillSearchPlayers();
   const open = r.data.open_warnings || 0;
   document.querySelector('[data-tab="warnings"]').textContent = open ? `Warnings (${open})` : "Warnings";
 }
@@ -366,6 +422,189 @@ async function loadOther(kind, boxId) {
       <td>${x.resolved ? "resolved" : "open"}</td></tr>`).join("") + `</tbody></table>`;
 }
 
+/* ---- search ---- */
+const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+let searchEvents = [];
+let searchHasMore = false;
+let searchQuery = null;
+
+function fillSearchPlayers() {
+  const sel = document.getElementById("q-player");
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">All players</option>` + players.map(p =>
+    `<option value="${esc(p.courier_id)}">${esc(pname(p.player))}</option>`).join("");
+  sel.value = cur;
+}
+function pad2(n) { return String(n).padStart(2, "0"); }
+/** datetime-local string -> ISO instant, interpreting it as UTC or local per the selector. */
+function inputToIso(v) {
+  if (!v) return null;
+  const utc = document.getElementById("q-tz").value === "utc";
+  const d = utc ? new Date(v + ":00Z") : new Date(v);
+  return isNaN(d) ? null : d.toISOString();
+}
+function dateToInput(d) {
+  const utc = document.getElementById("q-tz").value === "utc";
+  return utc
+    ? `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
+    : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+/** "5pm UTC 26 December" / "26 Dec 17:00" / "2026-12-26 17:00" -> {y,m,d,h,min} (any part may be null). */
+function parseWhen(str) {
+  const t = String(str || "").trim().toLowerCase();
+  const out = { y: null, m: null, d: null, h: null, min: 0, utc: /\b(utc|gmt|z)\b/.test(t), local: /\blocal\b/.test(t) };
+  let m = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  if (m) { out.y = +m[1]; out.m = +m[2] - 1; out.d = +m[3]; }
+  else {
+    m = /(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})(?:\s+(\d{4}))?/.exec(t);
+    let mi = m ? MONTHS.findIndex(x => x.startsWith(m[2].slice(0, 3))) : -1;
+    if (m && mi >= 0) { out.d = +m[1]; out.m = mi; if (m[3]) out.y = +m[3]; }
+    else {
+      m = /([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/.exec(t);
+      mi = m ? MONTHS.findIndex(x => x.startsWith(m[1].slice(0, 3))) : -1;
+      if (m && mi >= 0) { out.d = +m[2]; out.m = mi; if (m[3]) out.y = +m[3]; }
+    }
+  }
+  const tm = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/.exec(t) || /\b(\d{1,2}):(\d{2})\b()/.exec(t);
+  if (tm) {
+    let h = +tm[1];
+    if (tm[3] === "pm" && h < 12) h += 12;
+    if (tm[3] === "am" && h === 12) h = 0;
+    out.h = h; out.min = tm[2] ? +tm[2] : 0;
+  }
+  return out;
+}
+function parseQuick(str) {
+  const re = /\b(type|time|contains|player|min|exact)\s*:/ig;
+  const marks = [];
+  let m;
+  while ((m = re.exec(str))) marks.push({ key: m[1].toLowerCase(), at: m.index, end: re.lastIndex });
+  const f = {};
+  marks.forEach((mk, i) => { f[mk.key] = str.slice(mk.end, i + 1 < marks.length ? marks[i + 1].at : undefined).trim(); });
+  return f;
+}
+function applyQuick(str) {
+  const f = parseQuick(str);
+  const notes = [];
+  if (f.type) {
+    const t = f.type.toLowerCase();
+    const sel = document.getElementById("q-type");
+    if (/near|po|post/.test(t)) sel.value = "near_po";
+    else if (/inv/.test(t)) sel.value = "INVENTORY_DIFF";
+    else if (/drop/.test(t)) sel.value = "ITEM_DROP";
+    else if (/job|milestone/.test(t)) sel.value = "JOB";
+    else if (/pos|ping|loc/.test(t)) sel.value = "PING";
+    else if (/any|all/.test(t)) sel.value = "any";
+    else notes.push(`Unknown type "${f.type}".`);
+  }
+  if (f.time) {
+    const parts = f.time.split(/\s+(?:-|–|—|to|until)\s+/i);
+    const a = parseWhen(parts[0]);
+    const b = parts[1] ? parseWhen(parts[1]) : null;
+    const now = new Date();
+    const fill = (w, base) => {
+      const y = w.y ?? base?.y ?? now.getUTCFullYear();
+      const mo = w.m ?? base?.m, d = w.d ?? base?.d;
+      if (mo == null || d == null) return null;
+      return { y, mo, d, h: w.h ?? 0, min: w.min ?? 0 };
+    };
+    const A = fill(a, null);
+    const B = b ? fill(b, a.m != null ? { y: A && A.y, m: a.m, d: a.d } : null) : null;
+    if (a.local) document.getElementById("q-tz").value = "local"; else if (a.utc || (b && b.utc)) document.getElementById("q-tz").value = "utc";
+    const toInput = x => `${x.y}-${pad2(x.mo + 1)}-${pad2(x.d)}T${pad2(x.h)}:${pad2(x.min)}`;
+    if (A) {
+      document.getElementById("q-from").value = toInput(A);
+      if (B) document.getElementById("q-to").value = toInput(B);
+      else { const e = new Date(Date.UTC(A.y, A.mo, A.d, A.h + 1, A.min)); document.getElementById("q-to").value = dateToInput(e); }
+    } else notes.push(`Couldn't read the time "${f.time}". Use the From / To boxes.`);
+  }
+  if (f.contains != null && f.contains !== "") document.getElementById("q-contains").value = f.contains.replace(/["']/g, "");
+  if (f.min) document.getElementById("q-min").value = parseInt(f.min, 10) || "";
+  if (f.exact) document.getElementById("q-exact").checked = /^(y|yes|true|1)/i.test(f.exact);
+  if (f.player) {
+    const want = f.player.toLowerCase();
+    const hit = players.find(p => pname(p.player).toLowerCase() === want || String(p.player?.mc_username || "").toLowerCase() === want);
+    if (hit) document.getElementById("q-player").value = hit.courier_id; else notes.push(`No logged player called "${f.player}".`);
+  }
+  return notes;
+}
+function readSearch() {
+  const type = document.getElementById("q-type").value;
+  const nearType = type === "near_po";
+  const types = type === "any" || nearType ? ["INVENTORY_DIFF", "ITEM_DROP", "JOB"] : [type];
+  return {
+    action: "logs_search",
+    courier_id: document.getElementById("q-player").value || null,
+    types,
+    near_po: nearType || document.getElementById("q-near").checked,
+    from: inputToIso(document.getElementById("q-from").value),
+    to: inputToIso(document.getElementById("q-to").value),
+    contains: document.getElementById("q-contains").value.trim(),
+    exact: document.getElementById("q-exact").checked,
+    min_count: Number(document.getElementById("q-min").value) || 1,
+    limit: 100
+  };
+}
+function describeSearch(q) {
+  const bits = [];
+  const type = document.getElementById("q-type");
+  bits.push("Type: " + type.options[type.selectedIndex].text + (q.near_po && type.value !== "near_po" ? " near a PO" : ""));
+  if (q.from || q.to) {
+    const f = t => t ? new Date(t).toISOString().replace("T", " ").replace(/:\d\d\.\d+Z$/, " UTC") : "…";
+    bits.push(`Time: ${f(q.from)} – ${f(q.to)}`);
+  }
+  if (q.contains) bits.push(`Contains: ${q.contains}${q.exact ? " (exact)" : ""}${q.min_count > 1 ? " ≥ " + q.min_count : ""}`);
+  return bits.join("  ·  ");
+}
+function renderSearch() {
+  const box = document.getElementById("q-results");
+  if (!searchEvents.length) { box.innerHTML = `<p class="meta">No logs match.</p>`; document.getElementById("q-more").hidden = true; return; }
+  let html = "", day = "";
+  for (const e of searchEvents) {
+    const d = fmtDate(e.t);
+    if (d !== day) { day = d; html += `<div class="logs-day">${esc(d)}</div>`; }
+    const who = `<div class="srch-by">${esc(pname(e.player))}</div>`;
+    html += `<div class="logs-row" title="${esc(new Date(e.t).toISOString())}">
+      <div class="tm">${esc(fmtTime(e.t))}</div><div class="ty">${typeTag(e)}</div>
+      <div>${who}${eventBody(e, !!e.match)}</div></div>`;
+  }
+  box.innerHTML = html;
+  document.getElementById("q-more").hidden = !searchHasMore;
+}
+async function runSearch(more) {
+  const q = more && searchQuery ? { ...searchQuery } : readSearch();
+  if (!more) searchQuery = q;
+  if (more && searchEvents.length) q.before = searchEvents[searchEvents.length - 1].t;
+  const sum = document.getElementById("q-summary");
+  sum.textContent = "Searching…";
+  const r = await callFn("deliveries", q);
+  if (!r.ok) { sum.textContent = ""; setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "");
+  searchEvents = more ? searchEvents.concat(r.data.events || []) : (r.data.events || []);
+  searchHasMore = !!r.data.has_more;
+  sum.textContent = `${searchEvents.length} result${searchEvents.length === 1 ? "" : "s"}${searchHasMore ? "+" : ""}  ·  ${describeSearch(searchQuery)}`;
+  renderSearch();
+}
+document.getElementById("q-run").onclick = () => runSearch(false);
+document.getElementById("q-more").onclick = () => runSearch(true);
+document.getElementById("q-clear").onclick = () => {
+  ["q-from", "q-to", "q-contains", "q-min", "q-quick"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("q-type").value = "any";
+  document.getElementById("q-player").value = "";
+  document.getElementById("q-exact").checked = false;
+  document.getElementById("q-near").checked = false;
+  searchEvents = []; searchHasMore = false;
+  document.getElementById("q-results").innerHTML = "";
+  document.getElementById("q-summary").textContent = "";
+};
+document.getElementById("q-run-quick").onclick = () => {
+  const notes = applyQuick(document.getElementById("q-quick").value);
+  if (notes.length) setMsg(msg, notes.join(" "), "err"); else setMsg(msg, "");
+  runSearch(false);
+};
+document.getElementById("q-quick").addEventListener("keydown", e => { if (e.key === "Enter") document.getElementById("q-run-quick").click(); });
+["q-contains", "q-min"].forEach(id => document.getElementById(id).addEventListener("keydown", e => { if (e.key === "Enter") runSearch(false); }));
+
 /* ---- tabs ---- */
 const loaded = {};
 document.getElementById("tabs").addEventListener("click", e => {
@@ -373,7 +612,7 @@ document.getElementById("tabs").addEventListener("click", e => {
   if (!b) return;
   const tab = b.dataset.tab;
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
-  ["players", "visits", "warnings", "unmodded"].forEach(t => {
+  ["players", "search", "visits", "warnings", "unmodded"].forEach(t => {
     document.getElementById("tab-" + t).hidden = t !== tab;
   });
   if (!loaded[tab]) {
