@@ -1208,8 +1208,14 @@ async function loadEnchantCatalog(force) {
   if (_enchantCatalog && !force) return _enchantCatalog;
   const extras = [];
   try {
-    const { data } = await sb.from("listings").select("enchants").not("enchants", "is", null).limit(2000);
-    (data || []).forEach(row => parseEnchantTokens(row.enchants).forEach(t => extras.push(t)));
+    let rows = null;
+    const rpc = await sb.rpc("distinct_listing_enchants");
+    if (!rpc.error && Array.isArray(rpc.data)) rows = rpc.data.map(v => (typeof v === "string" ? v : Object.values(v || {})[0]));
+    if (!rows) {
+      const { data } = await sb.from("listings").select("enchants").not("enchants", "is", null).limit(2000);
+      rows = (data || []).map(r => r.enchants);
+    }
+    rows.forEach(e => parseEnchantTokens(e).forEach(t => extras.push(t)));
   } catch (e) {}
   _enchantCatalog = mergeEnchantCatalog(extras);
   return _enchantCatalog;
@@ -1953,7 +1959,7 @@ let _tipVotesAt = 0;
 function warmTipVotes() {
   if (_tipVotesP && Date.now() - _tipVotesAt < 60000) return _tipVotesP;
   _tipVotesAt = Date.now();
-  _tipVotesP = sb.from("tip_votes").select("listing_id").then(r => r.data || [], () => []);
+  _tipVotesP = Promise.resolve(sb.rpc("tip_vote_counts_by_shop")).then(r => (r && !r.error && r.data) ? r.data : null, () => null);
   return _tipVotesP;
 }
 async function loadHonestyHistory(shopIds) {

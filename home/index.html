@@ -180,7 +180,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=77"></script>
+<script src="../app.js?v=78"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -985,17 +985,10 @@ async function ensureTipCounts(shops) {
   if (Object.keys(tipCountByShop).length) return;
   try {
     const data = await warmTipVotes();
-    const lidToShop = {};
-    (shops || lastShopRows || []).forEach(s => (s.listings || []).forEach(l => { lidToShop[String(l.id)] = s.id; }));
-    if (!Object.keys(lidToShop).length) {
-      const { data: ls } = await sb.from("listings").select("id, shop_id").limit(2000);
-      (ls || []).forEach(l => { lidToShop[String(l.id)] = l.shop_id; });
-    }
     tipCountByShop = {};
-    (data || []).forEach(v => {
-      const sid = lidToShop[String(v.listing_id)];
-      if (sid == null) return;
-      tipCountByShop[String(sid)] = (tipCountByShop[String(sid)] || 0) + 1;
+    (data || []).forEach(r => {
+      if (r.shop_id == null) return;
+      tipCountByShop[String(r.shop_id)] = Number(r.votes) || 0;
     });
   } catch (e) { tipCountByShop = tipCountByShop || {}; }
 }
