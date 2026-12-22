@@ -196,6 +196,7 @@ function paintQuote(data) {
     const q = j.quote || {};
     return `<div class="basket-job-quote">
       <div><strong>${esc(j.city)}</strong> · ${esc(kindLabel(j.kind))} · ${j.line_count} item line${j.line_count === 1 ? "" : "s"}</div>
+      ${j.courier_fallback ? `<p class="meta" style="margin:4px 0 0">Under the shop's self-delivery minimum, so a courier delivers this.</p>` : ""}
       <p class="meta" style="margin:4px 0 0">${esc(j.items_summary || "")}</p>
       <p class="meta" style="margin:4px 0 0">Pickup ${esc(j.pickup_city || "—")} · ${esc(j.pickup_label || "")} · (${j.pickup_x}, ${j.pickup_y}, ${j.pickup_z}) · ${q.blocks} blocks</p>
       <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(q.item_cost)} · Delivery ${diamondPayHtml(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA)</span> · <strong>Subtotal ${diamondPayHtml(q.total_charged)}</strong></p>
