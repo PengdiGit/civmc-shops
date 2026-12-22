@@ -79,6 +79,7 @@ type Profile = {
   self_delivery_flat_fee?: number;
   self_delivery_formula_pct?: number;
   auto_stock_all_shops?: boolean;
+  last_mod_heartbeat_at?: string | null;
 };
 
 /** Horizontal (X/Z) distance only — Y is ignored for quotes and proximity. */
@@ -457,6 +458,33 @@ function canUseDeliveries(p: Profile | null) {
 /** Pickup post offices and player delivery requests stay beta until the offices exist. */
 function canUsePostOffices(p: Profile | null) {
   return !!(p && (p.is_head || p.deliveries_beta));
+}
+
+/** Couriers and self-delivery owners must have the mod running. Presence is stamped without coordinates. */
+const MOD_ONLINE_MS = 3 * 60_000;
+
+function modOnline(at: string | null | undefined) {
+  if (!at) return false;
+  const t = new Date(at).getTime();
+  return Number.isFinite(t) && Date.now() - t <= MOD_ONLINE_MS;
+}
+
+function modRequiredResponse() {
+  return json({
+    error: "Open CivMC with the CivShops mod running, then try again.",
+    mod_required: true,
+  }, 403);
+}
+
+async function mayTrackDeliveries(admin: Admin, me: Profile) {
+  if (me.is_courier || me.self_delivery_enabled) return true;
+  const { data } = await admin
+    .from("deliveries")
+    .select("id")
+    .eq("courier_id", me.id)
+    .in("status", ["CLAIMED", "IN_TRANSIT"])
+    .limit(1);
+  return !!(data && data.length);
 }
 
 function siteBase() {
@@ -1224,7 +1252,7 @@ Deno.serve(async (req) => {
   const { data: me } = await admin
     .from("profiles")
     .select(
-      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
     )
     .eq("id", callerAuth.user.id)
     .single();
@@ -2007,6 +2035,7 @@ Deno.serve(async (req) => {
       if (d.self_delivery && !sellerSelf && !me.is_head) {
         return json({ error: "This job is for the shop owner only." }, 403);
       }
+      if (!me.is_head && !modOnline(me.last_mod_heartbeat_at)) return modRequiredResponse();
       // Never claim a job you placed / are receiving / are selling (unless self-delivery owner).
       if (
         !sellerSelf &&
@@ -2058,15 +2087,14 @@ Deno.serve(async (req) => {
       return json({ delivery: updated, tracking: true });
     }
 
-    // Legacy "start" = mark arrived at pickup (auto happens via proximity / Discord code 1).
+    // Legacy "start" used to mark pickup without checking location. Only head can do that now.
     if (action === "start") {
+      if (!me.is_head) {
+        return json({ error: "Reach the pickup in game with the CivShops mod running." }, 403);
+      }
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
-      if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
-      if (!me.is_courier && !me.is_head && !(d.self_delivery && d.seller_id === me.id)) {
-        return json({ error: "Couriers only." }, 403);
-      }
       if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
         return json({ error: "Job is not active." }, 400);
       }
@@ -2086,17 +2114,10 @@ Deno.serve(async (req) => {
         return json({ error: "Job cannot be finished from this status." }, 400);
       }
 
-      // Stage 3 gate: you must have been at the pickup AND the drop-off in game (within the
-      // arrival radius, verified by the mod's tracking). Owner self-delivery by a non-courier
-      // can't be tracked, so it is exempt. Head admins can force-finish stuck jobs.
-      const { data: gateCourier } = await admin
-        .from("profiles")
-        .select("is_courier")
-        .eq("id", d.courier_id)
-        .maybeSingle();
-      const needsStage3 = !(d.self_delivery && !gateCourier?.is_courier);
+      // Stage 3 gate: pickup AND drop-off in game, including shop-owner self-delivery.
+      // The courier or delivering owner must also have the mod running. Head force skips both.
       const headForce = !!me.is_head && body.force === true;
-      if (needsStage3 && !headForce && !(d.pickup_arrived_at && d.dropoff_arrived_at)) {
+      if (!headForce && !(d.pickup_arrived_at && d.dropoff_arrived_at)) {
         const missing = !d.pickup_arrived_at ? "the pickup" : "the drop-off";
         return json({
           error: `You can’t finish yet — reach ${missing} in game (within 150 blocks, with the CivShops mod running) first.`,
@@ -2105,6 +2126,7 @@ Deno.serve(async (req) => {
           dropoff_arrived: !!d.dropoff_arrived_at,
         }, 400);
       }
+      if (!headForce && !modOnline(me.last_mod_heartbeat_at)) return modRequiredResponse();
 
       const itemCost = Number(d.item_cost) || 0;
       const orderQty = d.order_quantity != null ? Math.floor(Number(d.order_quantity)) : null;
@@ -2509,8 +2531,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "heartbeat") {
-      // Only listed couriers are ever tracked.
-      if (!me.is_courier) return json({ error: "Couriers only." }, 403);
+      // Listed couriers and shop owners delivering their own orders may check in.
+      if (!(await mayTrackDeliveries(admin, me))) return json({ error: "Couriers only." }, 403);
       const x = body.x != null ? Math.trunc(Number(body.x)) : null;
       const y = body.y != null ? Math.trunc(Number(body.y)) : null;
       const z = body.z != null ? Math.trunc(Number(body.z)) : null;
@@ -2522,18 +2544,16 @@ Deno.serve(async (req) => {
         .select("*")
         .eq("courier_id", me.id)
         .in("status", ["CLAIMED", "IN_TRANSIT"]);
-      const zone = hasCoords
+      const zone = hasCoords && me.is_courier
         ? await nearestPostOffice(admin, x as number, z as number, pickupRadius(settings), dimension)
         : null;
 
-      // Tracking window = active claimed job OR inside a registered post-office radius.
-      // Outside both, nothing is logged, saved, or used (not even a presence stamp).
-      if (!active?.length && !zone) {
-        return json({ ok: true, tracking: false, active_jobs: 0, reasons: [] });
-      }
-
+      // Presence proves the mod is running. Coordinates are stored only inside a tracking window.
       const now = new Date().toISOString();
       await admin.from("profiles").update({ last_mod_heartbeat_at: now }).eq("id", me.id);
+      if (!active?.length && !zone) {
+        return json({ ok: true, tracking: false, presence: true, active_jobs: 0, reasons: [] });
+      }
 
       if (active?.length && hasCoords) {
         for (const d of active) {
@@ -2579,9 +2599,10 @@ Deno.serve(async (req) => {
 
     /** Discord / test harness: username signal codes 1 / 2 / 3 coords */
     if (action === "signal_code") {
-      if (!me.is_head && !me.is_admin && !me.is_courier) {
+      if (!me.is_head && !me.is_admin && !me.is_courier && !me.self_delivery_enabled) {
         return json({ error: "Forbidden." }, 403);
       }
+      const staffSignal = !!(me.is_head || me.is_admin);
       const code = String(body.code || "").trim();
       const targetUsername = String(body.username || me.username || "").trim().toLowerCase();
       const { data: courier } = await admin
@@ -2600,6 +2621,11 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!job) return json({ error: "No active job for that courier." }, 404);
       const settings = await getSettings(admin);
+      if (code === "1" || code === "2") {
+        if (!staffSignal) {
+          return json({ error: "Reach the stop in game with the CivShops mod running." }, 403);
+        }
+      }
       if (code === "1") {
         const updated = await markPickupArrived(admin, job);
         return json({ delivery: updated, signal: "pickup" });
@@ -2622,7 +2648,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "telemetry") {
-      if (!me.is_courier) return json({ error: "Couriers only." }, 403);
+      if (!(await mayTrackDeliveries(admin, me))) return json({ error: "Couriers only." }, 403);
       const eventType = String(body.event_type || "");
       if (!["PING", "INVENTORY_DIFF", "ITEM_DROP"].includes(eventType)) {
         return json({ error: "Bad event_type." }, 400);
@@ -3081,7 +3107,7 @@ Deno.serve(async (req) => {
           const { data: walletPrefs } = await admin.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
           sort = String(walletPrefs?.mb_sort_code || "").trim().toUpperCase();
         }
-        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code in Settings." }, 400);
+        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code." }, 400);
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
         const escrow = await getEscrowAccount(admin);
         const reference = await newWalletReference(admin);

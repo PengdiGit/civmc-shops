@@ -2338,6 +2338,12 @@ button.pickbtn img {
 .ui-modal-list-body { margin: 0 0 14px; max-height: min(52vh, 360px); overflow: auto; }
 .ui-modal-actions { justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .ui-modal-account { max-width: 440px; }
+.switch-account-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.switch-account-row:last-child { border-bottom: 0; }
+.switch-account-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .acct-edit-fields { display: flex; flex-direction: column; }
 .acct-edit-fields label { margin-top: 10px; font-size: .88rem; font-weight: 600; }
 .acct-edit-fields input {
