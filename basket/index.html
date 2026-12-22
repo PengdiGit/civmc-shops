@@ -62,7 +62,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=83"></script>
+<script src="../app.js?v=84"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -280,9 +280,12 @@ async function doPlace() {
   document.getElementById("bk-place").disabled = true;
   const r = await callFn("deliveries", { action: "create_basket_order", items, ...drop });
   if (!r.ok) {
-    const need = /Not enough in your CivShops wallet/i.test(r.message || "");
-    setMsg(msg, r.message, "err");
-    if (need) msg.innerHTML = `${esc(r.message)} <a href="${pageHref("wallet")}">Deposit diamonds</a>`;
+    if (isWalletShortfall(r.message)) {
+      setMsg(msg, "");
+      await walletShortfallModal(r.message);
+    } else {
+      setMsg(msg, r.message, "err");
+    }
     document.getElementById("bk-place").disabled = false;
     return;
   }

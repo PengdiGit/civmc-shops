@@ -3103,6 +3103,43 @@ function listModal(opts) {
   });
 }
 
+/** Popup when an order costs more diamonds than the wallet holds. */
+function walletShortfallModal(message) {
+  const existing = document.getElementById("wallet-short-modal");
+  if (existing) existing.remove();
+  return new Promise(resolve => {
+    const root = document.createElement("div");
+    root.id = "wallet-short-modal";
+    root.className = "modal-overlay ui-modal-overlay";
+    root.style.zIndex = "120";
+    root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="wallet-short-title">
+      <h2 id="wallet-short-title">Not enough diamonds</h2>
+      <p class="ui-modal-body">${esc(message || "Not enough diamonds in your wallet.")}</p>
+      <div class="ui-modal-actions row">
+        <button type="button" class="small" data-wallet-close>Close</button>
+        <a class="primary small" href="${esc(pageHref("wallet"))}">Deposit money</a>
+      </div>
+    </div>`;
+    document.body.appendChild(root);
+    document.body.classList.add("ui-modal-open");
+    const done = () => {
+      root.remove();
+      if (!document.getElementById("ui-modal-root")) document.body.classList.remove("ui-modal-open");
+      resolve();
+    };
+    root.querySelector("[data-wallet-close]").onclick = done;
+    root.addEventListener("click", e => { if (e.target === root) done(); });
+    root.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
+    });
+    root.querySelector("[data-wallet-close]").focus();
+  });
+}
+
+function isWalletShortfall(message) {
+  return /Not enough in your CivShops wallet/i.test(message || "");
+}
+
 /** Text input dialog. Returns string (maybe empty) or null if cancelled. */
 function promptModal(opts) {
   const o = opts || {};
@@ -3679,10 +3716,11 @@ async function openStoreDeliveryOrderModal(opts) {
       if (storeDrop && !ownerSelfDelivery && pickupPoId) payload.pickup_po_box_id = pickupPoId;
       const r = await callFn("deliveries", payload);
       if (!r.ok) {
-        setMsgLocal(r.message, "err");
-        if (/Not enough in your CivShops wallet/i.test(r.message || "")) {
-          const box = document.getElementById("del-order-msg");
-          if (box) box.innerHTML = `${esc(r.message)} <a href="${pageHref("wallet")}">Deposit diamonds</a>`;
+        if (isWalletShortfall(r.message)) {
+          setMsgLocal("");
+          await walletShortfallModal(r.message);
+        } else {
+          setMsgLocal(r.message, "err");
         }
         actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
         return;

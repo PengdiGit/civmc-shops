@@ -227,7 +227,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=83"></script>
+<script src="../app.js?v=84"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -888,7 +888,13 @@ document.getElementById("btn-create").onclick = async () => {
     ...drop
   });
   btn.disabled = false;
-  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  if (!r.ok) {
+    if (isWalletShortfall(r.message)) {
+      setMsg(msg, "");
+      await walletShortfallModal(r.message);
+    } else setMsg(msg, r.message, "err");
+    return;
+  }
   const id = r.data.delivery && r.data.delivery.id;
   const openNow = await confirmModal({
     title: "Order placed",
