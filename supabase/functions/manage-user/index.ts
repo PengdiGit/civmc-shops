@@ -70,6 +70,12 @@ Deno.serve(async (req) => {
       if (!place_nation) return json({ error: "Need a nation." }, 400);
     }
 
+    if (!shared && mc && editTarget.verified_at) {
+      const { data: verifiedRows } = await admin.from("profiles").select("id, mc_username").not("verified_at", "is", null).neq("id", user_id);
+      const claimed = (verifiedRows || []).some((p) => p.mc_username && String(p.mc_username).toLowerCase() === mc.toLowerCase());
+      if (claimed) return json({ error: "That Minecraft name is already on a verified account." }, 400);
+    }
+
     if (username !== (editTarget.username || "")) {
       const { data: clash, error: cErr } = await admin.from("profiles")
         .select("id").eq("username", username).neq("id", user_id).limit(1);
@@ -89,7 +95,16 @@ Deno.serve(async (req) => {
     const { error: pErr } = await admin.from("profiles").update(patch).eq("id", user_id);
     if (pErr) {
       const taken = /duplicate|unique/i.test(pErr.message);
-      return json({ error: taken ? "That login username is taken." : pErr.message }, 400);
+      return json({ error: taken ? "That login username or Minecraft name is taken." : pErr.message }, 400);
+    }
+    if (!shared && mc && editTarget.verified_at) {
+      const { data: others } = await admin.from("profiles").select("id, mc_username").is("verified_at", null).neq("id", user_id);
+      const release = (others || []).filter((p) => p.mc_username && String(p.mc_username).toLowerCase() === mc.toLowerCase()).map((p) => p.id);
+      if (release.length) {
+        await admin.from("profiles").update({
+          mc_uuid: null, mc_username: null, mc_linked_at: null, mc_link_method: null, civinfo_known: null,
+        }).in("id", release);
+      }
     }
 
     const authPatch: Record<string, unknown> = {};

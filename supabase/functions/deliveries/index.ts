@@ -271,53 +271,16 @@ async function monumentTransfer(
   if (!(amount > 0)) throw new Error("Transfer amount must be positive.");
   if (opts.from === opts.to) throw new Error("Cannot transfer to the same account.");
 
-  const { data: fromAcc, error: fErr } = await admin
-    .from("monument_accounts")
-    .select("*")
-    .eq("id", opts.from)
-    .single();
-  if (fErr || !fromAcc) throw new Error("Source Monument account not found.");
-  const { data: toAcc, error: tErr } = await admin
-    .from("monument_accounts")
-    .select("*")
-    .eq("id", opts.to)
-    .single();
-  if (tErr || !toAcc) throw new Error("Destination Monument account not found.");
-
-  const fromBal = Number(fromAcc.balance_diamonds);
-  if (fromBal + 1e-9 < amount) {
-    throw new Error(
-      `Not enough in your CivShops wallet (have ${fromBal}, need ${amount}). Deposit diamonds from the Wallet page.`
-    );
-  }
-
-  const { error: u1 } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(fromBal - amount) })
-    .eq("id", opts.from)
-    .gte("balance_diamonds", amount);
-  if (u1) throw new Error(u1.message);
-
-  const { error: u2 } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(Number(toAcc.balance_diamonds) + amount) })
-    .eq("id", opts.to);
-  if (u2) throw new Error(u2.message);
-
-  const { data: tx, error: txErr } = await admin
-    .from("monument_transactions")
-    .insert({
-      from_account_id: opts.from,
-      to_account_id: opts.to,
-      amount,
-      memo: opts.memo,
-      delivery_id: opts.deliveryId || null,
-      kind: opts.kind || kindFromMemo(opts.memo),
-    })
-    .select("*")
-    .single();
-  if (txErr) throw new Error(txErr.message);
-  return tx;
+  const { data: txId, error } = await admin.rpc("wallet_transfer", {
+    p_from: opts.from,
+    p_to: opts.to,
+    p_amount: amount,
+    p_memo: opts.memo,
+    p_delivery_id: opts.deliveryId || null,
+    p_kind: opts.kind || kindFromMemo(opts.memo),
+  });
+  if (error) throw new Error(error.message);
+  return { id: txId as string };
 }
 
 function kindFromMemo(memo: string) {
@@ -336,13 +299,31 @@ async function systemAccount(admin: Admin, ref: string) {
 
 /** Diamonds entering a wallet from outside the ledger (deposits, test funds, withdrawal holds released). */
 async function creditInto(admin: Admin, fromRef: string, toId: string, amount: number, memo: string, kind: string) {
-  const from = await systemAccount(admin, fromRef);
-  const { error } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(Number(from.balance_diamonds) + amount) })
-    .eq("id", from.id);
+  const { data: txId, error } = await admin.rpc("wallet_credit_external", {
+    p_from_ref: fromRef,
+    p_to: toId,
+    p_amount: round4(amount),
+    p_memo: memo,
+    p_kind: kind,
+  });
   if (error) throw new Error(error.message);
-  return monumentTransfer(admin, { from: from.id, to: toId, amount, memo, kind });
+  return { id: txId as string };
+}
+
+const MIN_REAL_COURIERS = 3;
+const TEST_COURIER_NAMES = ["courier1", "courier2"];
+
+async function realCourierCount(admin: Admin) {
+  const { data } = await admin.from("profiles").select("username").eq("is_courier", true);
+  return (data || []).filter((p) => !TEST_COURIER_NAMES.includes(String(p.username || "").toLowerCase())).length;
+}
+
+async function courierOrdersReady(admin: Admin) {
+  return (await realCourierCount(admin)) >= MIN_REAL_COURIERS;
+}
+
+function linkedAccount(p: Profile | null) {
+  return !!(p && p.discord_id && p.mc_uuid);
 }
 
 const WALLET_SORT_CODE = "HS-1885";
@@ -406,6 +387,10 @@ async function ensureMonumentAccount(admin: Admin, profile: Profile, label: stri
 }
 
 function canUseDeliveries(p: Profile | null) {
+  return !!p;
+}
+/** Pickup post offices and player delivery requests stay beta until the offices exist. */
+function canUsePostOffices(p: Profile | null) {
   return !!(p && (p.is_head || p.deliveries_beta));
 }
 
@@ -1190,14 +1175,18 @@ Deno.serve(async (req) => {
 
   try {
     // Public-to-beta: list PO boxes / quote / settings can run for beta users
-    if (action === "settings") {
-      if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Deliveries beta only." }, 403);
-      const settings = await getSettings(admin);
-      return json({ settings, me });
+    if (action === "settings" || action === "delivery_capacity") {
+      if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Log in to use deliveries." }, 403);
+      const couriers = await realCourierCount(admin);
+      const settings = action === "settings" ? await getSettings(admin) : undefined;
+      return json({ settings, me, couriers, courier_orders: couriers >= MIN_REAL_COURIERS });
     }
 
     if (action === "list_po_boxes") {
-      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Log in to use deliveries." }, 403);
+      if (String(body.kind || "") === "PICKUP" && !canUsePostOffices(me)) {
+        return json({ po_boxes: [] });
+      }
       let q = admin.from("po_boxes").select("*").eq("is_active", true).order("city").order("code");
       if (body.kind) q = q.eq("kind", String(body.kind));
       const cityFilter = String(body.city || "").trim();
@@ -1211,7 +1200,11 @@ Deno.serve(async (req) => {
     }
 
     if (action === "quote") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
+      const storeQuote = !!(body.shop_owner_id || body.self_delivery || String(body.type || "").startsWith("STORE"));
+      if (!storeQuote && !canUsePostOffices(me)) {
+        return json({ error: "Delivery requests need a post office, which is not open yet." }, 403);
+      }
       const settings = await getSettings(admin);
       const drop = await resolveDropoff(admin, body, me.id);
       let px: number, pz: number;
@@ -1256,7 +1249,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "create_p2p") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUsePostOffices(me)) return json({ error: "Delivery requests need a post office, which is not open yet." }, 403);
       const settings = await getSettings(admin);
       let pickup: Awaited<ReturnType<typeof resolvePickup>>;
       try {
@@ -1321,7 +1314,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "create_store_order") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
+      if (!linkedAccount(me)) return json({ error: "Link your Discord and Minecraft accounts to order." }, 403);
       const listingId = String(body.listing_id || "");
       const { data: listing, error: lErr } = await admin
         .from("listings")
@@ -1334,7 +1328,10 @@ Deno.serve(async (req) => {
       const drop = await resolveDropoff(admin, body, me.id);
       const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
       const selfDelivery = !!ownerPrefs.self_delivery_enabled;
-      const optIn = !!shop.delivery_opt_in;
+      if (!selfDelivery && !(await courierOrdersReady(admin))) {
+        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
+      }
+      const optIn = !!shop.delivery_opt_in && canUsePostOffices(me);
       // Self-delivery: owner fulfills from shop (STORE_DROP semantics). Else existing drop-off/concierge.
       const type = selfDelivery || optIn ? "STORE_DROP" : "STORE_BUY";
 
@@ -1504,7 +1501,8 @@ Deno.serve(async (req) => {
     // Basket checkout: group line items into jobs (one network job per city;
     // self-delivery / PO-drop shops get their own jobs).
     if (action === "quote_basket" || action === "create_basket_order") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
+      if (!linkedAccount(me)) return json({ error: "Link your Discord and Minecraft accounts to order." }, 403);
       const linesIn = Array.isArray(body.items) ? body.items : [];
       if (!linesIn.length) return json({ error: "Basket is empty." }, 400);
       if (linesIn.length > 40) return json({ error: "Basket is too large (max 40 lines)." }, 400);
@@ -1564,7 +1562,7 @@ Deno.serve(async (req) => {
           sellItem,
           ownerPrefs,
           selfDelivery: !!ownerPrefs.self_delivery_enabled,
-          optIn: !!shop.delivery_opt_in,
+          optIn: !!shop.delivery_opt_in && canUsePostOffices(me),
         });
         if (ownerPrefs.self_delivery_enabled) {
           const oid = String(shop.owner_id);
@@ -1576,6 +1574,9 @@ Deno.serve(async (req) => {
       for (const spend of selfSpend.values()) {
         const minErr = selfDeliveryMinError(spend.prefs, spend.cost, spend.name);
         if (minErr) return json({ error: minErr }, 400);
+      }
+      if (lines.some((l) => !l.selfDelivery) && !(await courierOrdersReady(admin))) {
+        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
       }
 
       type JobPlan = {
@@ -1867,7 +1868,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "mark_ready") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
@@ -2153,7 +2154,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "request_bulk_order") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
       const listingId = String(body.listing_id || "");
       const wantQty = Math.max(1, Math.floor(Number(body.quantity) || 1));
       const note = String(body.note || "").trim().slice(0, 400);
@@ -2205,7 +2206,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "list") {
-      if (!canUseDeliveries(me) && !me.is_courier) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me) && !me.is_courier) return json({ error: "Log in to use deliveries." }, 403);
       const scope = String(body.scope || "mine");
       const ownerSelf = !!me.self_delivery_enabled;
       let q = admin.from("deliveries").select("*, delivery_items(*)").order("created_at", { ascending: false }).limit(100);
@@ -2264,7 +2265,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "apply_courier") {
-      if (!canUseDeliveries(me)) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
       if (me.is_courier) return json({ error: "You are already a courier." }, 400);
       const reason = String(body.reason || "").trim();
       const residence = String(body.residence || "").trim();
@@ -2826,7 +2827,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "set_delivery_opt_in") {
-      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUsePostOffices(me)) return json({ error: "Shop drop-off at a post office is not open yet." }, 403);
       const shopId = String(body.shop_id || "");
       const { data: shop } = await admin.from("shops").select("id, owner_id").eq("id", shopId).single();
       if (!shop) return json({ error: "Shop not found." }, 404);
@@ -2836,7 +2837,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "get_owner_delivery_prefs") {
-      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Log in to use deliveries." }, 403);
       const prefs = await getOwnerDeliveryPrefs(admin, me.id);
       const settings = await getSettings(admin);
       return json({
@@ -2847,7 +2848,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "set_owner_delivery_prefs") {
-      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Deliveries beta only." }, 403);
+      if (!canUseDeliveries(me) && !me.is_head) return json({ error: "Log in to use deliveries." }, 403);
       const mode = String(body.self_delivery_pricing_mode || "formula");
       if (!["free", "flat", "formula"].includes(mode)) {
         return json({ error: "pricing_mode must be free, flat, or formula." }, 400);
@@ -2895,7 +2896,7 @@ Deno.serve(async (req) => {
     }
 
     if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request") {
-      if (!canUseDeliveries(me)) return json({ error: "The wallet is for delivery beta accounts." }, 403);
+      if (!canUseDeliveries(me)) return json({ error: "Log in to use the wallet." }, 403);
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
       if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
       const linked = !!(me.discord_id && me.mc_uuid);
@@ -2935,6 +2936,15 @@ Deno.serve(async (req) => {
           history,
           requests: reqRes.data || [],
         });
+      }
+
+      if (action === "deposit_request" || action === "withdraw_request") {
+        const { count } = await admin
+          .from("wallet_requests")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", me.id)
+          .eq("status", "pending");
+        if ((count || 0) >= 5) return json({ error: "You already have 5 open wallet requests. Cancel one or wait for it to be checked." }, 400);
       }
 
       if (action === "deposit_request") {

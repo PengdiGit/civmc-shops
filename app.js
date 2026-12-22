@@ -453,8 +453,12 @@ function navPageKey() {
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
-/** Deliveries UI is beta-gated (head admin or profiles.deliveries_beta). */
+/** Store delivery, wallet, and courier jobs are open to signed-in players. */
 function canUseDeliveries(p) {
+  return !!p;
+}
+/** Pickup post offices and player delivery requests stay beta until the offices exist. */
+function canUsePostOffices(p) {
   return !!(p && (p.is_head || p.deliveries_beta));
 }
 let _navProfileForLinks = null;
@@ -538,7 +542,7 @@ function saveNavHint(uid, del, unread, drawer) {
   if (!nav) return;
   const hint = readNavHint();
   if (hint) {
-    _navProfileForLinks = { deliveries_beta: !!hint.del };
+    _navProfileForLinks = { id: hint.uid, deliveries_beta: !!hint.del };
     nav.classList.add("nav-logged");
   } else {
     nav.classList.remove("nav-logged");
@@ -3195,11 +3199,18 @@ function canOrderListingForDelivery(listing) {
  * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
  * Hidden entirely for barter / unknown / timed-out. OOS diamond listings only get Request bulk.
  */
-function basketQtyControlHtml(listingId, listing) {
+function shopSelfDelivers(ownerOrShop) {
+  if (!ownerOrShop) return false;
+  const p = ownerOrShop.self_delivery_enabled != null ? ownerOrShop : (ownerOrShop.profiles || null);
+  return !!(p && p.self_delivery_enabled);
+}
+function basketQtyControlHtml(listingId, listing, shop) {
   const id = esc(String(listingId));
   const l = listing || null;
   // Never show a dead Add button — require a real listing we can evaluate.
   if (!l || l.is_unknown || l.timed_out || !listingPaysDiamonds(l)) return "";
+  // Courier shops wait for 3 couriers. Self-delivery shops stay orderable.
+  if (!courierOrdersReady() && !shopSelfDelivers(shop)) return "";
   const max = listingOrderMaxQty(l);
   if (max <= 0) {
     return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
@@ -3220,17 +3231,30 @@ function basketQtyControlHtml(listingId, listing) {
 }
 /** Delivery pricing tag only when this listing can be ordered (or is diamond + in stock). */
 function deliveryUiAllowed() {
-  // Delivery features are beta-only: use the live profile once known, else the cached nav hint.
   if (canUseDeliveries(_navProfileForLinks)) return true;
   const h = typeof readNavHint === "function" ? readNavHint() : null;
-  return !!(h && h.del);
+  return !!(h && h.uid);
+}
+let _courierOrdersReady = false;
+let _courierCapacityAt = 0;
+async function refreshCourierCapacity() {
+  if (Date.now() - _courierCapacityAt < 30000) return _courierOrdersReady;
+  const r = await callFn("deliveries", { action: "delivery_capacity" });
+  _courierCapacityAt = Date.now();
+  _courierOrdersReady = !!(r.ok && r.data && r.data.courier_orders);
+  return _courierOrdersReady;
+}
+function courierOrdersReady() {
+  return _courierOrdersReady;
 }
 function listingDeliveryTagHtml(listing, ownerOrShop) {
   if (!deliveryUiAllowed()) return "";
   if (!listing || listing.is_unknown || listing.timed_out) return "";
   if (!listingPaysDiamonds(listing)) return "";
   if (listingOrderMaxQty(listing) <= 0) return "";
-  return typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
+  const html = typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
+  if (!courierOrdersReady() && !shopSelfDelivers(ownerOrShop) && html.includes("delivery-paid")) return "";
+  return html;
 }
 /**
  * Add a listing to the delivery basket. Returns { ok, message, basket }.
@@ -3355,7 +3379,7 @@ async function openStoreDeliveryOrderModal(opts) {
   const wantUnit = String(listing.want_unit || "").toLowerCase();
   const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
   const perListingRaw = rawCount(sellAmount, sellUnit);
-  const storeDrop = !!(shop && shop.delivery_opt_in);
+  const storeDrop = !!(shop && shop.delivery_opt_in && canUsePostOffices(_navProfileForLinks));
   let ownerSelfDelivery = false;
   let selfDeliveryHours = 48;
   let orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
@@ -3523,13 +3547,13 @@ async function openStoreDeliveryOrderModal(opts) {
         custom.hidden = false;
         return;
       }
-      custom.hidden = true;
-      let optsHtml = boxes.map(p =>
-        `<option value="${p.id}"${profile.default_dropoff_po_box_id === p.id ? " selected" : ""}>${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+      custom.hidden = false;
+      let optsHtml = `<option value="__custom__" selected>My mailbox coords…</option>`;
+      optsHtml += boxes.map(p =>
+        `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
       ).join("");
-      optsHtml += `<option value="__custom__">Other / custom mailbox…</option>`;
       sel.innerHTML = optsHtml;
-      if (profile.default_dropoff_po_box_id) sel.value = profile.default_dropoff_po_box_id;
+      sel.value = "__custom__";
     }
 
     function readDropoff() {
@@ -3656,6 +3680,10 @@ async function openStoreDeliveryOrderModal(opts) {
       const r = await callFn("deliveries", payload);
       if (!r.ok) {
         setMsgLocal(r.message, "err");
+        if (/Not enough in your CivShops wallet/i.test(r.message || "")) {
+          const box = document.getElementById("del-order-msg");
+          if (box) box.innerHTML = `${esc(r.message)} <a href="${pageHref("wallet")}">Deposit diamonds</a>`;
+        }
         actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
         return;
       }
