@@ -309,6 +309,45 @@ async function monumentTransfer(
   return { id: txId as string };
 }
 
+/** Fail before a delivery row exists when the wallet cannot cover the charge. */
+async function requireWalletFunds(admin: Admin, accountId: string, amount: number) {
+  const need = round4(amount);
+  const { data, error } = await admin
+    .from("monument_accounts")
+    .select("balance_diamonds")
+    .eq("id", accountId)
+    .single();
+  if (error || !data) throw new Error("Wallet account not found.");
+  const have = Number(data.balance_diamonds);
+  if (!(have >= need)) {
+    throw new Error(
+      `Not enough in your CivShops wallet (have ${data.balance_diamonds}, need ${need}). Deposit diamonds from the Wallet page.`
+    );
+  }
+}
+
+/** Drop a delivery whose escrow charge never landed. Items cascade with the row. */
+async function dropUnpaidDelivery(admin: Admin, deliveryId: string) {
+  const { error } = await admin.from("deliveries").delete().eq("id", deliveryId).is("escrow_tx_id", null);
+  if (error) console.error("drop unpaid delivery", deliveryId, error.message);
+}
+
+async function chargeDelivery(
+  admin: Admin,
+  deliveryId: string,
+  opts: { from: string; to: string; amount: number; memo: string }
+) {
+  let tx: { id: string };
+  try {
+    tx = await monumentTransfer(admin, { ...opts, deliveryId });
+  } catch (e) {
+    await dropUnpaidDelivery(admin, deliveryId);
+    throw e;
+  }
+  await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", deliveryId);
+  return tx;
+}
+
 function kindFromMemo(memo: string) {
   const m = String(memo || "");
   if (m.startsWith("Refund") || m.startsWith("Short-stock refund")) return "refund";
@@ -1309,6 +1348,7 @@ Deno.serve(async (req) => {
       const q = quoteFrom(settings, blocks, 0, false);
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
+      await requireWalletFunds(admin, fromAcc, q.total_charged);
 
       const expires = new Date();
       expires.setDate(expires.getDate() + Number(settings.refund_days));
@@ -1334,14 +1374,12 @@ Deno.serve(async (req) => {
         .single();
       if (error) return json({ error: error.message }, 400);
 
-      const tx = await monumentTransfer(admin, {
+      const tx = await chargeDelivery(admin, delivery.id, {
         from: fromAcc,
         to: escrow.id,
         amount: q.total_charged,
         memo: `Escrow P2P ${delivery.id}`,
-        deliveryId: delivery.id,
       });
-      await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
 
       const items = Array.isArray(body.items) ? body.items : [];
       await insertItems(admin, delivery.id, items as never[]);
@@ -1430,6 +1468,7 @@ Deno.serve(async (req) => {
         : quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
+      await requireWalletFunds(admin, fromAcc, q.total_charged);
       const expires = new Date();
       expires.setDate(expires.getDate() + Number(settings.refund_days));
 
@@ -1503,14 +1542,12 @@ Deno.serve(async (req) => {
         },
       ]);
 
-      const tx = await monumentTransfer(admin, {
+      const tx = await chargeDelivery(admin, delivery.id, {
         from: fromAcc,
         to: escrow.id,
         amount: q.total_charged,
         memo: `Escrow ${type} ${delivery.id}`,
-        deliveryId: delivery.id,
       });
-      await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
 
       const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
       if (selfDelivery) {
@@ -1820,6 +1857,7 @@ Deno.serve(async (req) => {
 
       const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
       const escrow = await getEscrowAccount(admin);
+      await requireWalletFunds(admin, fromAcc, totals.total_charged);
       const expires = new Date();
       expires.setDate(expires.getDate() + Number(settings.refund_days));
       const created: Record<string, unknown>[] = [];
@@ -1899,14 +1937,12 @@ Deno.serve(async (req) => {
           }))
         );
 
-        const tx = await monumentTransfer(admin, {
+        const tx = await chargeDelivery(admin, delivery.id, {
           from: fromAcc,
           to: escrow.id,
           amount: q.total_charged,
           memo: `Escrow basket ${type} ${delivery.id}`,
-          deliveryId: delivery.id,
         });
-        await admin.from("deliveries").update({ escrow_tx_id: tx.id }).eq("id", delivery.id);
 
         const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
         if (selfDelivery) {
