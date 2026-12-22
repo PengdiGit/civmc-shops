@@ -78,7 +78,7 @@
         <label>Your Monument Bank sort code
           <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
         </label>
-        <p class="meta">The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
+        <p class="meta">Filled from your <a href="../settings/">settings</a>. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
         <button type="button" class="primary" id="wd-go">Request withdrawal</button>
       </div>
     </div>
@@ -201,7 +201,11 @@
     const results = await Promise.all(jobs);
     const sum = results.find(r => r && r.data && "balance" in (r.data || {}));
     const queue = results.find(r => r && r.data && Array.isArray(r.data.requests) && !("balance" in r.data));
-    if (sum && sum.ok) paint(sum.data);
+    if (sum && sum.ok) {
+      paint(sum.data);
+      const sortInput = document.getElementById("wd-sort");
+      if (sortInput && !sortInput.value && sum.data.mb_sort_code) sortInput.value = sum.data.mb_sort_code;
+    }
     else if (sum && !sum.ok) setMsg(msg, sum.message, "err");
     if (queue && queue.ok) paintQueue(queue.data.requests || []);
     else if (queue && !queue.ok) setMsg(msg, queue.message, "err");

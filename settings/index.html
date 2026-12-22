@@ -16,7 +16,7 @@
     <div class="settings-hero-copy">
       <span class="page-eyebrow">Account</span>
       <h1>Settings</h1>
-      <p class="sub">Theme, password, owner alerts, and account deletion.</p>
+      <p class="sub">Theme, password, Monument Bank sort code, owner alerts, and account deletion.</p>
     </div>
     <button type="button" class="primary" id="save" hidden>Save settings</button>
   </header>
@@ -40,6 +40,14 @@
       <input type="password" id="pw" aria-label="New password" placeholder="New password (8+ characters)" autocomplete="new-password">
       <button id="savepw">Change password</button>
     </div>
+  </div>
+
+  <div class="panel settings-panel" id="sort-panel" hidden>
+    <h2 style="margin-top:0">Monument Bank sort code</h2>
+    <p class="meta" style="margin-top:0">Used to fill in your sort code when you withdraw diamonds.</p>
+    <label>Your sort code
+      <input id="mb-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234" style="width:140px">
+    </label>
   </div>
 
   <div class="panel settings-panel" id="dropoff-panel" hidden>
@@ -88,6 +96,7 @@ const msg = document.getElementById("msg");
 const deletemsg = document.getElementById("deletemsg");
 let me = null;
 let deletionRequest = null;
+let sortLoaded = false;
 
 async function refreshSettingsDropoff() {
   const city = document.getElementById("drop-city").value.trim();
@@ -165,7 +174,14 @@ async function load() {
   document.getElementById("pw-panel").hidden = false;
   document.getElementById("panel").hidden = false;
   document.getElementById("delete-panel").hidden = false;
+  document.getElementById("sort-panel").hidden = false;
   document.getElementById("save").hidden = false;
+  const { data: walletPrefs, error: sortLoadErr } = await sb.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
+  if (sortLoadErr) setMsg(msg, sortLoadErr.message, "err");
+  else {
+    sortLoaded = true;
+    document.getElementById("mb-sort").value = (walletPrefs && walletPrefs.mb_sort_code) || "";
+  }
   const on = alertsEnabled(me);
   document.getElementById("alerts-enabled").checked = on;
   document.getElementById("alerts-hint").textContent = on
@@ -227,8 +243,22 @@ document.getElementById("save").onclick = async () => {
       patch.default_dropoff_z = document.getElementById("drop-z").value === "" ? null : Number(document.getElementById("drop-z").value);
     }
   }
+  const sort = document.getElementById("mb-sort").value.trim().toUpperCase();
+  if (sort && !/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) {
+    setMsg(msg, "Enter a Monument Bank sort code like AB-1234.", "err");
+    return;
+  }
   const { error } = await sb.from("profiles").update(patch).eq("id", me.id);
   if (error) { setMsg(msg, error.message, "err"); return; }
+  if (sortLoaded) {
+    const { error: sortErr } = await sb.from("wallet_settings").upsert({
+      user_id: me.id,
+      mb_sort_code: sort || null,
+      updated_at: new Date().toISOString()
+    });
+    if (sortErr) { setMsg(msg, sortErr.message, "err"); return; }
+    document.getElementById("mb-sort").value = sort;
+  }
   Object.assign(me, patch);
   setMsg(msg, "Settings saved.", "ok");
 };
