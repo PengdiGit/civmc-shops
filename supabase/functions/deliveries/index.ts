@@ -2948,7 +2948,7 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 400);
         await dmHeads(
           "Wallet deposit request",
-          `${walletWho(me)}\nwants to deposit ${amount} diamonds.\nLook for a Monument Bank payment to ${WALLET_SORT_CODE}.\nCredit it on the Wallet page after you see the payment.`
+          `${walletWho(me)}\nwants to deposit ${amount} diamonds.\nLook for a Monument Bank payment to ${WALLET_SORT_CODE}.\nCredit or reject it here: ${siteBase()}/wallet/`
         );
         return json({ request: reqRow, sort_code: WALLET_SORT_CODE });
       }
@@ -2985,7 +2985,7 @@ Deno.serve(async (req) => {
         }
         await dmHeads(
           "Wallet withdrawal request",
-          `${walletWho(me)}\nwants ${amount} diamonds sent to sort code ${sort}.\nThe diamonds are held until you mark it paid or reject it.`
+          `${walletWho(me)}\nwants ${amount} diamonds sent to sort code ${sort}.\nThe diamonds are held until you mark it paid or reject it.\nOpen the queue: ${siteBase()}/wallet/`
         );
         return json({ request: reqRow });
       }
@@ -3016,7 +3016,7 @@ Deno.serve(async (req) => {
         }
         await dmHeads(
           "Wallet request cancelled",
-          `${walletWho(me)}\ncancelled a ${reqRow.kind} of ${reqRow.amount} diamonds.`
+          `${walletWho(me)}\ncancelled a ${reqRow.kind} of ${reqRow.amount} diamonds.\nQueue: ${siteBase()}/wallet/`
         );
         return json({ ok: true });
       }
