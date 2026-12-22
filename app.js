@@ -453,8 +453,12 @@ function navPageKey() {
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
-/** Deliveries UI is beta-gated (head admin or profiles.deliveries_beta). */
+/** Store delivery, wallet, and courier jobs are open to signed-in players. */
 function canUseDeliveries(p) {
+  return !!p;
+}
+/** Pickup post offices and player delivery requests stay beta until the offices exist. */
+function canUsePostOffices(p) {
   return !!(p && (p.is_head || p.deliveries_beta));
 }
 let _navProfileForLinks = null;
@@ -538,7 +542,7 @@ function saveNavHint(uid, del, unread, drawer) {
   if (!nav) return;
   const hint = readNavHint();
   if (hint) {
-    _navProfileForLinks = { deliveries_beta: !!hint.del };
+    _navProfileForLinks = { id: hint.uid, deliveries_beta: !!hint.del };
     nav.classList.add("nav-logged");
   } else {
     nav.classList.remove("nav-logged");
@@ -3220,10 +3224,9 @@ function basketQtyControlHtml(listingId, listing) {
 }
 /** Delivery pricing tag only when this listing can be ordered (or is diamond + in stock). */
 function deliveryUiAllowed() {
-  // Delivery features are beta-only: use the live profile once known, else the cached nav hint.
   if (canUseDeliveries(_navProfileForLinks)) return true;
   const h = typeof readNavHint === "function" ? readNavHint() : null;
-  return !!(h && h.del);
+  return !!(h && h.uid);
 }
 function listingDeliveryTagHtml(listing, ownerOrShop) {
   if (!deliveryUiAllowed()) return "";
@@ -3355,7 +3358,7 @@ async function openStoreDeliveryOrderModal(opts) {
   const wantUnit = String(listing.want_unit || "").toLowerCase();
   const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
   const perListingRaw = rawCount(sellAmount, sellUnit);
-  const storeDrop = !!(shop && shop.delivery_opt_in);
+  const storeDrop = !!(shop && shop.delivery_opt_in && canUsePostOffices(_navProfileForLinks));
   let ownerSelfDelivery = false;
   let selfDeliveryHours = 48;
   let orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";

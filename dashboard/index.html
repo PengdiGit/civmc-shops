@@ -7,7 +7,7 @@
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=58">
+<link rel="stylesheet" href="../style.css?v=59">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -124,7 +124,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=80"></script>
+<script src="../app.js?v=81"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -902,7 +902,7 @@ async function render(resetShop) {
           ${s.is_open === false
             ? iconBtn("eye", { primary: true, title: "Open shop", attrs: 'data-act="open-shop"' })
             : iconBtn("eyeOff", { title: "Close shop", attrs: 'data-act="close-shop"' })}
-          ${typeof canUseDeliveries === "function" && canUseDeliveries(me.profile || me)
+          ${typeof canUsePostOffices === "function" && canUsePostOffices(me.profile || me)
             ? `<button type="button" class="small ${s.delivery_opt_in ? "primary" : ""}" data-act="delivery-opt" title="When on, buyers order STORE_DROP (you deposit at a pickup PO). When off, concierge STORE_BUY.">${s.delivery_opt_in ? "Delivery: drop-off" : "Delivery: concierge"}</button>`
             : ""}
           ${creator ? iconBtn("share", { title: "Copy a 1-hour co-owner invite link", attrs: 'data-act="share-shop"' }) : ""}
@@ -1797,7 +1797,7 @@ document.getElementById("shops").addEventListener("click", async e => {
 
   // ---- deliveries opt-in / open / close / sales
   if (act === "delivery-opt") {
-    if (!canUseDeliveries(me.profile || me)) { setMsg(msg, "Deliveries beta only.", "err"); return; }
+    if (!canUsePostOffices(me.profile || me)) { setMsg(msg, "Shop drop-off at a post office is not open yet.", "err"); return; }
     const next = !shop.delivery_opt_in;
     const r = await callFn("deliveries", { action: "set_delivery_opt_in", shop_id: shopId, delivery_opt_in: next });
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }

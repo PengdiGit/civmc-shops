@@ -7,7 +7,7 @@
 <title>Deliveries - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=58">
+<link rel="stylesheet" href="../style.css?v=59">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -102,15 +102,15 @@
 <main>
   <header class="page-hero settings-hero">
     <div class="settings-hero-copy">
-      <span class="page-eyebrow">Beta</span>
+      <span class="page-eyebrow">Deliveries</span>
       <h1>Deliveries</h1>
-      <p class="sub">P2P and store delivery jobs. Pickup POs use the shared courier NameLayer; drop-off mailboxes use the receiver’s personal NameLayer.</p>
+      <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
     </div>
   </header>
   <p class="meta" id="wallet-line" hidden></p>
   <div class="msg" id="msg"></div>
   <div id="gate" class="panel" hidden>
-    <p>Deliveries are in private beta. Ask a head admin for access.</p>
+    <p>Log in to use deliveries.</p>
   </div>
   <div id="app" hidden>
     <div class="del-tabs" id="tabs" role="tablist">
@@ -227,7 +227,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=80"></script>
+<script src="../app.js?v=81"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -938,6 +938,7 @@ async function load() {
     return;
   }
   document.getElementById("app").hidden = false;
+  if (!canUsePostOffices(me)) document.querySelector('[data-tab="new"]').hidden = true;
   const line = document.getElementById("wallet-line");
   if (isLinked(me) && line) {
     line.hidden = false;

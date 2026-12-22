@@ -8,7 +8,7 @@
 <title>Wallet - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=58">
+<link rel="stylesheet" href="../style.css?v=59">
 <style>
   .wallet-hero-bal {
     display:flex; align-items:center; gap:14px; margin-top:4px;
@@ -43,12 +43,12 @@
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <header class="page-hero">
-    <span class="page-eyebrow">Beta</span>
+    <span class="page-eyebrow">Wallet</span>
     <h1>Wallet</h1>
     <p class="sub">Diamonds here pay for deliveries. A head admin checks each deposit and withdrawal.</p>
   </header>
   <div id="gate" class="panel" hidden>
-    <p id="gate-text">The wallet is for delivery beta accounts. Ask a head admin for access.</p>
+    <p id="gate-text">Log in to use the wallet.</p>
   </div>
   <div id="app" hidden>
     <div class="msg" id="msg"></div>
@@ -101,7 +101,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=80"></script>
+<script src="../app.js?v=81"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
