@@ -3204,6 +3204,7 @@ function basketQtyControlHtml(listingId, listing) {
   const l = listing || null;
   // Never show a dead Add button — require a real listing we can evaluate.
   if (!l || l.is_unknown || l.timed_out || !listingPaysDiamonds(l)) return "";
+  if (!courierOrdersReady()) return "";
   const max = listingOrderMaxQty(l);
   if (max <= 0) {
     return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
@@ -3228,12 +3229,26 @@ function deliveryUiAllowed() {
   const h = typeof readNavHint === "function" ? readNavHint() : null;
   return !!(h && h.uid);
 }
+let _courierOrdersReady = false;
+let _courierCapacityAt = 0;
+async function refreshCourierCapacity() {
+  if (Date.now() - _courierCapacityAt < 30000) return _courierOrdersReady;
+  const r = await callFn("deliveries", { action: "delivery_capacity" });
+  _courierCapacityAt = Date.now();
+  _courierOrdersReady = !!(r.ok && r.data && r.data.courier_orders);
+  return _courierOrdersReady;
+}
+function courierOrdersReady() {
+  return _courierOrdersReady;
+}
 function listingDeliveryTagHtml(listing, ownerOrShop) {
   if (!deliveryUiAllowed()) return "";
   if (!listing || listing.is_unknown || listing.timed_out) return "";
   if (!listingPaysDiamonds(listing)) return "";
   if (listingOrderMaxQty(listing) <= 0) return "";
-  return typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
+  const html = typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
+  if (!courierOrdersReady() && html.includes("delivery-paid")) return "";
+  return html;
 }
 /**
  * Add a listing to the delivery basket. Returns { ok, message, basket }.
@@ -3526,13 +3541,13 @@ async function openStoreDeliveryOrderModal(opts) {
         custom.hidden = false;
         return;
       }
-      custom.hidden = true;
-      let optsHtml = boxes.map(p =>
-        `<option value="${p.id}"${profile.default_dropoff_po_box_id === p.id ? " selected" : ""}>${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+      custom.hidden = false;
+      let optsHtml = `<option value="__custom__" selected>My mailbox coords…</option>`;
+      optsHtml += boxes.map(p =>
+        `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
       ).join("");
-      optsHtml += `<option value="__custom__">Other / custom mailbox…</option>`;
       sel.innerHTML = optsHtml;
-      if (profile.default_dropoff_po_box_id) sel.value = profile.default_dropoff_po_box_id;
+      sel.value = "__custom__";
     }
 
     function readDropoff() {
@@ -3659,6 +3674,10 @@ async function openStoreDeliveryOrderModal(opts) {
       const r = await callFn("deliveries", payload);
       if (!r.ok) {
         setMsgLocal(r.message, "err");
+        if (/Not enough in your CivShops wallet/i.test(r.message || "")) {
+          const box = document.getElementById("del-order-msg");
+          if (box) box.innerHTML = `${esc(r.message)} <a href="${pageHref("wallet")}">Deposit diamonds</a>`;
+        }
         actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
         return;
       }

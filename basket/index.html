@@ -62,7 +62,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=81"></script>
+<script src="../app.js?v=82"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -169,10 +169,10 @@ async function refreshPoOptions() {
   const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
   const boxes = (r.ok && r.data.po_boxes) || [];
   sel.innerHTML =
-    boxes.map(b => `<option value="${esc(b.id)}">${esc(b.name || b.code || "P.O.")}</option>`).join("") +
-    `<option value="__custom__">Custom coords…</option>`;
-  if (!boxes.length) sel.value = "__custom__";
-  document.getElementById("bk-custom").hidden = sel.value !== "__custom__";
+    `<option value="__custom__">My mailbox coords…</option>` +
+    boxes.map(b => `<option value="${esc(b.id)}">${esc(b.name || b.code || "P.O.")}</option>`).join("");
+  sel.value = "__custom__";
+  document.getElementById("bk-custom").hidden = false;
 }
 
 function basketPayloadItems() {
@@ -208,6 +208,7 @@ function paintQuote(data) {
         <span class="meta"> · ${totals.jobs || 0} job${(totals.jobs || 0) === 1 ? "" : "s"} · ${totals.cities || 0} cit${(totals.cities || 0) === 1 ? "y" : "ies"}</span>
       </p>
       <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(totals.item_cost)} · Delivery ${diamondPayHtml(totals.delivery_fee != null ? totals.delivery_fee : totals.courier_payout)} <span class="meta">(incl. PFA · max 25◆ / job)</span></p>
+      <p class="meta" style="margin:6px 0 0">Drop-off: ${esc((data.dropoff && data.dropoff.dropoff_city) || "")} @ ${esc(String((data.dropoff && data.dropoff.dropoff_x) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_y) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_z) ?? ""))}. Enter your mailbox coords.</p>
     </div>`;
   document.getElementById("bk-place").disabled = !jobs.length;
 }
@@ -266,7 +267,9 @@ async function doPlace() {
   document.getElementById("bk-place").disabled = true;
   const r = await callFn("deliveries", { action: "create_basket_order", items, ...drop });
   if (!r.ok) {
+    const need = /Not enough in your CivShops wallet/i.test(r.message || "");
     setMsg(msg, r.message, "err");
+    if (need) msg.innerHTML = `${esc(r.message)} <a href="${pageHref("wallet")}">Deposit diamonds</a>`;
     document.getElementById("bk-place").disabled = false;
     return;
   }
@@ -375,6 +378,12 @@ async function load() {
     document.getElementById("gate").hidden = false;
     return;
   }
+  if (!isLinked(me)) {
+    document.getElementById("gate").hidden = false;
+    document.getElementById("gate").innerHTML = `<b>Link your accounts.</b> Discord and Minecraft must be linked before you can order. <a href="${pageHref("verify")}">Verify account</a>`;
+    return;
+  }
+  await refreshCourierCapacity();
   document.getElementById("app").hidden = false;
   const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
   document.getElementById("bk-city-list").innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");

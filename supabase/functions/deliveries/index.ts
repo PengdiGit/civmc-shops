@@ -271,53 +271,16 @@ async function monumentTransfer(
   if (!(amount > 0)) throw new Error("Transfer amount must be positive.");
   if (opts.from === opts.to) throw new Error("Cannot transfer to the same account.");
 
-  const { data: fromAcc, error: fErr } = await admin
-    .from("monument_accounts")
-    .select("*")
-    .eq("id", opts.from)
-    .single();
-  if (fErr || !fromAcc) throw new Error("Source Monument account not found.");
-  const { data: toAcc, error: tErr } = await admin
-    .from("monument_accounts")
-    .select("*")
-    .eq("id", opts.to)
-    .single();
-  if (tErr || !toAcc) throw new Error("Destination Monument account not found.");
-
-  const fromBal = Number(fromAcc.balance_diamonds);
-  if (fromBal + 1e-9 < amount) {
-    throw new Error(
-      `Not enough in your CivShops wallet (have ${fromBal}, need ${amount}). Deposit diamonds from the Wallet page.`
-    );
-  }
-
-  const { error: u1 } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(fromBal - amount) })
-    .eq("id", opts.from)
-    .gte("balance_diamonds", amount);
-  if (u1) throw new Error(u1.message);
-
-  const { error: u2 } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(Number(toAcc.balance_diamonds) + amount) })
-    .eq("id", opts.to);
-  if (u2) throw new Error(u2.message);
-
-  const { data: tx, error: txErr } = await admin
-    .from("monument_transactions")
-    .insert({
-      from_account_id: opts.from,
-      to_account_id: opts.to,
-      amount,
-      memo: opts.memo,
-      delivery_id: opts.deliveryId || null,
-      kind: opts.kind || kindFromMemo(opts.memo),
-    })
-    .select("*")
-    .single();
-  if (txErr) throw new Error(txErr.message);
-  return tx;
+  const { data: txId, error } = await admin.rpc("wallet_transfer", {
+    p_from: opts.from,
+    p_to: opts.to,
+    p_amount: amount,
+    p_memo: opts.memo,
+    p_delivery_id: opts.deliveryId || null,
+    p_kind: opts.kind || kindFromMemo(opts.memo),
+  });
+  if (error) throw new Error(error.message);
+  return { id: txId as string };
 }
 
 function kindFromMemo(memo: string) {
@@ -336,13 +299,31 @@ async function systemAccount(admin: Admin, ref: string) {
 
 /** Diamonds entering a wallet from outside the ledger (deposits, test funds, withdrawal holds released). */
 async function creditInto(admin: Admin, fromRef: string, toId: string, amount: number, memo: string, kind: string) {
-  const from = await systemAccount(admin, fromRef);
-  const { error } = await admin
-    .from("monument_accounts")
-    .update({ balance_diamonds: round4(Number(from.balance_diamonds) + amount) })
-    .eq("id", from.id);
+  const { data: txId, error } = await admin.rpc("wallet_credit_external", {
+    p_from_ref: fromRef,
+    p_to: toId,
+    p_amount: round4(amount),
+    p_memo: memo,
+    p_kind: kind,
+  });
   if (error) throw new Error(error.message);
-  return monumentTransfer(admin, { from: from.id, to: toId, amount, memo, kind });
+  return { id: txId as string };
+}
+
+const MIN_REAL_COURIERS = 3;
+const TEST_COURIER_NAMES = ["courier1", "courier2"];
+
+async function realCourierCount(admin: Admin) {
+  const { data } = await admin.from("profiles").select("username").eq("is_courier", true);
+  return (data || []).filter((p) => !TEST_COURIER_NAMES.includes(String(p.username || "").toLowerCase())).length;
+}
+
+async function courierOrdersReady(admin: Admin) {
+  return (await realCourierCount(admin)) >= MIN_REAL_COURIERS;
+}
+
+function linkedAccount(p: Profile | null) {
+  return !!(p && p.discord_id && p.mc_uuid);
 }
 
 const WALLET_SORT_CODE = "HS-1885";
@@ -1194,10 +1175,11 @@ Deno.serve(async (req) => {
 
   try {
     // Public-to-beta: list PO boxes / quote / settings can run for beta users
-    if (action === "settings") {
+    if (action === "settings" || action === "delivery_capacity") {
       if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Log in to use deliveries." }, 403);
-      const settings = await getSettings(admin);
-      return json({ settings, me });
+      const couriers = await realCourierCount(admin);
+      const settings = action === "settings" ? await getSettings(admin) : undefined;
+      return json({ settings, me, couriers, courier_orders: couriers >= MIN_REAL_COURIERS });
     }
 
     if (action === "list_po_boxes") {
@@ -1333,6 +1315,7 @@ Deno.serve(async (req) => {
 
     if (action === "create_store_order") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
+      if (!linkedAccount(me)) return json({ error: "Link your Discord and Minecraft accounts to order." }, 403);
       const listingId = String(body.listing_id || "");
       const { data: listing, error: lErr } = await admin
         .from("listings")
@@ -1345,6 +1328,9 @@ Deno.serve(async (req) => {
       const drop = await resolveDropoff(admin, body, me.id);
       const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
       const selfDelivery = !!ownerPrefs.self_delivery_enabled;
+      if (!selfDelivery && !(await courierOrdersReady(admin))) {
+        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
+      }
       const optIn = !!shop.delivery_opt_in && canUsePostOffices(me);
       // Self-delivery: owner fulfills from shop (STORE_DROP semantics). Else existing drop-off/concierge.
       const type = selfDelivery || optIn ? "STORE_DROP" : "STORE_BUY";
@@ -1516,6 +1502,7 @@ Deno.serve(async (req) => {
     // self-delivery / PO-drop shops get their own jobs).
     if (action === "quote_basket" || action === "create_basket_order") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
+      if (!linkedAccount(me)) return json({ error: "Link your Discord and Minecraft accounts to order." }, 403);
       const linesIn = Array.isArray(body.items) ? body.items : [];
       if (!linesIn.length) return json({ error: "Basket is empty." }, 400);
       if (linesIn.length > 40) return json({ error: "Basket is too large (max 40 lines)." }, 400);
@@ -1587,6 +1574,9 @@ Deno.serve(async (req) => {
       for (const spend of selfSpend.values()) {
         const minErr = selfDeliveryMinError(spend.prefs, spend.cost, spend.name);
         if (minErr) return json({ error: minErr }, 400);
+      }
+      if (lines.some((l) => !l.selfDelivery) && !(await courierOrdersReady(admin))) {
+        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
       }
 
       type JobPlan = {
@@ -2946,6 +2936,15 @@ Deno.serve(async (req) => {
           history,
           requests: reqRes.data || [],
         });
+      }
+
+      if (action === "deposit_request" || action === "withdraw_request") {
+        const { count } = await admin
+          .from("wallet_requests")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", me.id)
+          .eq("status", "pending");
+        if ((count || 0) >= 5) return json({ error: "You already have 5 open wallet requests. Cancel one or wait for it to be checked." }, 400);
       }
 
       if (action === "deposit_request") {

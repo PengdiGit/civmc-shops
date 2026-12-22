@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=81"></script>
+<script src="../app.js?v=82"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -274,7 +274,7 @@ function paintListings(staff, isOwner) {
     let end = `<span class="action-cluster">`;
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
-    if (canUseDeliveries(me) && typeof basketQtyControlHtml === "function") {
+    if (canUseDeliveries(me) && isLinked(me) && typeof basketQtyControlHtml === "function") {
       end += basketQtyControlHtml(l.id, l);
     }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
@@ -412,6 +412,7 @@ async function load() {
 
   const session = await getSession();
   me = session ? await getProfile(session.user.id) : null;
+  if (me) await refreshCourierCapacity();
   const staff = isStaff(me);
 
   const { data: s, error } = await sb
@@ -751,6 +752,7 @@ document.querySelector("main").addEventListener("click", async e => {
   }
   if (act === "add-basket" || act === "basket-inc" || act === "basket-dec" || act === "basket-remove") {
     if (!canUseDeliveries(me)) { setMsg(msg, "Log in to order with delivery.", "err"); return; }
+    if (!isLinked(me)) { setMsg(msg, "Link your Discord and Minecraft accounts to order.", "err"); return; }
     const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
     if (!listing || !shop) return;
     if (act === "basket-remove") {
