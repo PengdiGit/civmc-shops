@@ -4026,17 +4026,22 @@ a[data-basket-link].has-items{color:var(--accent)}
    untouched: every rule below lives inside a max-width media query.
    ===================================================================== */
 @media (max-width: 640px) {
-  /* nav: when Deliveries / Basket links are present they wrap onto their own
-     row instead of pushing the Discord + menu buttons off-screen */
-  nav.nav-logged { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
-  nav.nav-logged .brand { order: 1; }
-  nav.nav-logged .nav-right { order: 2; }
-  nav.nav-logged .nav-left {
+  /* nav: when Deliveries / Basket icons are in the top row they wrap the
+     text links onto their own row instead of overlapping Find shops / Market */
+  nav.nav-logged,
+  nav:has(a.nav-ic-m) { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
+  nav.nav-logged .brand,
+  nav:has(a.nav-ic-m) .brand { order: 1; }
+  nav.nav-logged .nav-right,
+  nav:has(a.nav-ic-m) .nav-right { order: 2; }
+  nav.nav-logged .nav-left,
+  nav:has(a.nav-ic-m) .nav-left {
     order: 3; flex: 1 1 100%; gap: 2px;
     overflow-x: auto; scrollbar-width: none;
   }
   nav .nav-left::-webkit-scrollbar { display: none; }
-  nav.nav-logged .nav-left > a { padding: 8px 9px; }
+  nav.nav-logged .nav-left > a,
+  nav:has(a.nav-ic-m) .nav-left > a { padding: 8px 9px; }
 }
 @media (max-width: 420px) {
   nav.nav-logged .nav-left > a { padding: 8px 6px; font-size: .9rem; }

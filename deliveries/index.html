@@ -7,7 +7,7 @@
 <title>Deliveries - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=60">
+<link rel="stylesheet" href="../style.css?v=61">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -97,18 +97,16 @@
   }
 </style>
 </head>
-<body class="settings-page">
+<body class="deliveries-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
-  <header class="page-hero settings-hero">
-    <div class="settings-hero-copy">
-      <span class="page-eyebrow">Deliveries</span>
-      <h1>Deliveries</h1>
-      <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
-    </div>
+  <header class="page-hero">
+    <span class="page-eyebrow">Deliveries</span>
+    <h1>Deliveries</h1>
+    <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
   </header>
   <p class="meta" id="wallet-line" hidden></p>
-  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/civshopscan-1.5.1.jar" download>Download CivShops mod 1.5.1</a> for Minecraft 1.21.11.</p>
+  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/civshopscan-1.5.2.jar" download>Download CivShops mod 1.5.2</a> for Minecraft 1.21.11.</p>
   <p class="msg" id="mod-line" hidden></p>
   <div class="msg" id="msg"></div>
   <div id="gate" class="panel" hidden>
@@ -289,7 +287,7 @@ document.getElementById("tabs").addEventListener("click", (e) => {
 });
 
 document.getElementById("btn-back-list").onclick = () => {
-  showTab(currentTab === "board" || (me && (me.is_courier || me.is_head)) ? currentTab : "mine");
+  showTab(currentTab || "mine");
 };
 
 function cityOptions() {
@@ -405,6 +403,32 @@ function isStoreDelivery(d) {
 function iAmCourierOn(d) {
   return !!(d && me && d.courier_id === me.id);
 }
+/** Buyer or the person who placed the order. The assigned courier keeps the courier view. */
+function iAmReceiverOn(d) {
+  if (!d || !me || iAmCourierOn(d)) return false;
+  return d.sender_id === me.id || d.receiver_id === me.id;
+}
+function jobTypeLabel(d) {
+  if (!d) return "Delivery";
+  if (d.self_delivery) return "Shop delivery";
+  if (d.type === "STORE_BUY") return "Store order";
+  if (d.type === "STORE_DROP") return "Store drop-off";
+  if (d.type === "P2P" || d.type === "PLAYER") return "Player delivery";
+  return d.type || "Delivery";
+}
+function statusLabel(status) {
+  return ({
+    PENDING_DROP: "Waiting to be marked ready",
+    OPEN_FOR_CLAIM: "Waiting for a courier",
+    CLAIMED: "Courier assigned",
+    IN_TRANSIT: "On the way",
+    DELIVERED: "Delivered",
+    COMPLETED: "Delivered",
+    CANCELLED: "Cancelled",
+    EXPIRED: "Expired",
+    REFUNDED: "Refunded"
+  })[status] || status || "";
+}
 /** What the courier (or shop-owner courier) takes home — Pay hero amount. */
 function courierTakeHome(d) {
   const payout = Number(d?.courier_payout) || 0;
@@ -445,7 +469,7 @@ function mustUseMod() {
 /** Stage 3: pickup AND drop-off visited in game, with the mod running. */
 function canFinishNow(d) {
   if (!d) return false;
-  if (me && me.is_head && !iAmCourierOn(d)) return true;
+  if (me && me.is_head && !iAmCourierOn(d) && !iAmReceiverOn(d) && d.seller_id !== me.id) return true;
   if (!(d.pickup_arrived_at && d.dropoff_arrived_at)) return false;
   if (iAmCourierOn(d) && !modOnline()) return false;
   return true;
@@ -466,7 +490,8 @@ function jobActionsHtml(d, opts) {
       actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
     }
   }
-  if ((iAmCourierOn(d) || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+  const staffFinish = me.is_head && !iAmReceiverOn(d) && d.seller_id !== me.id;
+  if ((iAmCourierOn(d) || staffFinish) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     const ready = canFinishNow(d);
     if (ready) {
       actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
@@ -508,17 +533,20 @@ function paintJobCard(d, opts) {
   const shopLink = (d.shop_id && !d.pickup_po_box_id && d.pickup_label)
     ? `<a class="small" href="${esc(shopPath({ id: d.shop_id, name: d.pickup_label }))}">Open store</a>`
     : "";
+  const routeLine = courierView
+    ? `Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks`
+    : `To ${esc(d.dropoff_label || d.dropoff_city || "your mailbox")}${d.dropoff_city && d.dropoff_label ? " · " + esc(d.dropoff_city) : ""}`;
   // Actions stay outside the job <a> so Finish/Claim don't navigate to the job page.
   return `<article class="del-card" id="job-${d.id}">
-    <a class="del-card-main" href="${href}" data-open-job="${d.id}" aria-label="Open job ${esc(d.type)}">
+    <a class="del-card-main" href="${href}" data-open-job="${d.id}" aria-label="Open ${esc(jobTypeLabel(d))}">
       <div class="del-card-pay">
         <span class="pay-label">${payLabel}</span>
         <span class="pay-amt">${diaPay(pay)}</span>
       </div>
       <div class="del-card-body">
-        <h3>${esc(d.type)}${d.self_delivery ? " · owner" : ""} · <span class="tag">${esc(d.status)}</span></h3>
-        <p class="meta">Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks</p>
-        <p class="meta">Pickup ${pickupText}</p>
+        <h3>${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h3>
+        <p class="meta">${routeLine}</p>
+        ${courierView ? `<p class="meta">Pickup ${pickupText}</p>` : ""}
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
         ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>` : ""}
       </div>
@@ -527,12 +555,22 @@ function paintJobCard(d, opts) {
   </article>`;
 }
 
-function jobStageInfo(d) {
+function jobStageInfo(d, courierView) {
   if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
-    return { label: esc(d.status), deadline: null, hint: "" };
+    return { label: esc(statusLabel(d.status)), deadline: null, hint: "" };
   }
+  const forCourier = courierView !== false && (iAmCourierOn(d) || (me && me.is_head && !iAmReceiverOn(d)));
   if (!d.pickup_arrived_at) {
     const hours = Number(d.sla_hours) || 48;
+    if (!forCourier) {
+      return {
+        label: "Waiting for pickup",
+        deadline: d.self_delivery ? d.sla_finish_deadline : d.sla_start_deadline,
+        hint: d.self_delivery
+          ? "The shop owner still needs to collect this order."
+          : "The courier still needs to collect this order."
+      };
+    }
     return {
       label: "Stage 1 — Reach pickup",
       deadline: d.self_delivery ? d.sla_finish_deadline : d.sla_start_deadline,
@@ -542,12 +580,26 @@ function jobStageInfo(d) {
     };
   }
   if (!d.dropoff_arrived_at) {
+    if (!forCourier) {
+      return {
+        label: "On the way",
+        deadline: d.sla_finish_deadline,
+        hint: "The order has been picked up and is heading to the drop-off."
+      };
+    }
     return {
       label: "Stage 2 — Reach drop-off",
       deadline: d.sla_finish_deadline,
       hint: d.self_delivery
         ? "Be within 150 blocks of the drop-off with the CivShops mod running, then press Finish."
         : "Finish within the remaining window (3 hours total from claim)."
+    };
+  }
+  if (!forCourier) {
+    return {
+      label: "Arrived at drop-off",
+      deadline: d.sla_finish_deadline,
+      hint: "The courier reached the drop-off. Waiting for them to mark it delivered."
     };
   }
   return {
@@ -591,22 +643,25 @@ function placeLine(city, label, x, y, z, opts) {
 
 function paintDetail(d) {
   const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
+  const courierView = iAmCourierOn(d);
+  const receiverView = iAmReceiverOn(d);
   const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" && canClaimJob(d) });
-  const showCourierPay = me.is_courier || me.is_head || iAmCourierOn(d);
+  const showCourierPay = courierView || (me.is_head && !receiverView);
   const showBilling =
     me.is_head ||
     d.sender_id === me.id ||
     d.receiver_id === me.id ||
     d.seller_id === me.id;
   const itemCost = Number(d.item_cost) || 0;
-  // Seller/courier delivering the job sees Pay (courier fee + item when applicable);
-  // buyer/receiver sees Cost.
-  const payHero = iAmCourierOn(d) || (d.seller_id === me.id && !(d.sender_id === me.id || d.receiver_id === me.id))
+  // Courier sees Pay. Buyer/receiver sees Cost. A seller who is not delivering sees the order total.
+  const payHero = courierView
     ? { label: "Pay", amt: courierTakeHome(d) }
-    : (d.sender_id === me.id || d.receiver_id === me.id)
+    : receiverView
       ? { label: "Cost", amt: d.total_charged }
-      : { label: "Pay", amt: courierTakeHome(d) };
-  const stage = jobStageInfo(d);
+      : (d.seller_id === me.id)
+        ? { label: "Order", amt: d.total_charged }
+        : { label: "Pay", amt: courierTakeHome(d) };
+  const stage = jobStageInfo(d, courierView || (me.is_head && !receiverView));
   const showLive =
     showCourierPay ||
     d.sender_id === me.id ||
@@ -617,30 +672,34 @@ function paintDetail(d) {
       ? `(${d.last_courier_x}, ${d.last_courier_y ?? "?"}, ${d.last_courier_z})`
       : null;
   const live = ["CLAIMED", "IN_TRANSIT"].includes(d.status);
+  const routeBlock = receiverView
+    ? `<dt>From</dt><dd>${esc(d.pickup_label || d.pickup_city || "the shop")}${d.pickup_city && d.pickup_label ? " · " + esc(d.pickup_city) : ""}</dd>
+      <dt>Deliver to</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)} · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>`
+    : `<dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
+      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z, { shopId: d.shop_id && !d.pickup_po_box_id ? d.shop_id : null })}</dd>
+      <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
+      <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>`;
   return `<div class="del-detail" id="job-${d.id}" data-deadline="${esc(stage.deadline || "")}">
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
-    <h2 style="margin:4px 0 0">${esc(d.type)} · <span class="tag">${esc(d.status)}</span></h2>
+    <h2 style="margin:4px 0 0">${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
     ${live ? `
       <div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
         <p style="margin:0;font-weight:600" id="job-stage-label">${stage.label}</p>
         <p class="del-deadline" id="job-deadline">Deadline: ${formatDeadline(stage.deadline)}</p>
         <p class="meta" style="margin:4px 0 0">${esc(stage.hint)}</p>
-        ${d.pickup_arrived_at ? `<p class="meta" style="margin:4px 0 0">Pickup reached · ${esc(new Date(d.pickup_arrived_at).toLocaleString())}</p>` : ""}
-        ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">Drop-off reached · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
+        ${!receiverView && d.pickup_arrived_at ? `<p class="meta" style="margin:4px 0 0">Pickup reached · ${esc(new Date(d.pickup_arrived_at).toLocaleString())}</p>` : ""}
+        ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">${receiverView ? "Reached your mailbox" : "Drop-off reached"} · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
       </div>` : ""}
     <dl>
-      <dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
-      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z, { shopId: d.shop_id && !d.pickup_po_box_id ? d.shop_id : null })}</dd>
-      <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
-      <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>
+      ${routeBlock}
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
-      ${showLive ? `<dt>Courier coords</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : "<span class=\"meta\">Waiting for tracking…</span>"}</dd>` : ""}
-      ${showLive && live ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
+      ${showLive ? `<dt>${receiverView ? "Courier location" : "Courier coords"}</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : `<span class="meta">${receiverView ? "Waiting for the courier to check in…" : "Waiting for tracking…"}</span>`}</dd>` : ""}
+      ${showLive && live && !receiverView ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
     </dl>
     <div class="del-detail-actions">${actions}</div>
   </div>`;
@@ -1017,10 +1076,10 @@ async function load() {
   }
   const job = new URLSearchParams(location.search).get("job");
   if (job) {
-    currentTab = (me.is_courier || me.is_head || me.self_delivery_enabled) ? "board" : "mine";
+    currentTab = "mine";
     await openJobDetail(job, { push: false });
   } else {
-    showTab(me.self_delivery_enabled && !me.is_courier ? "board" : "mine");
+    showTab("mine");
   }
 }
 load();
