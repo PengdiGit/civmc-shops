@@ -188,6 +188,18 @@ function kindLabel(kind) {
   return "Courier (store pickup)";
 }
 
+function fallbackNotesHtml(job) {
+  if (!job || !job.courier_fallback) return "";
+  const notes = Array.isArray(job.fallback_notes) ? job.fallback_notes : [];
+  if (!notes.length) {
+    return `<p class="meta" style="margin:4px 0 0">Under the shop's self-delivery minimum, so a courier delivers this.</p>`;
+  }
+  return notes.map(n => {
+    const who = n.name ? `${esc(n.name)}'s` : "This shop's";
+    return `<p class="meta" style="margin:4px 0 0">${who} self-delivery minimum is ${esc(String(n.min_cost))}d. Spend ${esc(String(n.shortfall))}d more to reach it. A courier delivers this for now.</p>`;
+  }).join("");
+}
+
 function paintQuote(data) {
   lastQuote = data;
   const jobs = data.jobs || [];
@@ -196,7 +208,7 @@ function paintQuote(data) {
     const q = j.quote || {};
     return `<div class="basket-job-quote">
       <div><strong>${esc(j.city)}</strong> · ${esc(kindLabel(j.kind))} · ${j.line_count} item line${j.line_count === 1 ? "" : "s"}</div>
-      ${j.courier_fallback ? `<p class="meta" style="margin:4px 0 0">Under the shop's self-delivery minimum, so a courier delivers this.</p>` : ""}
+      ${fallbackNotesHtml(j)}
       <p class="meta" style="margin:4px 0 0">${esc(j.items_summary || "")}</p>
       <p class="meta" style="margin:4px 0 0">Pickup ${esc(j.pickup_city || "—")} · ${esc(j.pickup_label || "")} · (${j.pickup_x}, ${j.pickup_y}, ${j.pickup_z}) · ${q.blocks} blocks</p>
       <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(q.item_cost)} · Delivery ${diamondPayHtml(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA)</span> · <strong>Subtotal ${diamondPayHtml(q.total_charged)}</strong></p>
