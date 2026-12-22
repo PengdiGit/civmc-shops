@@ -31,15 +31,13 @@
       <li class="verify-step" id="step-minecraft">
         <div class="verify-step-body">
           <h2>Connect Minecraft</h2>
-          <p class="meta" id="mc-meta">Sign in with Microsoft. Until Mojang allowlists our app, you’ll confirm your Java username after.</p>
-          <button type="button" class="primary" id="btn-minecraft">Connect Minecraft</button>
-          <div id="mc-soft" hidden style="margin-top:12px">
+          <p class="meta" id="mc-meta">Type your Minecraft Java username.</p>
+          <div id="mc-soft" style="margin-top:12px">
             <label for="mc-name">Java username</label>
             <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
               <input id="mc-name" type="text" maxlength="16" placeholder="YourExactMCName" autocomplete="off" style="min-width:12rem">
-              <button type="button" class="primary" id="btn-mc-confirm">Confirm username</button>
+              <button type="button" class="primary" id="btn-mc-confirm">Save username</button>
             </div>
-            <p class="meta" id="mc-soft-note" style="margin-top:8px">Temporary until Mojang approves full Microsoft→Minecraft linking.</p>
           </div>
         </div>
         <div class="verify-step-arrow" aria-hidden="true">&darr;</div>
@@ -65,17 +63,6 @@
   if (login) login.href = loginHref();
 })();
 
-function showSoftMc(reason) {
-  const box = document.getElementById("mc-soft");
-  const note = document.getElementById("mc-soft-note");
-  const btnMc = document.getElementById("btn-minecraft");
-  box.hidden = false;
-  btnMc.disabled = true;
-  btnMc.textContent = "Microsoft connected";
-  btnMc.classList.remove("primary");
-  if (reason) note.textContent = reason;
-}
-
 function paintLinked(profile) {
   const status = document.getElementById("verify-status");
   const intro = document.getElementById("verify-intro");
@@ -83,12 +70,10 @@ function paintLinked(profile) {
   const dcMeta = document.getElementById("discord-meta");
   const mcMeta = document.getElementById("mc-meta");
   const btnDc = document.getElementById("btn-discord");
-  const btnMc = document.getElementById("btn-minecraft");
   const stepDone = document.getElementById("step-done");
 
   const dcOk = !!(profile && profile.discord_id);
   const mcOk = !!(profile && profile.mc_uuid);
-  const softPending = !!(profile && profile.microsoft_id && !profile.mc_uuid);
   const linked = isLinked(profile);
 
   if (dcOk) {
@@ -98,15 +83,10 @@ function paintLinked(profile) {
     btnDc.classList.add("primary");
   }
   if (mcOk) {
-    let t = "Connected as " + (profile.mc_username || "Minecraft");
-    if (profile.mc_link_method === "soft") t += " (temporary link)";
-    mcMeta.textContent = t + ".";
-    btnMc.disabled = true;
-    btnMc.textContent = "Minecraft connected";
-    btnMc.classList.remove("primary");
+    mcMeta.textContent = "Connected as " + (profile.mc_username || "Minecraft") + ".";
     document.getElementById("mc-soft").hidden = true;
-  } else if (softPending) {
-    showSoftMc("Microsoft is linked. Enter the Java username on that account.");
+  } else {
+    document.getElementById("mc-soft").hidden = false;
   }
 
   if (profile && profile.verified_at && linked) {
@@ -130,7 +110,7 @@ function paintLinked(profile) {
 async function startLink(provider, btn) {
   const status = document.getElementById("verify-status");
   status.hidden = false;
-  setMsg(status, "Opening " + (provider === "discord" ? "Discord" : "Microsoft") + "…");
+  setMsg(status, "Opening Discord…");
   btn.disabled = true;
   const r = await startOAuthLink(provider);
   if (!r.ok) {
@@ -154,7 +134,8 @@ async function startLink(provider, btn) {
     status.className = "msg";
     status.innerHTML = `You're not logged in. <a href="${esc(loginHref())}">Log in</a> first, then connect Discord and Minecraft.`;
     document.getElementById("btn-discord").disabled = true;
-    document.getElementById("btn-minecraft").disabled = true;
+    document.getElementById("btn-mc-confirm").disabled = true;
+    document.getElementById("mc-name").disabled = true;
     return;
   }
 
@@ -176,15 +157,8 @@ async function startLink(provider, btn) {
     history.replaceState({}, "", pageHref("verify"));
     if (!r.ok) {
       setMsg(status, r.message, "err");
-    } else if (r.data.needs_mc_name) {
-      setMsg(status, r.data.reason || "Microsoft linked. Confirm your Java username below.", "ok");
-      showSoftMc(r.data.reason);
-      profile = await getProfile(session.user.id) || profile;
-      renderNav().catch(() => {});
     } else {
-      setMsg(status, r.data.provider === "discord"
-        ? "Discord connected as " + (r.data.discord_username || "you") + "."
-        : "Minecraft connected as " + (r.data.mc_username || "you") + ".", "ok");
+      setMsg(status, "Discord connected as " + (r.data.discord_username || "you") + ".", "ok");
       profile = await getProfile(session.user.id) || profile;
       renderNav().catch(() => {});
     }
@@ -195,10 +169,6 @@ async function startLink(provider, btn) {
   document.getElementById("btn-discord").onclick = function () {
     if (profile.discord_id) return;
     startLink("discord", this);
-  };
-  document.getElementById("btn-minecraft").onclick = function () {
-    if (profile.mc_uuid) return;
-    startLink("minecraft", this);
   };
   document.getElementById("btn-mc-confirm").onclick = async function () {
     const name = document.getElementById("mc-name").value.trim();

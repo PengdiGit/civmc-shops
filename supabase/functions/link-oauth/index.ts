@@ -1,9 +1,10 @@
-// Link Discord or Microsoft/Minecraft to the signed-in account.
-// start  → authorize URL + signed state
-// finish → exchange code, write identity onto profiles
+// Link Discord to the signed-in account. Minecraft is a typed Java username.
+// start  → Discord authorize URL + signed state
+// finish → exchange Discord code, write identity onto profiles
+// confirm_mc_name → look up the Java username and store mc_uuid
 // Deploy: supabase functions deploy link-oauth --no-verify-jwt
-// Secrets: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, MICROSOFT_CLIENT_ID,
-//          MICROSOFT_CLIENT_SECRET, OAUTH_STATE_SECRET (optional; falls back to service role)
+// Secrets: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, OAUTH_STATE_SECRET
+//          (optional; falls back to service role). Microsoft sign-in is off.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
@@ -339,36 +340,25 @@ Deno.serve(async (req) => {
     const user = await bearerUser(admin, req);
     if (!user) return json({ error: "Not logged in." }, 401);
     const provider = String(body.provider || "");
-    if (provider !== "discord" && provider !== "minecraft") {
-      return json({ error: "provider must be discord or minecraft." }, 400);
+    if (provider === "minecraft") {
+      return json({ error: "Type your Minecraft Java username on the verify page." }, 400);
+    }
+    if (provider !== "discord") {
+      return json({ error: "provider must be discord." }, 400);
     }
     const redirectUri = normalizeRedirect(String(body.redirect_uri || ""));
     if (!redirectUri) return json({ error: "That redirect URL is not allowed." }, 400);
 
     const state = await makeState(user.id, provider);
-    if (provider === "discord") {
-      const id = Deno.env.get("DISCORD_CLIENT_ID");
-      if (!id) return json({ error: "Discord OAuth is not configured yet. Ask the head admin to add the Discord app secrets." }, 503);
-      const url = new URL("https://discord.com/api/oauth2/authorize");
-      url.searchParams.set("client_id", id);
-      url.searchParams.set("response_type", "code");
-      url.searchParams.set("scope", "identify");
-      url.searchParams.set("redirect_uri", redirectUri);
-      url.searchParams.set("state", `discord.${state}`);
-      url.searchParams.set("prompt", "consent");
-      return json({ ok: true, url: url.toString() });
-    }
-
-    const mid = Deno.env.get("MICROSOFT_CLIENT_ID");
-    if (!mid) return json({ error: "Microsoft OAuth is not configured yet. Ask the head admin to add the Microsoft app secrets." }, 503);
-    const url = new URL("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize");
-    url.searchParams.set("client_id", mid);
+    const id = Deno.env.get("DISCORD_CLIENT_ID");
+    if (!id) return json({ error: "Discord OAuth is not configured yet. Ask the head admin to add the Discord app secrets." }, 503);
+    const url = new URL("https://discord.com/api/oauth2/authorize");
+    url.searchParams.set("client_id", id);
     url.searchParams.set("response_type", "code");
+    url.searchParams.set("scope", "identify");
     url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("response_mode", "query");
-    url.searchParams.set("scope", "XboxLive.signin offline_access");
-    url.searchParams.set("state", `minecraft.${state}`);
-    url.searchParams.set("prompt", "select_account");
+    url.searchParams.set("state", `discord.${state}`);
+    url.searchParams.set("prompt", "consent");
     return json({ ok: true, url: url.toString() });
   }
 
@@ -405,47 +395,7 @@ Deno.serve(async (req) => {
       }
 
       if (provider === "minecraft") {
-        const m = await finishMinecraft(code, redirectUri);
-        const { data: takenMs } = await admin.from("profiles").select("id").eq("microsoft_id", m.microsoft_id).neq("id", user.id).maybeSingle();
-        if (takenMs) return json({ error: "That Microsoft account is already linked to another CivShops account." }, 400);
-
-        if (m.mode === "soft") {
-          const { error } = await admin.from("profiles").update({
-            microsoft_id: m.microsoft_id,
-            mc_link_method: "soft_pending",
-          }).eq("id", user.id);
-          if (error) return json({ error: error.message }, 400);
-          return json({
-            ok: true,
-            provider: "minecraft",
-            needs_mc_name: true,
-            reason: m.reason,
-          });
-        }
-
-        const { data: takenMc } = await admin.from("profiles").select("id").eq("mc_uuid", m.mc_uuid).neq("id", user.id).maybeSingle();
-        if (takenMc) return json({ error: "That Minecraft account is already linked to another CivShops account." }, 400);
-
-        let civinfo_known: boolean | null = null;
-        try {
-          civinfo_known = await probeCivinfo(m.mc_username);
-        } catch { civinfo_known = null; }
-
-        const { error } = await admin.from("profiles").update({
-          microsoft_id: m.microsoft_id,
-          mc_uuid: m.mc_uuid,
-          mc_username: m.mc_username,
-          mc_linked_at: now,
-          mc_link_method: "oauth",
-          civinfo_known,
-        }).eq("id", user.id);
-        if (error) return json({ error: error.message }, 400);
-        return json({
-          ok: true,
-          provider: "minecraft",
-          mc_username: m.mc_username,
-          civinfo_known,
-        });
+        return json({ error: "Type your Minecraft Java username on the verify page." }, 400);
       }
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : "OAuth failed." }, 400);
@@ -453,17 +403,15 @@ Deno.serve(async (req) => {
     return json({ error: "Unknown provider." }, 400);
   }
 
-  // Interim until Mojang allowlists the Azure app: Microsoft already linked, user confirms Java name.
+  // Players type their Java username. Microsoft sign-in is off for now.
   if (action === "confirm_mc_name") {
     const user = await bearerUser(admin, req);
     if (!user) return json({ error: "Not logged in." }, 401);
-    const { data: me } = await admin.from("profiles").select("microsoft_id, mc_uuid").eq("id", user.id).single();
-    if (!me?.microsoft_id) {
-      return json({ error: "Connect Microsoft first (Connect Minecraft button), then confirm your Java username." }, 400);
-    }
-    if (me.mc_uuid) return json({ error: "Minecraft is already linked on this account." }, 400);
+    const { data: me } = await admin.from("profiles").select("mc_uuid").eq("id", user.id).single();
+    if (me?.mc_uuid) return json({ error: "Minecraft is already linked on this account." }, 400);
 
     const name = String(body.mc_username || "").trim();
+    if (!name) return json({ error: "Enter your Minecraft Java username." }, 400);
     const looked = await lookupMcUuid(name);
     if (!looked) return json({ error: "That Minecraft Java username was not found. Check spelling." }, 400);
 
@@ -479,7 +427,7 @@ Deno.serve(async (req) => {
       mc_uuid: looked.uuid,
       mc_username: looked.name,
       mc_linked_at: new Date().toISOString(),
-      mc_link_method: "soft",
+      mc_link_method: "name",
       civinfo_known,
     }).eq("id", user.id);
     if (error) return json({ error: error.message }, 400);
