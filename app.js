@@ -180,7 +180,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "logs", "notifications", "import"
+  "deliveries", "basket", "wallet", "logs", "notifications", "import"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",

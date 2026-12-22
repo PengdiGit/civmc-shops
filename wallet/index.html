@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wallet - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=57">
+<style>
+  .wallet-balance { font-size: 2rem; font-weight: 700; margin: 0; }
+  .wallet-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .wallet-form { margin-top: 14px; }
+  .wallet-form label { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+  .wallet-form input { font: inherit; max-width: 280px; }
+  .wallet-steps { margin: 12px 0 0; padding: 12px 14px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .wallet-steps p { margin: 0 0 6px; }
+  .wallet-row { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+  .wallet-row:first-child { border-top: 0; }
+  .wallet-amt.in { color: var(--accent); font-weight: 650; }
+  .wallet-amt.out { font-weight: 650; }
+  .wallet-queue-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+</style>
+</head>
+<body>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
+  <header class="page-hero">
+    <span class="page-eyebrow">Beta</span>
+    <h1>Wallet</h1>
+    <p class="sub">Diamonds in your CivShops wallet pay for deliveries. Deposits and withdrawals are checked by a head admin.</p>
+  </header>
+  <div id="gate" class="panel" hidden>
+    <p>The wallet is for delivery beta accounts. Ask a head admin for access.</p>
+  </div>
+  <div id="app" hidden>
+    <div class="msg" id="msg"></div>
+    <div class="panel">
+      <p class="meta" style="margin:0">Balance</p>
+      <p class="wallet-balance" id="balance">—</p>
+      <div class="wallet-actions">
+        <button type="button" class="primary" id="btn-deposit">Deposit money</button>
+        <button type="button" id="btn-withdraw">Withdraw</button>
+      </div>
+      <div class="wallet-form" id="deposit-form" hidden>
+        <label>Diamonds to deposit
+          <input id="dep-amount" type="number" min="1" step="1" inputmode="numeric">
+        </label>
+        <button type="button" class="primary" id="dep-go">Request deposit</button>
+      </div>
+      <div class="wallet-steps" id="dep-steps" hidden></div>
+      <div class="wallet-form" id="withdraw-form" hidden>
+        <label>Diamonds to withdraw
+          <input id="wd-amount" type="number" min="1" step="1" inputmode="numeric">
+        </label>
+        <label>Your Monument Bank sort code
+          <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
+        </label>
+        <p class="meta">The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
+        <button type="button" class="primary" id="wd-go">Request withdrawal</button>
+      </div>
+    </div>
+
+    <div class="panel" id="staff" hidden>
+      <h2 style="margin-top:0;font-size:1.1rem">Waiting for you</h2>
+      <div id="queue"></div>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0;font-size:1.1rem">Your requests</h2>
+      <div id="requests"></div>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0;font-size:1.1rem">History</h2>
+      <div id="history"></div>
+    </div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=79"></script>
+<script>
+(function () {
+  const msg = document.getElementById("msg");
+  let me = null;
+  let sortCode = "HS-1885";
+
+  const when = t => new Date(t).toLocaleString(undefined, { hour12: false });
+  const dia = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 }) + " diamonds";
+
+  function statusLabel(s) {
+    return ({ pending: "Waiting", credited: "Credited", paid: "Paid", rejected: "Rejected", cancelled: "Cancelled" })[s] || s;
+  }
+
+  function paint(data) {
+    sortCode = data.sort_code || sortCode;
+    document.getElementById("balance").textContent = dia(data.balance || 0);
+    const reqs = data.requests || [];
+    document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
+      const pending = r.status === "pending";
+      const extra = r.kind === "deposit"
+        ? `Memo <b>${esc(r.reference)}</b> · send to <b>${esc(sortCode)}</b>`
+        : `To sort code <b>${esc(r.payout_sort_code || "")}</b> · ${esc(r.reference)}`;
+      const got = r.status === "credited" && r.credited_amount != null ? ` · credited ${esc(String(r.credited_amount))}` : "";
+      const note = r.staff_note ? `<div class="meta">${esc(r.staff_note)}</div>` : "";
+      return `<div class="wallet-row">
+        <div>
+          <div><b>${r.kind === "deposit" ? "Deposit" : "Withdrawal"}</b> ${esc(String(r.amount))} · ${esc(statusLabel(r.status))}${got}</div>
+          <div class="meta">${extra}</div>
+          <div class="meta">${esc(when(r.created_at))}</div>
+          ${note}
+        </div>
+        ${pending ? `<button type="button" class="small" data-cancel="${esc(r.id)}">Cancel</button>` : ""}
+      </div>`;
+    }).join("") : `<p class="meta" style="margin:0">No deposit or withdrawal requests yet.</p>`;
+
+    const hist = data.history || [];
+    document.getElementById("history").innerHTML = hist.length ? hist.map(h => {
+      const sign = h.direction === "in" ? "+" : "−";
+      return `<div class="wallet-row">
+        <div>
+          <div>${esc(h.memo || h.kind || "Wallet")}</div>
+          <div class="meta">${esc(when(h.created_at))}</div>
+        </div>
+        <div class="wallet-amt ${h.direction}">${sign}${esc(String(h.amount))}</div>
+      </div>`;
+    }).join("") : `<p class="meta" style="margin:0">No wallet activity yet.</p>`;
+  }
+
+  function paintQueue(rows) {
+    const box = document.getElementById("queue");
+    if (!rows.length) {
+      box.innerHTML = `<p class="meta" style="margin:0">Nothing waiting.</p>`;
+      return;
+    }
+    box.innerHTML = rows.map(r => {
+      const who = esc(r.username || r.mc_username || "player");
+      const detail = r.kind === "deposit"
+        ? `Deposit ${esc(String(r.amount))} · memo <b>${esc(r.reference)}</b>`
+        : `Withdraw ${esc(String(r.amount))} to <b>${esc(r.payout_sort_code || "")}</b> · ${esc(r.reference)}`;
+      const actions = r.kind === "deposit"
+        ? `<label class="meta">Amount received <input type="number" min="0.0001" step="any" value="${esc(String(r.amount))}" data-credit-amt="${esc(r.id)}" style="width:7rem"></label>
+           <button type="button" class="small primary" data-credit="${esc(r.id)}">Credit</button>`
+        : `<button type="button" class="small primary" data-paid="${esc(r.id)}">Mark paid</button>`;
+      return `<div class="wallet-row" style="display:block">
+        <div><b>${who}</b>${r.mc_username ? ` <span class="meta">${esc(r.mc_username)}</span>` : ""}</div>
+        <div>${detail}</div>
+        <div class="meta">${esc(when(r.created_at))}</div>
+        <div class="wallet-queue-actions">
+          ${actions}
+          <button type="button" class="small" data-reject="${esc(r.id)}">Reject</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  async function refresh() {
+    const r = await callFn("deliveries", { action: "wallet_summary" });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    paint(r.data);
+    if (me && me.is_head) {
+      const q = await callFn("deliveries", { action: "wallet_queue" });
+      if (q.ok) paintQueue(q.data.requests || []);
+    }
+  }
+
+  document.getElementById("btn-deposit").onclick = () => {
+    document.getElementById("deposit-form").hidden = false;
+    document.getElementById("withdraw-form").hidden = true;
+    document.getElementById("dep-amount").focus();
+  };
+  document.getElementById("btn-withdraw").onclick = () => {
+    document.getElementById("withdraw-form").hidden = false;
+    document.getElementById("deposit-form").hidden = true;
+    document.getElementById("wd-amount").focus();
+  };
+
+  document.getElementById("dep-go").onclick = async () => {
+    const amount = Number(document.getElementById("dep-amount").value);
+    const r = await callFn("deliveries", { action: "deposit_request", amount });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    const req = r.data.request;
+    const steps = document.getElementById("dep-steps");
+    steps.hidden = false;
+    steps.innerHTML = `<p><b>Next:</b> send <b>${esc(String(req.amount))}</b> diamonds in Monument Bank to sort code <b>${esc(r.data.sort_code || sortCode)}</b>.</p>
+      <p>Put <b>${esc(req.reference)}</b> in the memo so the payment can be matched.</p>
+      <p class="meta" style="margin:0">A head admin will check the payment and add the diamonds to your wallet shortly.</p>`;
+    setMsg(msg, "Deposit request saved.", "ok");
+    await refresh();
+  };
+
+  document.getElementById("wd-go").onclick = async () => {
+    const amount = Number(document.getElementById("wd-amount").value);
+    const sort_code = document.getElementById("wd-sort").value.trim();
+    const r = await callFn("deliveries", { action: "withdraw_request", amount, sort_code });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, "Withdrawal requested. The diamonds are held until it is paid.", "ok");
+    document.getElementById("withdraw-form").hidden = true;
+    await refresh();
+  };
+
+  document.getElementById("requests").addEventListener("click", async e => {
+    const btn = e.target.closest("[data-cancel]");
+    if (!btn) return;
+    btn.disabled = true;
+    const r = await callFn("deliveries", { action: "cancel_wallet_request", request_id: btn.dataset.cancel });
+    if (!r.ok) { setMsg(msg, r.message, "err"); btn.disabled = false; return; }
+    setMsg(msg, "Request cancelled.", "ok");
+    await refresh();
+  });
+
+  document.getElementById("queue").addEventListener("click", async e => {
+    const credit = e.target.closest("[data-credit]");
+    const paid = e.target.closest("[data-paid]");
+    const reject = e.target.closest("[data-reject]");
+    if (!credit && !paid && !reject) return;
+    const id = (credit || paid || reject).dataset.credit || (paid && paid.dataset.paid) || (reject && reject.dataset.reject);
+    let payload;
+    if (credit) {
+      const input = document.querySelector(`[data-credit-amt="${id}"]`);
+      payload = { action: "wallet_credit", request_id: id, amount: Number(input && input.value) };
+    } else if (paid) {
+      payload = { action: "wallet_mark_paid", request_id: id };
+    } else {
+      const note = prompt("Why reject this request? (optional)") || "";
+      payload = { action: "wallet_reject", request_id: id, note };
+    }
+    const r = await callFn("deliveries", payload);
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, "Saved.", "ok");
+    await refresh();
+  });
+
+  async function load() {
+    const ctx = await requireLogin();
+    if (!ctx) return;
+    me = ctx.profile;
+    if (!canUseDeliveries(me)) {
+      document.getElementById("gate").hidden = false;
+      return;
+    }
+    document.getElementById("app").hidden = false;
+    if (me.is_head) document.getElementById("staff").hidden = false;
+    await refresh();
+  }
+
+  load().finally(() => { if (typeof pageReady === "function") pageReady(); });
+})();
+</script>
+</body>
+</html>

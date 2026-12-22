@@ -7,7 +7,7 @@
 <title>Basket - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=56">
+<link rel="stylesheet" href="../style.css?v=57">
 </head>
 <body class="basket-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -26,6 +26,7 @@
       <p style="margin:0">Your basket is empty. Open a shop and tap <strong>Add to basket</strong> on a listing.</p>
       <p class="meta" style="margin:10px 0 0"><a href="../home/">Find shops</a></p>
     </div>
+    <p class="meta" id="wallet-line" hidden></p>
     <div id="basket-body" hidden>
       <div id="basket-groups"></div>
       <div class="panel basket-checkout" style="margin-top:18px">
@@ -61,7 +62,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=78"></script>
+<script src="../app.js?v=79"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -360,6 +361,14 @@ async function load() {
   const ctx = await requireLogin();
   if (!ctx) return;
   me = ctx.profile;
+  if (canUseDeliveries(me)) {
+    const w = await callFn("deliveries", { action: "wallet_summary" });
+    const line = document.getElementById("wallet-line");
+    if (w.ok && line) {
+      line.hidden = false;
+      line.innerHTML = `Wallet: <b>${esc(String(w.data.balance))}</b> diamonds. <a href="${pageHref("wallet")}">Deposit money</a>`;
+    }
+  }
   if (!canUseDeliveries(me)) {
     document.getElementById("gate").hidden = false;
     return;

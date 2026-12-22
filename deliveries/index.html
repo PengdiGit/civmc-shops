@@ -7,7 +7,7 @@
 <title>Deliveries - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=56">
+<link rel="stylesheet" href="../style.css?v=57">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -107,6 +107,7 @@
       <p class="sub">P2P and store delivery jobs. Pickup POs use the shared courier NameLayer; drop-off mailboxes use the receiver’s personal NameLayer.</p>
     </div>
   </header>
+  <p class="meta" id="wallet-line" hidden></p>
   <div class="msg" id="msg"></div>
   <div id="gate" class="panel" hidden>
     <p>Deliveries are in private beta. Ask a head admin for access.</p>
@@ -226,7 +227,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=78"></script>
+<script src="../app.js?v=79"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -937,6 +938,12 @@ async function load() {
     return;
   }
   document.getElementById("app").hidden = false;
+  const w = await callFn("deliveries", { action: "wallet_summary" });
+  const line = document.getElementById("wallet-line");
+  if (w.ok && line) {
+    line.hidden = false;
+    line.innerHTML = `Wallet: <b>${esc(String(w.data.balance))}</b> diamonds. <a href="${pageHref("wallet")}">Deposit money</a>`;
+  }
   if (me.is_courier || me.is_head || me.self_delivery_enabled) {
     document.getElementById("tab-board").hidden = false;
   }

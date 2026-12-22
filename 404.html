@@ -41,7 +41,7 @@
   }
 
   var legacy = path.match(/^\/([a-z]+)\.html$/);
-  var known = { home: 1, market: 1, dashboard: 1, profile: 1, shops: 1, settings: 1, login: 1, signup: 1, verify: 1, favourites: 1, import: 1, notifications: 1, deliveries: 1, basket: 1, admin: 1, moderation: 1 };
+  var known = { home: 1, market: 1, dashboard: 1, profile: 1, shops: 1, settings: 1, login: 1, signup: 1, verify: 1, favourites: 1, import: 1, notifications: 1, deliveries: 1, basket: 1, wallet: 1, admin: 1, moderation: 1 };
   if (path === "/" || path === "") { location.replace(base + "/home/" + hash); return; }
   if (legacy && known[legacy[1]]) { location.replace(base + "/" + legacy[1] + "/" + params.toString().replace(/^(.)/, "?$1") + hash); return; }
   document.addEventListener("DOMContentLoaded", function () { document.getElementById("nf").hidden = false; });
