@@ -2445,6 +2445,8 @@ function shopIcon(s, size) {
 // ------------------------------------------------------------ session + profile
 const IMP_RESTORE_KEY = "civmc_imp_restore";
 const IMP_LABEL_KEY = "civmc_imp_label";
+const SAVED_ACCOUNTS_KEY = "civshops_saved_accounts";
+const ADD_ACCOUNT_KEY = "civshops_add_account";
 
 function isImpersonating() {
   try { return !!sessionStorage.getItem(IMP_RESTORE_KEY); } catch (e) { return false; }
@@ -2697,6 +2699,159 @@ const isStaff = p => !!(p && (p.is_admin || p.is_mod) && !stillTimedOut(p));
 /** Public verified badge only (head admin Accept). Prefer hasAccountAccess for permissions. */
 const isVerified = p => !!(p && p.verified_at && !stillTimedOut(p));
 
+function loadSavedAccounts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVED_ACCOUNTS_KEY) || "null");
+    if (!raw || !Array.isArray(raw.accounts)) return { headUnlocked: false, accounts: [] };
+    return {
+      headUnlocked: !!raw.headUnlocked,
+      accounts: raw.accounts.filter(a => a && a.id && a.access_token && a.refresh_token)
+    };
+  } catch (e) {
+    return { headUnlocked: false, accounts: [] };
+  }
+}
+
+function storeSavedAccounts(state) {
+  try { localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function savedAccountFor(id) {
+  return loadSavedAccounts().accounts.find(a => a.id === id) || null;
+}
+
+function canSwitchAccounts(session) {
+  if (!session || isImpersonating()) return false;
+  const state = loadSavedAccounts();
+  return state.headUnlocked && state.accounts.some(a => a.id === session.user.id);
+}
+
+/** Keep the head admin's signed-in sessions so Switch account can restore them. */
+async function rememberCurrentAccount(opts) {
+  const force = !!(opts && opts.force);
+  if (isImpersonating() || USE_MOCK) return;
+  const session = await getLocalSession();
+  if (!session || !session.user) return;
+  const profile = await getProfile(session.user.id);
+  const state = loadSavedAccounts();
+  const known = state.accounts.some(a => a.id === session.user.id);
+  const head = !!(profile && profile.is_head && !stillTimedOut(profile));
+  if (!head && !known && !(force && state.headUnlocked)) return;
+  if (head) state.headUnlocked = true;
+  const entry = {
+    id: session.user.id,
+    username: profile ? userName(profile) : (session.user.email || "account").split("@")[0],
+    is_head: head,
+    access_token: session.access_token,
+    refresh_token: session.refresh_token
+  };
+  state.accounts = [entry, ...state.accounts.filter(a => a.id !== entry.id)].slice(0, 8);
+  storeSavedAccounts(state);
+}
+
+async function switchToSavedAccount(id) {
+  const saved = savedAccountFor(id);
+  if (!saved) return { ok: false, message: "That account is not saved on this browser." };
+  await rememberCurrentAccount({ force: true });
+  const { error } = await sb.auth.setSession({
+    access_token: saved.access_token,
+    refresh_token: saved.refresh_token
+  });
+  if (error) {
+    const state = loadSavedAccounts();
+    state.accounts = state.accounts.filter(a => a.id !== id);
+    storeSavedAccounts(state);
+    return { ok: false, message: "That saved login expired. Log in again to add it back." };
+  }
+  _validatedSession = { at: 0, session: undefined, inflight: null };
+  await rememberCurrentAccount({ force: true });
+  return { ok: true };
+}
+
+async function beginAddAccount() {
+  await rememberCurrentAccount({ force: true });
+  try { sessionStorage.setItem(ADD_ACCOUNT_KEY, "1"); } catch (e) {}
+  const next = pageHref(currentPageSlug() || "home", location.search, location.hash);
+  location.href = pageHref("login", { add: "1", next });
+}
+
+function forgetSavedAccount(id) {
+  const state = loadSavedAccounts();
+  state.accounts = state.accounts.filter(a => a.id !== id);
+  if (!state.accounts.some(a => a.is_head)) state.headUnlocked = state.accounts.length > 0 && state.headUnlocked;
+  storeSavedAccounts(state);
+}
+
+async function openSwitchAccount() {
+  if (isImpersonating()) return;
+  await rememberCurrentAccount({ force: true });
+  const session = await getSession();
+  if (!canSwitchAccounts(session) && !(session && (await getProfile(session.user.id))?.is_head)) return;
+  const state = loadSavedAccounts();
+  const currentId = session ? session.user.id : "";
+  closeUiModal();
+  const root = document.createElement("div");
+  root.id = "ui-modal-root";
+  root.className = "modal-overlay ui-modal-overlay";
+  const rows = state.accounts.map(a => {
+    const current = a.id === currentId;
+    return `<div class="switch-account-row">
+      <div>
+        <div class="wallet-title">${esc(a.username || "account")}${a.is_head ? ' <span class="tag">head admin</span>' : ""}</div>
+        <div class="meta">${current ? "Signed in now" : "Saved on this browser"}</div>
+      </div>
+      <div class="switch-account-actions">
+        ${current ? "" : `<button type="button" class="small primary" data-switch="${esc(a.id)}">Switch</button>`}
+        <button type="button" class="small" data-forget="${esc(a.id)}">Forget</button>
+      </div>
+    </div>`;
+  }).join("") || `<p class="meta">No other saved accounts yet.</p>`;
+  root.innerHTML = `<div class="modal ui-modal ui-modal-list" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title">
+    <h2 id="ui-modal-title">Switch account</h2>
+    <p class="ui-modal-body">Accounts you sign into on this browser stay available here.</p>
+    <div class="ui-modal-list-body">${rows}</div>
+    <p class="msg" id="switch-account-msg"></p>
+    <div class="ui-modal-actions row">
+      <button type="button" class="small" data-ui-close>Close</button>
+      <button type="button" class="primary small" data-add-account>Add account</button>
+    </div>
+  </div>`;
+  document.body.appendChild(root);
+  document.body.classList.add("ui-modal-open");
+  const close = () => closeUiModal();
+  root.querySelector("[data-ui-close]").onclick = close;
+  root.addEventListener("click", e => { if (e.target === root) close(); });
+  root.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  root.querySelector("[data-add-account]").onclick = () => beginAddAccount();
+  root.querySelectorAll("[data-switch]").forEach(btn => {
+    btn.onclick = async () => {
+      const msg = root.querySelector("#switch-account-msg");
+      setMsg(msg, "Switching...");
+      const r = await switchToSavedAccount(btn.getAttribute("data-switch"));
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      location.reload();
+    };
+  });
+  root.querySelectorAll("[data-forget]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute("data-forget");
+      const current = session && session.user.id === id;
+      forgetSavedAccount(id);
+      if (!current) { close(); openSwitchAccount(); return; }
+      const next = loadSavedAccounts().accounts[0];
+      if (next) {
+        const r = await switchToSavedAccount(next.id);
+        if (r.ok) { location.reload(); return; }
+      }
+      await sb.auth.signOut();
+      location.href = pageHref("login");
+    };
+  });
+  root.querySelector("[data-add-account]").focus();
+}
+
 async function kickTimedOut() {
   // Prefer restoring the head admin over losing their session mid-impersonation.
   if (isImpersonating()) {
@@ -2738,6 +2893,7 @@ async function renderNav() {
     if (profile && stillTimedOut(profile)) { await kickTimedOut(); return; }
     hadSession = true;
     nagProfile = profile;
+    rememberCurrentAccount().catch(() => {});
     // bump last-seen (best effort, throttle in session) - skip while impersonating
     try {
       if (!isImpersonating() && !sessionStorage.getItem("seen_ping")) {
@@ -2777,6 +2933,9 @@ async function renderNav() {
       }
     }
     drawer += navDrawerSep();
+    if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head))) {
+      drawer += navDrawerBtn("Switch account", "userPlus", "", "switch-account");
+    }
     if (isImpersonating()) {
       drawer += navDrawerBtn("Exit impersonation", "undo", "nav-drawer-danger", "logout");
     } else {
@@ -2813,11 +2972,19 @@ async function renderNav() {
   syncTopChromeOffset();
   observeTopChrome();
 
+  const sw = document.getElementById("switch-account");
+  if (sw) sw.onclick = () => { setNavMenuOpen(false); openSwitchAccount(); };
   const lo = document.getElementById("logout");
   if (lo) {
     lo.onclick = async () => {
       if (isImpersonating()) { await exitImpersonation(); return; }
-      await sb.auth.signOut();
+      const session = await getLocalSession();
+      if (session && canSwitchAccounts(session)) {
+        await rememberCurrentAccount({ force: true });
+        await sb.auth.signOut({ scope: "local" });
+      } else {
+        await sb.auth.signOut();
+      }
       location.href = pageHref("home");
     };
   }

@@ -19,7 +19,7 @@
 <meta name="twitter:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=59">
+<link rel="stylesheet" href="../style.css?v=60">
 </head>
 <body class="find-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -75,6 +75,10 @@
     </div>
   </header>
   <datalist id="items"></datalist>
+
+  <div class="panel" id="promo-banner" hidden style="margin:14px 0">
+    <p style="margin:0"><b>Free diamonds through 15 January.</b> For accounts created from 23 December. Verify, set up a shop, scan with the mod, deposit, or order. Rewards go to your wallet automatically. <a href="../wallet/">See tasks</a></p>
+  </div>
 
   <section class="find-results">
     <div class="find-results-head">
@@ -180,7 +184,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js"></script>
-<script src="../app.js?v=84"></script>
+<script src="../app.js?v=85"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -1386,6 +1390,16 @@ syncModeUi();
     fillSorts(preferClose);
   }
   if (hasCmp || hasStoredCmp) await restoreCompareFromHash();
+})();
+
+(async function showPromoBanner() {
+  const banner = document.getElementById("promo-banner");
+  if (!banner || typeof getSession !== "function") return;
+  const session = await getSession();
+  if (!session) return;
+  const { data, error } = await sb.rpc("promo_status");
+  if (error || !data || !data.open || data.eligible === false) return;
+  banner.hidden = false;
 })();
 
 document.getElementById("find-share").onclick = async () => {

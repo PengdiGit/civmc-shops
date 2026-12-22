@@ -8,7 +8,7 @@
 <title>Wallet - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=59">
+<link rel="stylesheet" href="../style.css?v=60">
 <style>
   .wallet-hero-bal {
     display:flex; align-items:center; gap:14px; margin-top:4px;
@@ -78,9 +78,15 @@
         <label>Your Monument Bank sort code
           <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
         </label>
-        <p class="meta">Filled from your <a href="../settings/">settings</a>. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
+        <p class="meta">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
         <button type="button" class="primary" id="wd-go">Request withdrawal</button>
       </div>
+    </div>
+
+    <div class="panel" id="promo-panel" hidden>
+      <h2 style="margin-top:0;font-size:1.1rem">Free diamonds</h2>
+      <p class="meta" id="promo-note" style="margin:0 0 10px">For accounts created from 23 December, through 15 January. Finished tasks pay into this wallet automatically.</p>
+      <div id="promo-tasks"></div>
     </div>
 
     <div class="panel" id="staff" hidden>
@@ -101,7 +107,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=84"></script>
+<script src="../app.js?v=85"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -121,6 +127,7 @@
     if (kind === "escrow") return "Delivery payment";
     if (kind === "payout") return "Delivery payout";
     if (kind === "refund") return "Delivery refund";
+    if (kind === "promo") return "Promo reward";
     return h.memo || "Wallet";
   }
 
@@ -194,11 +201,39 @@
     }).join("");
   }
 
+  function paintPromo(data) {
+    const panel = document.getElementById("promo-panel");
+    const tasks = (data && data.tasks) || [];
+    if (!data || !data.open || data.eligible === false || !tasks.length) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    const left = tasks.filter(t => !t.paid).length;
+    document.getElementById("promo-note").textContent = left
+      ? "For accounts created from 23 December, through 15 January. Finished tasks pay into this wallet automatically."
+      : "Every promo task is paid. The diamonds are already in this wallet.";
+    document.getElementById("promo-tasks").innerHTML = tasks.map(t => {
+      const progress = t.goal != null ? ` · ${esc(String(t.progress || 0))}/${esc(String(t.goal))}` : "";
+      const state = t.paid ? "Paid" : (t.done ? "Paying…" : "Not done");
+      return `<div class="wallet-row">
+        <div>
+          <div class="wallet-title">${esc(t.label)}</div>
+          <div class="meta">${state}${progress}</div>
+        </div>
+        <div class="wallet-amt in">+${dia(t.reward)}</div>
+      </div>`;
+    }).join("");
+  }
+
   async function refresh() {
     const jobs = [];
+    jobs.push(sb.rpc("promo_status"));
     if (isLinked(me)) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
     if (me && me.is_head) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
     const results = await Promise.all(jobs);
+    const promo = results.find(r => r && r.data && Array.isArray(r.data.tasks));
+    if (promo && !promo.error) paintPromo(promo.data);
     const sum = results.find(r => r && r.data && "balance" in (r.data || {}));
     const queue = results.find(r => r && r.data && Array.isArray(r.data.requests) && !("balance" in r.data));
     if (sum && sum.ok) {
@@ -234,7 +269,12 @@
   };
   document.getElementById("wd-go").onclick = async () => {
     const amount = Number(document.getElementById("wd-amount").value);
-    const sort_code = document.getElementById("wd-sort").value.trim();
+    const sort_code = document.getElementById("wd-sort").value.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort_code)) {
+      setMsg(msg, "Enter your Monument Bank sort code.", "err");
+      document.getElementById("wd-sort").focus();
+      return;
+    }
     const r = await callFn("deliveries", { action: "withdraw_request", amount, sort_code });
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }
     setMsg(msg, "Withdrawal requested. The diamonds are held until it is paid.", "ok");

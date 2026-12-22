@@ -7,7 +7,7 @@
 <title>Deliveries - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=59">
+<link rel="stylesheet" href="../style.css?v=60">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -108,6 +108,7 @@
     </div>
   </header>
   <p class="meta" id="wallet-line" hidden></p>
+  <p class="msg" id="mod-line" hidden></p>
   <div class="msg" id="msg"></div>
   <div id="gate" class="panel" hidden>
     <p>Log in to use deliveries.</p>
@@ -227,7 +228,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=84"></script>
+<script src="../app.js?v=85"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -431,12 +432,22 @@ function deliveryAllIn(d) {
   }
   return payout + pfa;
 }
-/** Stage 3: pickup AND drop-off visited in game. Non-courier owner self-delivery can't be tracked. */
+const MOD_ONLINE_MS = 3 * 60 * 1000;
+function modOnline() {
+  if (!me || !me.last_mod_heartbeat_at) return false;
+  const t = new Date(me.last_mod_heartbeat_at).getTime();
+  return Number.isFinite(t) && Date.now() - t <= MOD_ONLINE_MS;
+}
+function mustUseMod() {
+  return !!(me && (me.is_courier || me.self_delivery_enabled));
+}
+/** Stage 3: pickup AND drop-off visited in game, with the mod running. */
 function canFinishNow(d) {
   if (!d) return false;
-  if (d.self_delivery && !(me && me.is_courier)) return true;
   if (me && me.is_head && !iAmCourierOn(d)) return true;
-  return !!(d.pickup_arrived_at && d.dropoff_arrived_at);
+  if (!(d.pickup_arrived_at && d.dropoff_arrived_at)) return false;
+  if (iAmCourierOn(d) && !modOnline()) return false;
+  return true;
 }
 function canClaimJob(d) {
   if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
@@ -448,7 +459,11 @@ function jobActionsHtml(d, opts) {
   const o = opts || {};
   let actions = "";
   if (o.board && canClaimJob(d)) {
-    actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
+    if (!me.is_head && !modOnline()) {
+      actions += `<button type="button" class="primary small" disabled title="Open CivMC with the CivShops mod running to claim">Claim locked · mod offline</button>`;
+    } else {
+      actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
+    }
   }
   if ((iAmCourierOn(d) || me.is_head) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     const ready = canFinishNow(d);
@@ -458,8 +473,11 @@ function jobActionsHtml(d, opts) {
         actions += `<button type="button" class="small" data-act="finish-partial" data-id="${d.id}" title="Store had less stock than ordered">Short stock…</button>`;
       }
     } else {
-      const need = !d.pickup_arrived_at ? "pickup" : "drop-off";
-      actions += `<button type="button" class="primary small" disabled title="Reach the ${need} in game (within 150 blocks, CivShops mod running) to unlock Finish">Finish locked · reach ${need}</button>`;
+      const need = !d.pickup_arrived_at ? "pickup" : (!d.dropoff_arrived_at ? "drop-off" : "mod");
+      const why = need === "mod"
+        ? "Open CivMC with the CivShops mod running to unlock Finish"
+        : `Reach the ${need} in game (within 150 blocks, CivShops mod running) to unlock Finish`;
+      actions += `<button type="button" class="primary small" disabled title="${why}">Finish locked · ${need === "mod" ? "mod offline" : "reach " + need}</button>`;
     }
   }
   if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
@@ -512,32 +530,31 @@ function jobStageInfo(d) {
   if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
     return { label: esc(d.status), deadline: null, hint: "" };
   }
-  if (d.self_delivery) {
+  if (!d.pickup_arrived_at) {
     const hours = Number(d.sla_hours) || 48;
     return {
-      label: "Shop owner delivery",
-      deadline: d.sla_finish_deadline,
-      hint: `Deliver and press Finish within ${hours} hours or the buyer is refunded.`
-    };
-  }
-  if (!d.pickup_arrived_at) {
-    return {
       label: "Stage 1 — Reach pickup",
-      deadline: d.sla_start_deadline,
-      hint: "Be within 150 blocks of pickup within 30 minutes or the job is unclaimed."
+      deadline: d.self_delivery ? d.sla_finish_deadline : d.sla_start_deadline,
+      hint: d.self_delivery
+        ? `Be within 150 blocks of pickup with the CivShops mod running. Finish within ${hours} hours or the buyer is refunded.`
+        : "Be within 150 blocks of pickup within 30 minutes or the job is unclaimed."
     };
   }
   if (!d.dropoff_arrived_at) {
     return {
       label: "Stage 2 — Reach drop-off",
       deadline: d.sla_finish_deadline,
-      hint: "Finish within the remaining window (3 hours total from claim)."
+      hint: d.self_delivery
+        ? "Be within 150 blocks of the drop-off with the CivShops mod running, then press Finish."
+        : "Finish within the remaining window (3 hours total from claim)."
     };
   }
   return {
     label: "Stage 3 — Finish",
     deadline: d.sla_finish_deadline,
-    hint: "Press Finish when the delivery is complete."
+    hint: modOnline()
+      ? "Press Finish when the delivery is complete."
+      : "Open CivMC with the CivShops mod running, then press Finish."
   };
 }
 
@@ -639,6 +656,7 @@ function startLiveRefresh(id) {
   }, 1000);
   liveRefreshTimer = setInterval(async () => {
     if (viewingJobId !== id) { stopLiveRefresh(); return; }
+    await refreshModPresence();
     const r = await callFn("deliveries", { action: "get", delivery_id: id });
     if (!r.ok || viewingJobId !== id) return;
     const trackEl = document.getElementById("track-" + id);
@@ -934,6 +952,30 @@ document.getElementById("btn-apply").onclick = async () => {
   document.getElementById("apply-other").value = "";
 };
 
+async function refreshModPresence() {
+  if (!me) return;
+  const { data } = await sb.from("profiles").select("last_mod_heartbeat_at").eq("id", me.id).maybeSingle();
+  if (data) me.last_mod_heartbeat_at = data.last_mod_heartbeat_at;
+  paintModLine();
+}
+
+function paintModLine() {
+  const line = document.getElementById("mod-line");
+  if (!line) return;
+  if (!mustUseMod()) {
+    line.hidden = true;
+    return;
+  }
+  line.hidden = false;
+  if (modOnline()) {
+    line.className = "msg ok";
+    line.textContent = "CivShops mod is running. Pickup and drop-off unlock Finish.";
+  } else {
+    line.className = "msg err";
+    line.textContent = "Open CivMC with the CivShops mod running. Claiming and Finish stay locked until the mod checks in.";
+  }
+}
+
 async function load() {
   const ctx = await requireLogin();
   if (!ctx) return;
@@ -956,6 +998,8 @@ async function load() {
   if (me.is_courier || me.is_head || me.self_delivery_enabled) {
     document.getElementById("tab-board").hidden = false;
   }
+  paintModLine();
+  if (mustUseMod()) setInterval(refreshModPresence, 15000);
   if (me.is_courier) document.getElementById("tab-apply").hidden = true;
   if (me.default_dropoff_city) {
     document.getElementById("drop-city").value = me.default_dropoff_city;
