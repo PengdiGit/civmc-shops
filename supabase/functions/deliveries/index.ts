@@ -249,6 +249,7 @@ async function monumentTransfer(
     amount: number;
     memo: string;
     deliveryId?: string | null;
+    kind?: string | null;
   }
 ) {
   const amount = round4(opts.amount);
@@ -271,7 +272,7 @@ async function monumentTransfer(
   const fromBal = Number(fromAcc.balance_diamonds);
   if (fromBal + 1e-9 < amount) {
     throw new Error(
-      `Insufficient Monument balance (have ${fromBal}, need ${amount}). Mock bank — top up via seed/admin.`
+      `Not enough in your CivShops wallet (have ${fromBal}, need ${amount}). Deposit diamonds from the Wallet page.`
     );
   }
 
@@ -296,11 +297,64 @@ async function monumentTransfer(
       amount,
       memo: opts.memo,
       delivery_id: opts.deliveryId || null,
+      kind: opts.kind || kindFromMemo(opts.memo),
     })
     .select("*")
     .single();
   if (txErr) throw new Error(txErr.message);
   return tx;
+}
+
+function kindFromMemo(memo: string) {
+  const m = String(memo || "");
+  if (m.startsWith("Refund") || m.startsWith("Short-stock refund")) return "refund";
+  if (m.startsWith("Courier payout") || m.startsWith("Seller item payment")) return "payout";
+  if (m.startsWith("Escrow")) return "escrow";
+  return null;
+}
+
+async function systemAccount(admin: Admin, ref: string) {
+  const { data, error } = await admin.from("monument_accounts").select("*").eq("external_ref", ref).single();
+  if (error || !data) throw new Error(`Wallet account ${ref} missing. Run the wallet migration.`);
+  return data;
+}
+
+/** Diamonds entering a wallet from outside the ledger (deposits, test funds, withdrawal holds released). */
+async function creditInto(admin: Admin, fromRef: string, toId: string, amount: number, memo: string, kind: string) {
+  const from = await systemAccount(admin, fromRef);
+  const { error } = await admin
+    .from("monument_accounts")
+    .update({ balance_diamonds: round4(Number(from.balance_diamonds) + amount) })
+    .eq("id", from.id);
+  if (error) throw new Error(error.message);
+  return monumentTransfer(admin, { from: from.id, to: toId, amount, memo, kind });
+}
+
+const WALLET_SORT_CODE = "HS-1885";
+
+function walletAmount(raw: unknown) {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 100000) throw new Error("Enter a whole number of diamonds (1 to 100000).");
+  return n;
+}
+
+async function newWalletReference(admin: Admin) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let i = 0; i < 8; i++) {
+    let code = "CS-";
+    for (let j = 0; j < 4; j++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    const { data } = await admin.from("wallet_requests").select("id").eq("reference", code).maybeSingle();
+    if (!data) return code;
+  }
+  throw new Error("Could not create a reference. Try again.");
+}
+
+/** DM the head admins only. No channel ping. */
+async function dmHeads(title: string, body: string) {
+  for (const staff of STAFF_DISCORD_ALERTS) {
+    await discordDmById(staff.discordId, title, body);
+    await new Promise((r) => setTimeout(r, 300));
+  }
 }
 
 async function ensureMonumentAccount(admin: Admin, profile: Profile, label: string) {
@@ -2791,6 +2845,259 @@ Deno.serve(async (req) => {
       return json({ ok: true, auto_stock_all_shops: enabled });
     }
 
+    if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request") {
+      if (!canUseDeliveries(me)) return json({ error: "The wallet is for delivery beta accounts." }, 403);
+      const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
+      if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
+
+      if (action === "wallet_summary") {
+        const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
+        const { data: row } = await admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single();
+        const { data: txs } = await admin
+          .from("monument_transactions")
+          .select("id, from_account_id, to_account_id, amount, memo, kind, created_at")
+          .or(`from_account_id.eq.${acc},to_account_id.eq.${acc}`)
+          .order("created_at", { ascending: false })
+          .limit(40);
+        const { data: requests } = await admin
+          .from("wallet_requests")
+          .select("id, kind, amount, credited_amount, reference, payout_sort_code, status, staff_note, created_at, resolved_at")
+          .eq("user_id", me.id)
+          .order("created_at", { ascending: false })
+          .limit(20);
+        const history = (txs || []).map((t) => ({
+          id: t.id,
+          amount: Number(t.amount),
+          direction: t.to_account_id === acc ? "in" : "out",
+          kind: t.kind,
+          memo: t.memo,
+          created_at: t.created_at,
+        }));
+        return json({
+          balance: Number(row?.balance_diamonds || 0),
+          sort_code: WALLET_SORT_CODE,
+          history,
+          requests: requests || [],
+        });
+      }
+
+      if (action === "deposit_request") {
+        const amount = walletAmount(body.amount);
+        const reference = await newWalletReference(admin);
+        const { data: reqRow, error } = await admin
+          .from("wallet_requests")
+          .insert({ user_id: me.id, kind: "deposit", amount, reference })
+          .select("*")
+          .single();
+        if (error) return json({ error: error.message }, 400);
+        await dmHeads(
+          "Wallet deposit request",
+          `${me.username || me.id} wants to deposit ${amount} diamonds.\nSend check: Monument Bank to ${WALLET_SORT_CODE}, memo ${reference}.\nCredit it on the Wallet page after you see the payment.`
+        );
+        return json({ request: reqRow, sort_code: WALLET_SORT_CODE });
+      }
+
+      if (action === "withdraw_request") {
+        const amount = walletAmount(body.amount);
+        const sort = String(body.sort_code || "").trim().toUpperCase();
+        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code." }, 400);
+        const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
+        const escrow = await getEscrowAccount(admin);
+        const reference = await newWalletReference(admin);
+        const hold = await monumentTransfer(admin, {
+          from: acc,
+          to: escrow.id,
+          amount,
+          memo: `Withdrawal hold ${reference}`,
+          kind: "withdraw",
+        });
+        const { data: reqRow, error } = await admin
+          .from("wallet_requests")
+          .insert({
+            user_id: me.id,
+            kind: "withdraw",
+            amount,
+            reference,
+            payout_sort_code: sort,
+            hold_tx_id: hold.id,
+          })
+          .select("*")
+          .single();
+        if (error) {
+          await monumentTransfer(admin, { from: escrow.id, to: acc, amount, memo: `Withdrawal hold released ${reference}`, kind: "refund" });
+          return json({ error: error.message }, 400);
+        }
+        await dmHeads(
+          "Wallet withdrawal request",
+          `${me.username || me.id} wants ${amount} diamonds sent to sort code ${sort}.\nReference ${reference}. The diamonds are held until you mark it paid or reject it.`
+        );
+        return json({ request: reqRow });
+      }
+
+      if (action === "cancel_wallet_request") {
+        const id = String(body.request_id || "");
+        const { data: reqRow } = await admin.from("wallet_requests").select("*").eq("id", id).maybeSingle();
+        if (!reqRow || reqRow.user_id !== me.id) return json({ error: "Request not found." }, 404);
+        if (reqRow.status !== "pending") return json({ error: "That request is already finished." }, 400);
+        const { data: updated } = await admin
+          .from("wallet_requests")
+          .update({ status: "cancelled", resolved_at: new Date().toISOString(), resolved_by: me.id })
+          .eq("id", id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (!updated) return json({ error: "That request is already finished." }, 400);
+        if (reqRow.kind === "withdraw") {
+          const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
+          const escrow = await getEscrowAccount(admin);
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: acc,
+            amount: Number(reqRow.amount),
+            memo: `Withdrawal cancelled ${reqRow.reference}`,
+            kind: "refund",
+          });
+        }
+        await dmHeads("Wallet request cancelled", `${me.username || me.id} cancelled ${reqRow.kind} ${reqRow.reference} (${reqRow.amount} diamonds).`);
+        return json({ ok: true });
+      }
+
+      if (action === "wallet_queue") {
+        const { data, error } = await admin
+          .from("wallet_requests")
+          .select("id, user_id, kind, amount, reference, payout_sort_code, status, created_at")
+          .eq("status", "pending")
+          .order("created_at", { ascending: true })
+          .limit(100);
+        if (error) return json({ error: error.message }, 400);
+        const ids = [...new Set((data || []).map((r) => r.user_id))];
+        const names: Record<string, { username: string | null; mc_username: string | null }> = {};
+        if (ids.length) {
+          const { data: people } = await admin.from("profiles").select("id, username, mc_username").in("id", ids);
+          for (const p of people || []) names[p.id] = { username: p.username, mc_username: p.mc_username };
+        }
+        return json({
+          requests: (data || []).map((r) => ({ ...r, username: names[r.user_id]?.username, mc_username: names[r.user_id]?.mc_username })),
+        });
+      }
+
+      if (action === "wallet_credit") {
+        const id = String(body.request_id || "");
+        const { data: reqRow } = await admin.from("wallet_requests").select("*").eq("id", id).maybeSingle();
+        if (!reqRow || reqRow.kind !== "deposit") return json({ error: "Deposit request not found." }, 404);
+        const credited = body.amount == null || body.amount === "" ? Number(reqRow.amount) : Number(body.amount);
+        if (!Number.isFinite(credited) || credited <= 0) return json({ error: "Enter the amount received." }, 400);
+        const { data: claimed } = await admin
+          .from("wallet_requests")
+          .update({
+            status: "credited",
+            credited_amount: round4(credited),
+            staff_note: body.note ? String(body.note).slice(0, 300) : null,
+            resolved_by: me.id,
+            resolved_at: new Date().toISOString(),
+          })
+          .eq("id", id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (!claimed) return json({ error: "That request is already finished." }, 400);
+        const { data: target } = await admin.from("profiles").select("*").eq("id", reqRow.user_id).single();
+        if (!target) return json({ error: "User not found." }, 404);
+        const acc = await ensureMonumentAccount(admin, target, target.username || target.id);
+        try {
+          await creditInto(admin, "WALLET_DEPOSITS", acc, round4(credited), `Deposit ${reqRow.reference}`, "deposit");
+        } catch (e) {
+          await admin.from("wallet_requests").update({ status: "pending", resolved_at: null, resolved_by: null, credited_amount: null }).eq("id", id);
+          throw e;
+        }
+        await notifyUser(admin, reqRow.user_id, "Wallet deposit credited", `${round4(credited)} diamonds were added to your CivShops wallet (${reqRow.reference}).`);
+        return json({ ok: true });
+      }
+
+      if (action === "wallet_mark_paid") {
+        const id = String(body.request_id || "");
+        const { data: reqRow } = await admin.from("wallet_requests").select("*").eq("id", id).maybeSingle();
+        if (!reqRow || reqRow.kind !== "withdraw") return json({ error: "Withdrawal request not found." }, 404);
+        const { data: claimed } = await admin
+          .from("wallet_requests")
+          .update({
+            status: "paid",
+            staff_note: body.note ? String(body.note).slice(0, 300) : null,
+            resolved_by: me.id,
+            resolved_at: new Date().toISOString(),
+          })
+          .eq("id", id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (!claimed) return json({ error: "That request is already finished." }, 400);
+        const escrow = await getEscrowAccount(admin);
+        const payouts = await systemAccount(admin, "WALLET_PAYOUTS");
+        try {
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: payouts.id,
+            amount: Number(reqRow.amount),
+            memo: `Withdrawal paid ${reqRow.reference}`,
+            kind: "withdraw",
+          });
+        } catch (e) {
+          await admin.from("wallet_requests").update({ status: "pending", resolved_at: null, resolved_by: null }).eq("id", id);
+          throw e;
+        }
+        await notifyUser(
+          admin,
+          reqRow.user_id,
+          "Wallet withdrawal paid",
+          `${reqRow.amount} diamonds were sent to sort code ${reqRow.payout_sort_code} (${reqRow.reference}).`
+        );
+        return json({ ok: true });
+      }
+
+      if (action === "wallet_reject") {
+        const id = String(body.request_id || "");
+        const note = String(body.note || "").trim().slice(0, 300);
+        const { data: reqRow } = await admin.from("wallet_requests").select("*").eq("id", id).maybeSingle();
+        if (!reqRow) return json({ error: "Request not found." }, 404);
+        const { data: claimed } = await admin
+          .from("wallet_requests")
+          .update({
+            status: "rejected",
+            staff_note: note || null,
+            resolved_by: me.id,
+            resolved_at: new Date().toISOString(),
+          })
+          .eq("id", id)
+          .eq("status", "pending")
+          .select("id")
+          .maybeSingle();
+        if (!claimed) return json({ error: "That request is already finished." }, 400);
+        if (reqRow.kind === "withdraw") {
+          const { data: target } = await admin.from("profiles").select("*").eq("id", reqRow.user_id).single();
+          if (target) {
+            const acc = await ensureMonumentAccount(admin, target, target.username || target.id);
+            const escrow = await getEscrowAccount(admin);
+            await monumentTransfer(admin, {
+              from: escrow.id,
+              to: acc,
+              amount: Number(reqRow.amount),
+              memo: `Withdrawal rejected ${reqRow.reference}`,
+              kind: "refund",
+            });
+          }
+        }
+        await notifyUser(
+          admin,
+          reqRow.user_id,
+          "Wallet request rejected",
+          `${reqRow.kind === "deposit" ? "Deposit" : "Withdrawal"} ${reqRow.reference} was rejected${note ? ": " + note : "."}`
+        );
+        return json({ ok: true });
+      }
+
+      return json({ error: `Unknown action: ${action}` }, 400);
+    }
+
     if (action === "mb_topup") {
       if (!me.is_head) return json({ error: "Head admin only." }, 403);
       const username = String(body.username || "").trim().toLowerCase();
@@ -2799,11 +3106,7 @@ Deno.serve(async (req) => {
       const { data: target } = await admin.from("profiles").select("*").eq("username", username).maybeSingle();
       if (!target) return json({ error: "User not found." }, 404);
       const acc = await ensureMonumentAccount(admin, target, target.username || target.id);
-      const { data: row } = await admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single();
-      await admin
-        .from("monument_accounts")
-        .update({ balance_diamonds: round4(Number(row?.balance_diamonds || 0) + amount) })
-        .eq("id", acc);
+      await creditInto(admin, "WALLET_DEPOSITS", acc, round4(amount), `Test funds for ${username}`, "test");
       return json({ ok: true, account_id: acc });
     }
 
