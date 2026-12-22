@@ -227,14 +227,19 @@ async function getOwnerDeliveryPrefs(admin: Admin, ownerId: string): Promise<Own
   };
 }
 
-/** 0 means no minimum. Applies only when the shop owner delivers the order themselves. */
-function selfDeliveryMinError(prefs: OwnerDeliveryPrefs, itemCost: number, shopName?: string) {
-  if (!prefs.self_delivery_enabled) return null;
+/** 0 means no minimum. Below the minimum, the order goes to a courier. */
+function selfDeliveryMeetsMin(prefs: OwnerDeliveryPrefs, itemCost: number) {
+  if (!prefs.self_delivery_enabled) return false;
   const min = Math.max(0, Number(prefs.self_delivery_min_cost) || 0);
-  if (min <= 0) return null;
-  if (round4(itemCost) + 1e-9 >= min) return null;
-  const who = shopName ? shopName : "This shop";
-  return `${who} needs at least ${min} diamonds of items before the owner will deliver.`;
+  if (min <= 0) return true;
+  return round4(itemCost) + 1e-9 >= min;
+}
+
+function courierFallbackError(belowMin: boolean) {
+  if (belowMin) {
+    return "This order is under the shop's self-delivery minimum, and courier delivery opens once there are at least 3 couriers.";
+  }
+  return "Courier delivery opens once there are at least 3 couriers.";
 }
 
 function round4(n: number) {
@@ -1209,7 +1214,12 @@ Deno.serve(async (req) => {
       const drop = await resolveDropoff(admin, body, me.id);
       let px: number, pz: number;
       try {
-        if (body.pickup_po_box_id || body.pickup_city || body.pickup_x != null) {
+        if (storeQuote && !body.pickup_po_box_id && body.pickup_x != null && body.pickup_z != null) {
+          // Store quotes start at the shop. The order modal sends x/z and no pickup Y.
+          px = Number(body.pickup_x);
+          pz = Number(body.pickup_z);
+          if (![px, pz].every(Number.isFinite)) return json({ error: "Pickup location required." }, 400);
+        } else if (body.pickup_po_box_id || body.pickup_city || body.pickup_x != null) {
           const pickup = await resolvePickup(admin, body);
           px = pickup.pickup_x;
           pz = pickup.pickup_z;
@@ -1235,14 +1245,18 @@ Deno.serve(async (req) => {
               self_delivery_flat_fee: 0,
               self_delivery_formula_pct: 100,
             };
-        if (prefs.self_delivery_enabled || body.self_delivery) {
-          const minErr = selfDeliveryMinError(prefs, itemCost);
-          if (minErr) return json({ error: minErr }, 400);
+        const ownerDelivers = ownerId
+          ? selfDeliveryMeetsMin(prefs, itemCost)
+          : !!(prefs.self_delivery_enabled || body.self_delivery);
+        if (ownerDelivers) {
           return json({
             quote: quoteOwnerDelivery(settings, blocks, itemCost, prefs),
             dropoff: drop,
             self_delivery_hours: Number(settings.self_delivery_hours) || 48,
           });
+        }
+        if (ownerId && prefs.self_delivery_enabled && !(await courierOrdersReady(admin))) {
+          return json({ error: courierFallbackError(true) }, 403);
         }
       }
       return json({ quote: quoteFrom(settings, blocks, itemCost, storeBuy), dropoff: drop });
@@ -1327,9 +1341,15 @@ Deno.serve(async (req) => {
       const settings = await getSettings(admin);
       const drop = await resolveDropoff(admin, body, me.id);
       const ownerPrefs = await getOwnerDeliveryPrefs(admin, String(shop.owner_id));
-      const selfDelivery = !!ownerPrefs.self_delivery_enabled;
+      const orderQtyEarly = Math.max(1, Math.floor(Number(body.quantity) || 1));
+      let itemCostEarly = Number(body.item_cost);
+      if (!Number.isFinite(itemCostEarly) || itemCostEarly < 0) {
+        itemCostEarly = orderQtyEarly * rawItemCount(Number(listing.want_amount) || 0, String(listing.want_unit || ""));
+      }
+      const belowMin = !!ownerPrefs.self_delivery_enabled && !selfDeliveryMeetsMin(ownerPrefs, itemCostEarly);
+      const selfDelivery = selfDeliveryMeetsMin(ownerPrefs, itemCostEarly);
       if (!selfDelivery && !(await courierOrdersReady(admin))) {
-        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
+        return json({ error: courierFallbackError(belowMin) }, 403);
       }
       const optIn = !!shop.delivery_opt_in && canUsePostOffices(me);
       // Self-delivery: owner fulfills from shop (STORE_DROP semantics). Else existing drop-off/concierge.
@@ -1382,8 +1402,6 @@ Deno.serve(async (req) => {
       }
 
       const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
-      const minErr = selfDeliveryMinError(ownerPrefs, itemCost, shop.name ? String(shop.name) : undefined);
-      if (minErr) return json({ error: minErr }, 400);
       const q = selfDelivery
         ? quoteOwnerDelivery(settings, blocks, itemCost, ownerPrefs)
         : quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
@@ -1524,6 +1542,7 @@ Deno.serve(async (req) => {
         sellItem: string;
         ownerPrefs: OwnerDeliveryPrefs;
         selfDelivery: boolean;
+        courierFallback: boolean;
         optIn: boolean;
       };
       const lines: BasketLine[] = [];
@@ -1562,6 +1581,7 @@ Deno.serve(async (req) => {
           sellItem,
           ownerPrefs,
           selfDelivery: !!ownerPrefs.self_delivery_enabled,
+          courierFallback: false,
           optIn: !!shop.delivery_opt_in && canUsePostOffices(me),
         });
         if (ownerPrefs.self_delivery_enabled) {
@@ -1571,12 +1591,18 @@ Deno.serve(async (req) => {
           selfSpend.set(oid, prev);
         }
       }
-      for (const spend of selfSpend.values()) {
-        const minErr = selfDeliveryMinError(spend.prefs, spend.cost, spend.name);
-        if (minErr) return json({ error: minErr }, 400);
+      let fellBack = false;
+      for (const line of lines) {
+        if (!line.selfDelivery) continue;
+        const spend = selfSpend.get(String(line.shop.owner_id));
+        if (spend && !selfDeliveryMeetsMin(spend.prefs, spend.cost)) {
+          line.selfDelivery = false;
+          line.courierFallback = true;
+          fellBack = true;
+        }
       }
       if (lines.some((l) => !l.selfDelivery) && !(await courierOrdersReady(admin))) {
-        return json({ error: "Courier delivery opens once there are at least 3 couriers." }, 403);
+        return json({ error: courierFallbackError(fellBack) }, 403);
       }
 
       type JobPlan = {
@@ -1716,6 +1742,7 @@ Deno.serve(async (req) => {
           shop_id: String(first.shop.id),
           seller_id: String(first.shop.owner_id),
           self_delivery: plan.kind === "self",
+          courier_fallback: plan.lines.some((l) => l.courierFallback),
           pickup_x,
           pickup_y,
           pickup_z,
