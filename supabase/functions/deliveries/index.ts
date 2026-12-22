@@ -235,9 +235,30 @@ function selfDeliveryMeetsMin(prefs: OwnerDeliveryPrefs, itemCost: number) {
   return round4(itemCost) + 1e-9 >= min;
 }
 
-function courierFallbackError(belowMin: boolean) {
+type MinNote = { name: string; min_cost: number; shortfall: number };
+
+function minNote(name: string, prefs: OwnerDeliveryPrefs, itemCost: number): MinNote | null {
+  if (!prefs.self_delivery_enabled || selfDeliveryMeetsMin(prefs, itemCost)) return null;
+  const min = Math.max(0, Number(prefs.self_delivery_min_cost) || 0);
+  if (min <= 0) return null;
+  return {
+    name: name || "This shop",
+    min_cost: min,
+    shortfall: round4(Math.max(0, min - round4(itemCost))),
+  };
+}
+
+function minNoteText(note: MinNote) {
+  const who = note.name && note.name !== "This shop" ? `${note.name}'s` : "This shop's";
+  return `${who} self-delivery minimum is ${note.min_cost}d. Spend ${note.shortfall}d more to reach it.`;
+}
+
+function courierFallbackError(belowMin: boolean, notes: MinNote[] = []) {
   if (belowMin) {
-    return "This order is under the shop's self-delivery minimum, and courier delivery opens once there are at least 3 couriers.";
+    const detail = notes.length
+      ? notes.map(minNoteText).join(" ")
+      : "This order is under the shop's self-delivery minimum.";
+    return `${detail} Courier delivery opens once there are at least 3 couriers.`;
   }
   return "Courier delivery opens once there are at least 3 couriers.";
 }
@@ -1256,7 +1277,8 @@ Deno.serve(async (req) => {
           });
         }
         if (ownerId && prefs.self_delivery_enabled && !(await courierOrdersReady(admin))) {
-          return json({ error: courierFallbackError(true) }, 403);
+          const note = minNote("This shop", prefs, itemCost);
+          return json({ error: courierFallbackError(true, note ? [note] : []) }, 403);
         }
       }
       return json({ quote: quoteFrom(settings, blocks, itemCost, storeBuy), dropoff: drop });
@@ -1349,7 +1371,8 @@ Deno.serve(async (req) => {
       const belowMin = !!ownerPrefs.self_delivery_enabled && !selfDeliveryMeetsMin(ownerPrefs, itemCostEarly);
       const selfDelivery = selfDeliveryMeetsMin(ownerPrefs, itemCostEarly);
       if (!selfDelivery && !(await courierOrdersReady(admin))) {
-        return json({ error: courierFallbackError(belowMin) }, 403);
+        const note = belowMin ? minNote(String(shop.name || "This shop"), ownerPrefs, itemCostEarly) : null;
+        return json({ error: courierFallbackError(belowMin, note ? [note] : []) }, 403);
       }
       const optIn = !!shop.delivery_opt_in && canUsePostOffices(me);
       // Self-delivery: owner fulfills from shop (STORE_DROP semantics). Else existing drop-off/concierge.
@@ -1602,7 +1625,12 @@ Deno.serve(async (req) => {
         }
       }
       if (lines.some((l) => !l.selfDelivery) && !(await courierOrdersReady(admin))) {
-        return json({ error: courierFallbackError(fellBack) }, 403);
+        const notes: MinNote[] = [];
+        for (const spend of selfSpend.values()) {
+          const note = minNote(spend.name, spend.prefs, spend.cost);
+          if (note) notes.push(note);
+        }
+        return json({ error: courierFallbackError(fellBack, notes) }, 403);
       }
 
       type JobPlan = {
@@ -1743,6 +1771,20 @@ Deno.serve(async (req) => {
           seller_id: String(first.shop.owner_id),
           self_delivery: plan.kind === "self",
           courier_fallback: plan.lines.some((l) => l.courierFallback),
+          fallback_notes: (() => {
+            const notes: MinNote[] = [];
+            const seen = new Set<string>();
+            for (const line of plan.lines) {
+              if (!line.courierFallback) continue;
+              const oid = String(line.shop.owner_id);
+              if (seen.has(oid)) continue;
+              seen.add(oid);
+              const spend = selfSpend.get(oid);
+              const note = spend ? minNote(spend.name, spend.prefs, spend.cost) : null;
+              if (note) notes.push(note);
+            }
+            return notes;
+          })(),
           pickup_x,
           pickup_y,
           pickup_z,
