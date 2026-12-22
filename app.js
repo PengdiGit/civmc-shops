@@ -51,7 +51,8 @@ const UI_ICONS = {
   userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
-  delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>'
+  delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>'
 };
 function uiIcon(name, size) {
   const body = UI_ICONS[name];
@@ -448,6 +449,7 @@ function navPageKey() {
   if (slug === "market") return "market";
   if (slug === "deliveries") return "deliveries";
   if (slug === "basket") return "basket";
+  if (slug === "wallet") return "wallet";
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
@@ -2752,6 +2754,9 @@ async function renderNav() {
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
     drawer += navDrawerLink(pageHref("settings"), "Settings", "settings");
+    if (canUseDeliveries(profile)) {
+      drawer += navDrawerLink(pageHref("wallet"), "Wallet", "wallet");
+    }
     if (needsVerification(profile)) {
       drawer += navDrawerLink(pageHref("verify"), "Verify account", "link", "nav-drawer-primary");
     }

@@ -34,6 +34,8 @@ type OwnerDeliveryPrefs = {
   self_delivery_flat_fee: number;
   self_delivery_formula_pct: number;
   auto_stock_all_shops?: boolean;
+  /** Minimum item spend. 0 means no minimum. */
+  self_delivery_min_cost?: number;
 };
 
 /**
@@ -56,7 +58,9 @@ type Profile = {
   id: string;
   username: string | null;
   mc_username: string | null;
+  mc_uuid?: string | null;
   discord_id: string | null;
+  discord_username?: string | null;
   is_head?: boolean;
   is_admin?: boolean;
   is_courier?: boolean;
@@ -208,7 +212,7 @@ async function getOwnerDeliveryPrefs(admin: Admin, ownerId: string): Promise<Own
   const { data } = await admin
     .from("profiles")
     .select(
-      "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+      "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, self_delivery_min_cost"
     )
     .eq("id", ownerId)
     .maybeSingle();
@@ -219,7 +223,18 @@ async function getOwnerDeliveryPrefs(admin: Admin, ownerId: string): Promise<Own
     self_delivery_formula_pct:
       data?.self_delivery_formula_pct == null ? 100 : Number(data.self_delivery_formula_pct),
     auto_stock_all_shops: data?.auto_stock_all_shops !== false,
+    self_delivery_min_cost: Math.max(0, Number(data?.self_delivery_min_cost) || 0),
   };
+}
+
+/** 0 means no minimum. Applies only when the shop owner delivers the order themselves. */
+function selfDeliveryMinError(prefs: OwnerDeliveryPrefs, itemCost: number, shopName?: string) {
+  if (!prefs.self_delivery_enabled) return null;
+  const min = Math.max(0, Number(prefs.self_delivery_min_cost) || 0);
+  if (min <= 0) return null;
+  if (round4(itemCost) + 1e-9 >= min) return null;
+  const who = shopName ? shopName : "This shop";
+  return `${who} needs at least ${min} diamonds of items before the owner will deliver.`;
 }
 
 function round4(n: number) {
@@ -349,12 +364,28 @@ async function newWalletReference(admin: Admin) {
   throw new Error("Could not create a reference. Try again.");
 }
 
-/** DM the head admins only. No channel ping. */
-async function dmHeads(title: string, body: string) {
-  for (const staff of STAFF_DISCORD_ALERTS) {
-    await discordDmById(staff.discordId, title, body);
-    await new Promise((r) => setTimeout(r, 300));
+function walletWho(p: { username?: string | null; mc_username?: string | null; discord_username?: string | null; discord_id?: string | null }) {
+  const site = p.username || "unknown";
+  const mc = p.mc_username || "not linked";
+  const dc = p.discord_username || (p.discord_id ? String(p.discord_id) : "not linked");
+  return `${site}\nMinecraft: ${mc}\nDiscord: ${dc}`;
+}
+
+/** DM the head admins only. No channel ping. Does not hold up the player's request. */
+function dmHeads(title: string, body: string) {
+  const run = (async () => {
+    for (const staff of STAFF_DISCORD_ALERTS) {
+      await discordDmById(staff.discordId, title, body);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  })();
+  try {
+    // Keep the isolate alive until the DMs finish, without delaying the response.
+    (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(run);
+  } catch (_) {
+    /* ignore */
   }
+  return run;
 }
 
 async function ensureMonumentAccount(admin: Admin, profile: Profile, label: string) {
@@ -1143,7 +1174,7 @@ Deno.serve(async (req) => {
   const { data: me } = await admin
     .from("profiles")
     .select(
-      "id, username, mc_username, discord_id, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
     )
     .eq("id", callerAuth.user.id)
     .single();
@@ -1212,6 +1243,8 @@ Deno.serve(async (req) => {
               self_delivery_formula_pct: 100,
             };
         if (prefs.self_delivery_enabled || body.self_delivery) {
+          const minErr = selfDeliveryMinError(prefs, itemCost);
+          if (minErr) return json({ error: minErr }, 400);
           return json({
             quote: quoteOwnerDelivery(settings, blocks, itemCost, prefs),
             dropoff: drop,
@@ -1352,6 +1385,8 @@ Deno.serve(async (req) => {
       }
 
       const blocks = blocksDistance(pickup_x, pickup_z, drop.dropoff_x, drop.dropoff_z);
+      const minErr = selfDeliveryMinError(ownerPrefs, itemCost, shop.name ? String(shop.name) : undefined);
+      if (minErr) return json({ error: minErr }, 400);
       const q = selfDelivery
         ? quoteOwnerDelivery(settings, blocks, itemCost, ownerPrefs)
         : quoteFrom(settings, blocks, itemCost, type === "STORE_BUY");
@@ -1494,6 +1529,7 @@ Deno.serve(async (req) => {
         optIn: boolean;
       };
       const lines: BasketLine[] = [];
+      const selfSpend = new Map<string, { cost: number; prefs: OwnerDeliveryPrefs; name: string }>();
       for (const raw of linesIn) {
         const row = raw as Record<string, unknown>;
         const listingId = String(row.listing_id || "");
@@ -1530,6 +1566,16 @@ Deno.serve(async (req) => {
           selfDelivery: !!ownerPrefs.self_delivery_enabled,
           optIn: !!shop.delivery_opt_in,
         });
+        if (ownerPrefs.self_delivery_enabled) {
+          const oid = String(shop.owner_id);
+          const prev = selfSpend.get(oid) || { cost: 0, prefs: ownerPrefs, name: String(shop.name || "This shop") };
+          prev.cost = round4(prev.cost + itemCost);
+          selfSpend.set(oid, prev);
+        }
+      }
+      for (const spend of selfSpend.values()) {
+        const minErr = selfDeliveryMinError(spend.prefs, spend.cost, spend.name);
+        if (minErr) return json({ error: minErr }, 400);
       }
 
       type JobPlan = {
@@ -2811,18 +2857,21 @@ Deno.serve(async (req) => {
       pct = Math.min(500, Math.max(0, pct));
       let flat = Number(body.self_delivery_flat_fee);
       if (!Number.isFinite(flat) || flat < 0) flat = 0;
+      let minCost = Number(body.self_delivery_min_cost);
+      if (!Number.isFinite(minCost) || minCost < 0) minCost = 0;
       const patch = {
         self_delivery_enabled: !!body.self_delivery_enabled,
         self_delivery_pricing_mode: mode,
         self_delivery_flat_fee: round4(flat),
         self_delivery_formula_pct: round4(pct),
+        self_delivery_min_cost: round4(minCost),
       };
       const { data, error } = await admin
         .from("profiles")
         .update(patch)
         .eq("id", me.id)
         .select(
-          "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops"
+          "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, self_delivery_min_cost, auto_stock_all_shops"
         )
         .single();
       if (error) return json({ error: error.message }, 400);
@@ -2849,35 +2898,42 @@ Deno.serve(async (req) => {
       if (!canUseDeliveries(me)) return json({ error: "The wallet is for delivery beta accounts." }, 403);
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
       if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
+      const linked = !!(me.discord_id && me.mc_uuid);
+      if (!staffOnly.has(action) && !linked) {
+        return json({ error: "Link your Discord and Minecraft accounts to use the wallet." }, 403);
+      }
 
       if (action === "wallet_summary") {
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
-        const { data: row } = await admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single();
-        const { data: txs } = await admin
-          .from("monument_transactions")
-          .select("id, from_account_id, to_account_id, amount, memo, kind, created_at")
-          .or(`from_account_id.eq.${acc},to_account_id.eq.${acc}`)
-          .order("created_at", { ascending: false })
-          .limit(40);
-        const { data: requests } = await admin
-          .from("wallet_requests")
-          .select("id, kind, amount, credited_amount, reference, payout_sort_code, status, staff_note, created_at, resolved_at")
-          .eq("user_id", me.id)
-          .order("created_at", { ascending: false })
-          .limit(20);
-        const history = (txs || []).map((t) => ({
+        const [balRes, txRes, reqRes] = await Promise.all([
+          admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single(),
+          admin
+            .from("monument_transactions")
+            .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at")
+            .or(`from_account_id.eq.${acc},to_account_id.eq.${acc}`)
+            .order("created_at", { ascending: false })
+            .limit(40),
+          admin
+            .from("wallet_requests")
+            .select("id, kind, amount, credited_amount, reference, payout_sort_code, status, staff_note, created_at, resolved_at")
+            .eq("user_id", me.id)
+            .order("created_at", { ascending: false })
+            .limit(20),
+        ]);
+        const history = (txRes.data || []).map((t) => ({
           id: t.id,
           amount: Number(t.amount),
           direction: t.to_account_id === acc ? "in" : "out",
           kind: t.kind,
           memo: t.memo,
+          delivery_id: t.delivery_id,
           created_at: t.created_at,
         }));
         return json({
-          balance: Number(row?.balance_diamonds || 0),
+          balance: Number(balRes.data?.balance_diamonds || 0),
           sort_code: WALLET_SORT_CODE,
           history,
-          requests: requests || [],
+          requests: reqRes.data || [],
         });
       }
 
@@ -2892,7 +2948,7 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 400);
         await dmHeads(
           "Wallet deposit request",
-          `${me.username || me.id} wants to deposit ${amount} diamonds.\nSend check: Monument Bank to ${WALLET_SORT_CODE}, memo ${reference}.\nCredit it on the Wallet page after you see the payment.`
+          `${walletWho(me)}\nwants to deposit ${amount} diamonds.\nLook for a Monument Bank payment to ${WALLET_SORT_CODE}.\nCredit or reject it here: ${siteBase()}/wallet/`
         );
         return json({ request: reqRow, sort_code: WALLET_SORT_CODE });
       }
@@ -2929,7 +2985,7 @@ Deno.serve(async (req) => {
         }
         await dmHeads(
           "Wallet withdrawal request",
-          `${me.username || me.id} wants ${amount} diamonds sent to sort code ${sort}.\nReference ${reference}. The diamonds are held until you mark it paid or reject it.`
+          `${walletWho(me)}\nwants ${amount} diamonds sent to sort code ${sort}.\nThe diamonds are held until you mark it paid or reject it.\nOpen the queue: ${siteBase()}/wallet/`
         );
         return json({ request: reqRow });
       }
@@ -2958,7 +3014,10 @@ Deno.serve(async (req) => {
             kind: "refund",
           });
         }
-        await dmHeads("Wallet request cancelled", `${me.username || me.id} cancelled ${reqRow.kind} ${reqRow.reference} (${reqRow.amount} diamonds).`);
+        await dmHeads(
+          "Wallet request cancelled",
+          `${walletWho(me)}\ncancelled a ${reqRow.kind} of ${reqRow.amount} diamonds.\nQueue: ${siteBase()}/wallet/`
+        );
         return json({ ok: true });
       }
 
@@ -2971,13 +3030,18 @@ Deno.serve(async (req) => {
           .limit(100);
         if (error) return json({ error: error.message }, 400);
         const ids = [...new Set((data || []).map((r) => r.user_id))];
-        const names: Record<string, { username: string | null; mc_username: string | null }> = {};
+        const names: Record<string, { username: string | null; mc_username: string | null; discord_username: string | null }> = {};
         if (ids.length) {
-          const { data: people } = await admin.from("profiles").select("id, username, mc_username").in("id", ids);
-          for (const p of people || []) names[p.id] = { username: p.username, mc_username: p.mc_username };
+          const { data: people } = await admin.from("profiles").select("id, username, mc_username, discord_username").in("id", ids);
+          for (const p of people || []) names[p.id] = { username: p.username, mc_username: p.mc_username, discord_username: p.discord_username };
         }
         return json({
-          requests: (data || []).map((r) => ({ ...r, username: names[r.user_id]?.username, mc_username: names[r.user_id]?.mc_username })),
+          requests: (data || []).map((r) => ({
+            ...r,
+            username: names[r.user_id]?.username,
+            mc_username: names[r.user_id]?.mc_username,
+            discord_username: names[r.user_id]?.discord_username,
+          })),
         });
       }
 

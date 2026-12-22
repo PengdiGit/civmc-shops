@@ -7,7 +7,7 @@
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=57">
+<link rel="stylesheet" href="../style.css?v=58">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -58,6 +58,10 @@
           </label>
         </div>
         <p class="meta" style="margin:8px 0 0">Formula uses the normal distance + base pay, multiplied by your %. 100% = standard rate.</p>
+        <label style="display:block;margin-top:12px">Minimum cost for delivery (◆)
+          <input type="number" id="sd-min" min="0" step="0.01" value="0" style="width:120px">
+        </label>
+        <p class="meta" style="margin:6px 0 0">Buyers must spend at least this much on items from your shops before you will deliver. 0 means no minimum.</p>
       </div>
       <div class="row" style="margin-top:12px">
         <button type="button" class="primary small" id="save-self-delivery">Save delivery settings</button>
@@ -120,7 +124,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=79"></script>
+<script src="../app.js?v=80"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -327,7 +331,8 @@ async function setupOwnerGlobalPrefs() {
       self_delivery_enabled: !!profile.self_delivery_enabled,
       self_delivery_pricing_mode: profile.self_delivery_pricing_mode || "formula",
       self_delivery_flat_fee: profile.self_delivery_flat_fee || 0,
-      self_delivery_formula_pct: profile.self_delivery_formula_pct ?? 100
+      self_delivery_formula_pct: profile.self_delivery_formula_pct ?? 100,
+      self_delivery_min_cost: profile.self_delivery_min_cost || 0
     };
     try {
       const pr = await callFn("deliveries", { action: "get_owner_delivery_prefs" });
@@ -339,6 +344,7 @@ async function setupOwnerGlobalPrefs() {
     if (radio) radio.checked = true;
     document.getElementById("sd-flat").value = String(prefs.self_delivery_flat_fee ?? 0);
     document.getElementById("sd-pct").value = String(prefs.self_delivery_formula_pct ?? 100);
+    document.getElementById("sd-min").value = String(prefs.self_delivery_min_cost ?? 0);
     syncSelfDeliveryPricingUi();
     document.getElementById("self-delivery-enabled").onchange = syncSelfDeliveryPricingUi;
     document.querySelectorAll('input[name="sd-mode"]').forEach(el => {
@@ -353,7 +359,8 @@ async function setupOwnerGlobalPrefs() {
         self_delivery_enabled: document.getElementById("self-delivery-enabled").checked,
         self_delivery_pricing_mode: modeNow,
         self_delivery_flat_fee: Number(document.getElementById("sd-flat").value) || 0,
-        self_delivery_formula_pct: Number(document.getElementById("sd-pct").value)
+        self_delivery_formula_pct: Number(document.getElementById("sd-pct").value),
+        self_delivery_min_cost: Number(document.getElementById("sd-min").value) || 0
       });
       if (!r.ok) { setMsg(sdMsg, r.message, "err"); return; }
       Object.assign(profile, r.data.prefs || {});
