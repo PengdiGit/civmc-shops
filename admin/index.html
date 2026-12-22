@@ -387,7 +387,7 @@
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=82"></script>
+<script src="../app.js?v=83"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -825,7 +825,9 @@ async function render() {
     function queueCard(a, opts) {
       const dc = a.discord_username || (a.discord_id ? "linked" : "-");
       const mc = a.mc_username || (a.mc_uuid ? "linked" : "-");
-      const civ = a.civinfo_known === true ? " · CivInfo: yes" : a.civinfo_known === false ? " · CivInfo: no" : "";
+      const sameName = a.mc_username && accounts.some(o => o.id !== a.id && o.mc_username && o.mc_username.toLowerCase() === a.mc_username.toLowerCase());
+      const civ = (a.civinfo_known === true ? " · CivInfo: yes" : a.civinfo_known === false ? " · CivInfo: no" : "")
+        + (sameName ? " · same Minecraft name on another account" : "");
       const actions = opts.accept
         ? `<button class="small primary" data-act="accept" data-id="${a.id}">Accept</button>
            <button class="small btn-report" data-act="deny" data-id="${a.id}">Deny</button>`

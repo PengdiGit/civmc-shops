@@ -3199,12 +3199,18 @@ function canOrderListingForDelivery(listing) {
  * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
  * Hidden entirely for barter / unknown / timed-out. OOS diamond listings only get Request bulk.
  */
-function basketQtyControlHtml(listingId, listing) {
+function shopSelfDelivers(ownerOrShop) {
+  if (!ownerOrShop) return false;
+  const p = ownerOrShop.self_delivery_enabled != null ? ownerOrShop : (ownerOrShop.profiles || null);
+  return !!(p && p.self_delivery_enabled);
+}
+function basketQtyControlHtml(listingId, listing, shop) {
   const id = esc(String(listingId));
   const l = listing || null;
   // Never show a dead Add button — require a real listing we can evaluate.
   if (!l || l.is_unknown || l.timed_out || !listingPaysDiamonds(l)) return "";
-  if (!courierOrdersReady()) return "";
+  // Courier shops wait for 3 couriers. Self-delivery shops stay orderable.
+  if (!courierOrdersReady() && !shopSelfDelivers(shop)) return "";
   const max = listingOrderMaxQty(l);
   if (max <= 0) {
     return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
@@ -3247,7 +3253,7 @@ function listingDeliveryTagHtml(listing, ownerOrShop) {
   if (!listingPaysDiamonds(listing)) return "";
   if (listingOrderMaxQty(listing) <= 0) return "";
   const html = typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
-  if (!courierOrdersReady() && html.includes("delivery-paid")) return "";
+  if (!courierOrdersReady() && !shopSelfDelivers(ownerOrShop) && html.includes("delivery-paid")) return "";
   return html;
 }
 /**

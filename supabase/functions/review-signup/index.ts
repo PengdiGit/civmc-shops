@@ -88,8 +88,32 @@ Deno.serve(async (req) => {
       if (!isLinked(target)) {
         return json({ error: "They still need to connect Discord and Minecraft before you can Accept." }, 400);
       }
+      const { data: verifiedRows } = await admin.from("profiles")
+        .select("id, mc_uuid, mc_username")
+        .not("verified_at", "is", null)
+        .neq("id", user_id);
+      const claimed = (verifiedRows || []).some((p) =>
+        (target.mc_uuid && p.mc_uuid && p.mc_uuid === target.mc_uuid) ||
+        (target.mc_username && p.mc_username && String(p.mc_username).toLowerCase() === String(target.mc_username).toLowerCase())
+      );
+      if (claimed) return json({ error: "That Minecraft name is already on another verified account." }, 400);
       const { error } = await admin.from("profiles").update({ verified_at: new Date().toISOString() }).eq("id", user_id);
       if (error) return json({ error: error.message }, 400);
+      // Verifying reserves the name. Other unverified accounts lose it.
+      const { data: others } = await admin.from("profiles").select("id, mc_uuid, mc_username").is("verified_at", null).neq("id", user_id);
+      const release = (others || []).filter((p) =>
+        (target.mc_uuid && p.mc_uuid && p.mc_uuid === target.mc_uuid) ||
+        (target.mc_username && p.mc_username && String(p.mc_username).toLowerCase() === String(target.mc_username).toLowerCase())
+      ).map((p) => p.id);
+      if (release.length) {
+        await admin.from("profiles").update({
+          mc_uuid: null,
+          mc_username: null,
+          mc_linked_at: null,
+          mc_link_method: null,
+          civinfo_known: null,
+        }).in("id", release);
+      }
       return json({ ok: true });
     }
     await removeFiles(admin, user_id);

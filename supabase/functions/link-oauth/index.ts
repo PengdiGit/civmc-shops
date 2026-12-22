@@ -407,16 +407,24 @@ Deno.serve(async (req) => {
   if (action === "confirm_mc_name") {
     const user = await bearerUser(admin, req);
     if (!user) return json({ error: "Not logged in." }, 401);
-    const { data: me } = await admin.from("profiles").select("mc_uuid").eq("id", user.id).single();
-    if (me?.mc_uuid) return json({ error: "Minecraft is already linked on this account." }, 400);
+    const { data: me } = await admin.from("profiles").select("mc_uuid, verified_at").eq("id", user.id).single();
+    if (me?.verified_at) return json({ error: "This account is already verified." }, 400);
 
     const name = String(body.mc_username || "").trim();
     if (!name) return json({ error: "Enter your Minecraft Java username." }, 400);
     const looked = await lookupMcUuid(name);
     if (!looked) return json({ error: "That Minecraft Java username was not found. Check spelling." }, 400);
 
-    const { data: takenMc } = await admin.from("profiles").select("id").eq("mc_uuid", looked.uuid).neq("id", user.id).maybeSingle();
-    if (takenMc) return json({ error: "That Minecraft account is already linked to another CivShops account." }, 400);
+    // Unverified accounts may share a name. A verified account reserves it.
+    const { data: verifiedRows } = await admin.from("profiles")
+      .select("id, mc_uuid, mc_username")
+      .not("verified_at", "is", null)
+      .neq("id", user.id);
+    const claimed = (verifiedRows || []).some((p) =>
+      (p.mc_uuid && p.mc_uuid === looked.uuid) ||
+      (p.mc_username && String(p.mc_username).toLowerCase() === looked.name.toLowerCase())
+    );
+    if (claimed) return json({ error: "That Minecraft name is already on a verified CivShops account." }, 400);
 
     let civinfo_known: boolean | null = null;
     try {

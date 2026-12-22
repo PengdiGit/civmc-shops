@@ -63,6 +63,12 @@ Deno.serve(async (req) => {
   }
   if (!shared && discord_username.length > 40) return json({ error: "Discord username is too long (max 40)." }, 400);
 
+  if (!shared) {
+    const { data: verifiedRows } = await admin.from("profiles").select("id, mc_username").not("verified_at", "is", null);
+    const claimed = (verifiedRows || []).some((p) => p.mc_username && String(p.mc_username).toLowerCase() === mc_username.toLowerCase());
+    if (claimed) return json({ error: "That Minecraft name is already on a verified account." }, 400);
+  }
+
   const { data: created, error } = await admin.auth.admin.createUser({
     email: username + "@civmc.local", password, email_confirm: true,
   });
@@ -85,6 +91,15 @@ Deno.serve(async (req) => {
   if (pErr) {
     await admin.auth.admin.deleteUser(created.user.id); // roll back
     return json({ error: pErr.message }, 400);
+  }
+  if (!shared) {
+    const { data: others } = await admin.from("profiles").select("id, mc_username").is("verified_at", null).neq("id", created.user.id);
+    const release = (others || []).filter((p) => p.mc_username && String(p.mc_username).toLowerCase() === mc_username.toLowerCase()).map((p) => p.id);
+    if (release.length) {
+      await admin.from("profiles").update({
+        mc_uuid: null, mc_username: null, mc_linked_at: null, mc_link_method: null, civinfo_known: null,
+      }).in("id", release);
+    }
   }
   return json({ ok: true });
 });

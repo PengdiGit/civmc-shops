@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=82"></script>
+<script src="../app.js?v=83"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -275,7 +275,7 @@ function paintListings(staff, isOwner) {
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
     if (canUseDeliveries(me) && isLinked(me) && typeof basketQtyControlHtml === "function") {
-      end += basketQtyControlHtml(l.id, l);
+      end += basketQtyControlHtml(l.id, l, shop);
     }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });

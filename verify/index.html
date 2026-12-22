@@ -31,7 +31,7 @@
       <li class="verify-step" id="step-minecraft">
         <div class="verify-step-body">
           <h2>Connect Minecraft</h2>
-          <p class="meta" id="mc-meta">Type your Minecraft Java username.</p>
+          <p class="meta" id="mc-meta">Type your Minecraft Java username. The name is only reserved after a head admin verifies the account.</p>
           <div id="mc-soft" style="margin-top:12px">
             <label for="mc-name">Java username</label>
             <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
@@ -56,7 +56,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=82"></script>
+<script src="../app.js?v=83"></script>
 <script>
 (function () {
   const login = document.getElementById("verify-login");
@@ -82,11 +82,15 @@ function paintLinked(profile) {
     btnDc.textContent = "Update Discord";
     btnDc.classList.add("primary");
   }
-  if (mcOk) {
+  if (mcOk && profile.verified_at) {
     mcMeta.textContent = "Connected as " + (profile.mc_username || "Minecraft") + ".";
     document.getElementById("mc-soft").hidden = true;
   } else {
     document.getElementById("mc-soft").hidden = false;
+    if (mcOk) {
+      mcMeta.textContent = "Saved as " + (profile.mc_username || "Minecraft") + ". A head admin still needs to verify the account before this name is reserved.";
+      document.getElementById("mc-name").value = profile.mc_username || "";
+    }
   }
 
   if (profile && profile.verified_at && linked) {

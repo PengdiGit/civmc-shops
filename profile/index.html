@@ -113,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=82"></script>
+<script src="../app.js?v=83"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -313,8 +313,9 @@ async function load() {
     let exact = (byUser || []).find(p => p.username && p.username.toLowerCase() === needle);
     let hit = exact || (byUser && byUser[0]);
     if (!hit) {
-      const { data: byMc } = await sb.from("profiles").select("id, username, mc_username").ilike("mc_username", nameParam).limit(10);
-      exact = (byMc || []).find(p => p.mc_username && p.mc_username.toLowerCase() === needle);
+      const { data: byMc } = await sb.from("profiles").select("id, username, mc_username, verified_at").ilike("mc_username", nameParam).limit(10);
+      const mcHits = (byMc || []).filter(p => p.mc_username && p.mc_username.toLowerCase() === needle);
+      exact = mcHits.find(p => p.verified_at) || mcHits[0];
       hit = exact || (byMc && byMc[0]);
     }
     if (hit) id = hit.id;
