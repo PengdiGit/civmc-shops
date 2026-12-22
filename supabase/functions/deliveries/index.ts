@@ -2957,9 +2957,15 @@ Deno.serve(async (req) => {
           delivery_id: t.delivery_id,
           created_at: t.created_at,
         }));
+        const { data: walletPrefs } = await admin
+          .from("wallet_settings")
+          .select("mb_sort_code")
+          .eq("user_id", me.id)
+          .maybeSingle();
         return json({
           balance: Number(balRes.data?.balance_diamonds || 0),
           sort_code: WALLET_SORT_CODE,
+          mb_sort_code: walletPrefs?.mb_sort_code || "",
           history,
           requests: reqRes.data || [],
         });
@@ -2992,8 +2998,12 @@ Deno.serve(async (req) => {
 
       if (action === "withdraw_request") {
         const amount = walletAmount(body.amount);
-        const sort = String(body.sort_code || "").trim().toUpperCase();
-        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code." }, 400);
+        let sort = String(body.sort_code || "").trim().toUpperCase();
+        if (!sort) {
+          const { data: walletPrefs } = await admin.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
+          sort = String(walletPrefs?.mb_sort_code || "").trim().toUpperCase();
+        }
+        if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code in Settings." }, 400);
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
         const escrow = await getEscrowAccount(admin);
         const reference = await newWalletReference(admin);
@@ -3020,6 +3030,11 @@ Deno.serve(async (req) => {
           await monumentTransfer(admin, { from: escrow.id, to: acc, amount, memo: `Withdrawal hold released ${reference}`, kind: "refund" });
           return json({ error: error.message }, 400);
         }
+        await admin.from("wallet_settings").upsert({
+          user_id: me.id,
+          mb_sort_code: sort,
+          updated_at: new Date().toISOString(),
+        });
         await dmHeads(
           "Wallet withdrawal request",
           `${walletWho(me)}\nwants ${amount} diamonds sent to sort code ${sort}.\nThe diamonds are held until you mark it paid or reject it.\nOpen the queue: ${siteBase()}/wallet/`
