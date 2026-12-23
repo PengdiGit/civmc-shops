@@ -2456,6 +2456,13 @@ Deno.serve(async (req) => {
         }
         return json({ error: error.message }, 400);
       }
+      const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+      await dmHeads(
+        "Courier application",
+        `${walletWho(me)}\nwants to be a courier.\nWhy: ${clip(reasonFinal, 500)}\nResidence: ${residenceFinal || "(not given)"}${
+          otherFinal ? `\nOther: ${clip(otherFinal, 400)}` : ""
+        }\nReview it here: ${siteBase()}/admin/`
+      );
       return json({ application: data });
     }
 
