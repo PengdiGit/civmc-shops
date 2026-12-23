@@ -27,6 +27,7 @@
       <div class="msg" id="msg"></div>
       <button class="primary" type="submit">Log in</button>
     </form>
+    <p class="meta" style="margin-top:14px"><a id="forgot-link" href="../forgot/">Forgot password?</a></p>
   </div>
 </main>
 
@@ -43,6 +44,8 @@ if (location.search.includes("timedout")) {
   if (safe) {
     const a = document.getElementById("signup-link");
     if (a) a.href = "../signup/?next=" + encodeURIComponent(safe);
+    const forgot = document.getElementById("forgot-link");
+    if (forgot) forgot.href = "../forgot/?next=" + encodeURIComponent(safe);
   }
 })();
 const addingAccount = new URLSearchParams(location.search).get("add") === "1";
