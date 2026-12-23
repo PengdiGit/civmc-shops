@@ -671,7 +671,7 @@ async function renderBasket(admin: Admin, profileId: string, discordId: string, 
     })),
   };
   return {
-    embed: civEmbed("Basket", `${rows.length} line${rows.length === 1 ? "" : "s"}. Change the selected line, set an amount, then /checkout.\n${site("/basket/")}`, site("/basket/"), fields, { thumbnail: itemImage(selectedListing.sell_item) }),
+    embed: civEmbed("Basket", `${rows.length} line${rows.length === 1 ? "" : "s"}. Change the selected line, set an amount, then place the order.\n${site("/basket/")}`, site("/basket/"), fields, { thumbnail: itemImage(selectedListing.sell_item) }),
     components: [
       row([select]),
       row([
@@ -681,6 +681,7 @@ async function renderBasket(admin: Admin, profileId: string, discordId: string, 
         button(`br:${sessionId}:${selected.listing_id}`, "Remove", 4),
         button(`bc:${sessionId}`, "Clear", 4),
       ]),
+      row([button("bp:checkout", "Place order", 3)]),
     ],
   };
 }
@@ -714,7 +715,7 @@ async function renderAdded(admin: Admin, profileId: string, discordId: string, l
       button(`an:${sessionId}:${listingId}`, "Set amount", 1),
       button(`ar:${sessionId}:${listingId}`, "Remove", 4),
       button("hm:basket", "Basket", 1),
-    ])],
+    ]), row([button("bp:checkout", "Place order", 3)])],
   };
 }
 
@@ -754,8 +755,61 @@ async function renderAccount(admin: Admin, profile: Record<string, unknown>, bod
       linkButton("Verify", site("/verify/")),
       button("hm:wallet", "Wallet"),
       button("hm:basket", "Basket"),
-    ])],
+    ]), row([button("hm:orders", "Orders")])],
   };
+}
+
+async function renderWallet(admin: Admin, profile: Record<string, unknown> | null, discordId: string) {
+  const gate = walletGate(profile);
+  if (gate || !profile) return { error: gate || "This Discord is not linked to a CivShops account." };
+  const result = await callDeliveries(admin, discordId, { action: "wallet_summary" });
+  if (!result.ok) return { error: `${result.error}\n${site("/wallet/")}` };
+  const data = result.data;
+  const pending = (data.requests || []).filter((row: { status?: string }) => row.status === "pending").slice(0, 3);
+  const history = (data.history || []).slice(0, 5);
+  const components: unknown[] = [
+    row([
+      button("wa:deposit", "Deposit", 1),
+      button("wa:withdraw", "Withdraw"),
+      button("wa:transfer", "Transfer"),
+    ]),
+  ];
+  if (pending.length) components.push(row(pending.map((row: { id: string; kind: string }) => button(`wc:${row.id}`, `Cancel ${row.kind}`.slice(0, 80), 4))));
+  components.push(row([linkButton("Wallet", site("/wallet/")), button("hm:account", "Account")]));
+  return {
+    embed: civEmbed(`Wallet · ${profile.username}`, data.mb_sort_code ? `Monument Bank sort code: **${data.mb_sort_code}**` : "Deposit, withdraw, or transfer from the buttons below.", site("/wallet/"), [
+      { name: "Diamonds", value: diamonds(data.withdrawable), inline: true },
+      ...(Number(data.promo_diamonds) > 0 ? [{ name: "Credit", value: diamonds(data.promo_diamonds), inline: true }] : []),
+      { name: "Waiting", value: pending.length ? pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n") : "No waiting requests." },
+      { name: "Recent", value: history.length ? history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n") : "No wallet activity yet." },
+    ], { thumbnail: itemImage("diamond") }),
+    components,
+  };
+}
+
+async function startCheckout(admin: Admin, profile: Record<string, unknown>, discordId: string) {
+  const items = (await readBasket(admin, String(profile.id))).map((row) => ({ listing_id: row.listing_id, quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)) }));
+  if (!items.length) return message(`Your Discord basket is empty.\n${site("/basket/")}`);
+  const drop = dropoffFrom(profile, {});
+  if (!drop) {
+    const id = await putSession(admin, discordId, { kind: "checkout-drop", items }, 5 * 60_000);
+    return message(`Checkout needs a drop-off city and mailbox coords. Your saved drop-off is used when it is set.\n${site("/settings/")}`, [row([button(`cd:${id}`, "Enter drop-off", 1), linkButton("Settings", site("/settings/"))])]);
+  }
+  const quote = await callDeliveries(admin, discordId, { action: "quote_basket", items, ...drop });
+  if (!quote.ok) return message(`${quote.error}\n${site("/basket/")}`);
+  const id = await putSession(admin, discordId, { kind: "checkout", items, drop }, 2 * 60_000);
+  return message(`Place this order?\n\n${quoteText(quote.data)}`, [confirmRow(id), row([linkButton("Basket", site("/basket/")), linkButton("Deliveries", site("/deliveries/"))])]);
+}
+
+function walletModal(customId: string, title: string, fields: Array<{ id: string; label: string; required?: boolean; max?: number }>) {
+  return json({
+    type: 9,
+    data: {
+      custom_id: customId,
+      title,
+      components: fields.map((field) => row([{ type: 4, custom_id: field.id, label: field.label, style: 1, required: field.required !== false, max_length: field.max || 32 }])),
+    },
+  });
 }
 
 function dropoffFrom(profile: Record<string, unknown> | null, opts: Record<string, unknown>) {
@@ -1069,22 +1123,9 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       return show(await renderAccount(admin, profile, body));
     }
     if (name === "wallet") {
-      const gate = walletGate(profile);
-      if (gate) return message(gate);
-      const result = await callDeliveries(admin, discordId, { action: "wallet_summary" });
-      if (!result.ok) return message(`${result.error}\n${site("/wallet/")}`);
-      const data = result.data;
-      const pending = (data.requests || []).filter((row: { status?: string }) => row.status === "pending").slice(0, 3);
-      const history = (data.history || []).slice(0, 5);
-      const components = [];
-      if (pending.length) components.push(row(pending.map((row: { id: string; kind: string }) => button(`wc:${row.id}`, `Cancel ${row.kind}`.slice(0, 80), 4))));
-      components.push(row([linkButton("Wallet", site("/wallet/")), button("hm:account", "Account")]));
-      return message("", components, civEmbed(`Wallet · ${profile?.username}`, data.mb_sort_code ? `Monument Bank sort code: **${data.mb_sort_code}**` : "", site("/wallet/"), [
-        { name: "Diamonds", value: diamonds(data.withdrawable), inline: true },
-        ...(Number(data.promo_diamonds) > 0 ? [{ name: "Credit", value: diamonds(data.promo_diamonds), inline: true }] : []),
-        { name: "Waiting", value: pending.length ? pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n") : "No waiting requests." },
-        { name: "Recent", value: history.length ? history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n") : "No wallet activity yet." },
-      ], { thumbnail: itemImage("diamond") }));
+      const rendered = await renderWallet(admin, profile, discordId);
+      if ("error" in rendered) return message(String(rendered.error));
+      return show(rendered);
     }
     if (name === "transfer" || name === "deposit" || name === "withdraw") {
       const gate = walletGate(profile);
@@ -1213,25 +1254,9 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
       return show(withPanel(await renderAccount(admin, profile, body), true), true);
     }
     if (dest === "wallet") {
-      const gate = walletGate(profile);
-      if (gate) return message(gate);
-      const result = await callDeliveries(admin, discordId, { action: "wallet_summary" });
-      if (!result.ok) return message(`${result.error}\n${site("/wallet/")}`);
-      const data = result.data;
-      const pending = (data.requests || []).filter((row: { status?: string }) => row.status === "pending").slice(0, 3);
-      const history = (data.history || []).slice(0, 5);
-      return show(withPanel({
-        embed: civEmbed(`Wallet · ${profile?.username}`, data.mb_sort_code ? `Monument Bank sort code: **${data.mb_sort_code}**` : "", site("/wallet/"), [
-          { name: "Diamonds", value: diamonds(data.withdrawable), inline: true },
-          ...(Number(data.promo_diamonds) > 0 ? [{ name: "Credit", value: diamonds(data.promo_diamonds), inline: true }] : []),
-          { name: "Waiting", value: pending.length ? pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n") : "No waiting requests." },
-          { name: "Recent", value: history.length ? history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n") : "No wallet activity yet." },
-        ], { thumbnail: itemImage("diamond") }),
-        components: [
-          ...(pending.length ? [row(pending.map((row: { id: string; kind: string }) => button(`wc:${row.id}`, `Cancel ${row.kind}`.slice(0, 80), 4)))] : []),
-          row([linkButton("Wallet", site("/wallet/"))]),
-        ],
-      }, true), true);
+      const rendered = await renderWallet(admin, profile, discordId);
+      if ("error" in rendered) return message(String(rendered.error));
+      return show(withPanel(rendered, true), true);
     }
     if (dest === "basket") {
       const gate = orderGate(profile);
@@ -1441,6 +1466,46 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     }
     const rendered = await renderBasket(admin, profile!.id, discordId, undefined, !!session.payload.panel);
     return show(withPanel(rendered, !!session.payload.panel), true);
+  }
+  if (type === 3 && customId === "bp:checkout") {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = orderGate(profile);
+    if (gate) return message(gate);
+    return startCheckout(admin, profile!, discordId);
+  }
+  if (type === 3 && customId.startsWith("wa:")) {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = walletGate(profile);
+    if (gate) return message(gate);
+    if (customId === "wa:deposit") return walletModal("wad", "Deposit diamonds", [{ id: "amount", label: "Diamonds", max: 12 }]);
+    if (customId === "wa:withdraw") return walletModal("waw", "Withdraw diamonds", [{ id: "amount", label: "Diamonds", max: 12 }, { id: "sort", label: "Monument Bank sort code", required: false, max: 16 }]);
+    if (customId === "wa:transfer") return walletModal("wat", "Transfer diamonds", [{ id: "user", label: "CivShops username", max: 32 }, { id: "amount", label: "Diamonds", max: 12 }]);
+    return message("Unknown wallet action.");
+  }
+  if (type === 5 && (customId === "wad" || customId === "waw" || customId === "wat")) {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = walletGate(profile);
+    if (gate) return message(gate);
+    const amount = Number(modalValue(body, "amount"));
+    if (!walletAmountOk(amount)) return message(`Enter a diamond amount from 1 to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
+    if (customId === "wad") {
+      const id = await putSession(admin, discordId, { kind: "deposit", amount }, 2 * 60_000);
+      return message(`Request a deposit of **${diamonds(amount)}**?\nAfter you confirm, send that many diamonds in Monument Bank to **HS-1885**.\n${site("/wallet/")}`, [confirmRow(id), row([button("hm:wallet", "Wallet")])]);
+    }
+    if (customId === "wat") {
+      const username = modalValue(body, "user").trim();
+      if (!username) return message("Enter a CivShops username.");
+      const id = await putSession(admin, discordId, { kind: "transfer", username, amount }, 2 * 60_000);
+      return message(`Send **${diamonds(amount)}** to **${username}**?\nCredit cannot be transferred.\n${site("/wallet/")}`, [confirmRow(id), row([button("hm:wallet", "Wallet")])]);
+    }
+    let sort = modalValue(body, "sort").trim().toUpperCase();
+    if (!sort) {
+      const summary = await callDeliveries(admin, discordId, { action: "wallet_summary" });
+      sort = String(summary.data?.mb_sort_code || "").trim().toUpperCase();
+    }
+    if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return message("Enter your Monument Bank sort code.");
+    const id = await putSession(admin, discordId, { kind: "withdraw", amount, sort }, 2 * 60_000);
+    return message(`Withdraw **${diamonds(amount)}** to sort code **${sort}**?\nThe diamonds are held until a head admin marks it paid.\n${site("/wallet/")}`, [confirmRow(id), row([button("hm:wallet", "Wallet")])]);
   }
   if (type === 3 && customId.startsWith("wc:")) {
     const result = await callDeliveries(admin, discordId, { action: "cancel_wallet_request", request_id: customId.slice(3) });
