@@ -256,7 +256,7 @@
   async function refresh() {
     const jobs = [];
     jobs.push(sb.rpc("promo_status"));
-    if (isLinked(me)) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
+    if (isLinked(me) || me.is_head || me.is_business || me.is_nation) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
     if (me && me.is_head) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
     const results = await Promise.all(jobs);
     const promo = results.find(r => r && r.data && Array.isArray(r.data.tasks));
@@ -348,14 +348,15 @@
       return;
     }
     const linked = isLinked(me);
-    if (!linked && !me.is_head) {
+    const sharedWallet = !!(me.is_business || me.is_nation);
+    if (!linked && !me.is_head && !sharedWallet) {
       document.getElementById("gate").hidden = false;
       document.getElementById("gate-text").innerHTML = `Link your Discord and Minecraft accounts to use the wallet. <a href="${pageHref("verify")}">Verify account</a>`;
       if (typeof pageReady === "function") pageReady();
       return;
     }
     document.getElementById("app").hidden = false;
-    if (!linked) {
+    if (!linked && !sharedWallet) {
       document.getElementById("wallet-main").hidden = true;
       document.getElementById("requests-panel").hidden = true;
       document.getElementById("history-panel").hidden = true;

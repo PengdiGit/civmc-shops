@@ -63,6 +63,8 @@ type Profile = {
   discord_username?: string | null;
   is_head?: boolean;
   is_admin?: boolean;
+  is_business?: boolean;
+  is_nation?: boolean;
   is_courier?: boolean;
   deliveries_beta?: boolean;
   monument_account_id?: string | null;
@@ -148,6 +150,13 @@ function assertOrderableListing(
   return null;
 }
 
+const PFA_ORDER_CUT_RATE = 0.05;
+const PFA_WALLET_USERNAME = "pfa";
+
+function pfaOrderCut(itemCost: number) {
+  return round4(Math.max(0, itemCost) * PFA_ORDER_CUT_RATE);
+}
+
 function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
   const { distance_pay: distancePay, delivery_fee: deliveryAllIn } = courierDeliveryFee(settings, blocks);
   const rate = Number(settings.pfa_fee_rate) || 0;
@@ -155,14 +164,16 @@ function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = 
   const pfaFee = round4(deliveryAllIn * rate);
   const courierDelivery = round4(Math.max(0, deliveryAllIn - pfaFee));
   const item = round4(itemCost);
+  const orderCut = pfaOrderCut(item);
   return {
     blocks,
     distance_pay: round4(distancePay),
-    // Courier receives delivery share (+ item reimbursement on network STORE_BUY).
-    courier_payout: round4(courierDelivery + (storeBuy ? item : 0)),
+    // Courier receives delivery share. Network STORE_BUY also reimburses goods, minus the order cut.
+    courier_payout: round4(courierDelivery + (storeBuy ? item - orderCut : 0)),
     item_cost: item,
     pfa_fee: pfaFee,
-    // Buyer pays items + all-in delivery (≤25◆). No second PFA add-on.
+    pfa_order_cut: orderCut,
+    // Buyer pays items + all-in delivery (≤25◆). The order cut comes out of the goods payment.
     total_charged: round4(item + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: deliveryAllIn,
@@ -201,6 +212,7 @@ function quoteOwnerDelivery(
     courier_payout: courierDelivery,
     item_cost: item,
     pfa_fee: pfaFee,
+    pfa_order_cut: pfaOrderCut(item),
     total_charged: round4(item + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: round4(deliveryAllIn),
@@ -271,6 +283,16 @@ function round4(n: number) {
 async function getSettings(admin: Admin): Promise<Settings> {
   const { data } = await admin.from("delivery_settings").select("*").eq("id", 1).single();
   return data as Settings;
+}
+
+async function getPfaWallet(admin: Admin) {
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("id, username, monument_account_id")
+    .eq("username", PFA_WALLET_USERNAME)
+    .maybeSingle();
+  if (!profile) throw new Error("PFA business account is missing.");
+  return ensureMonumentAccount(admin, profile as Profile, "PFA");
 }
 
 async function getEscrowAccount(admin: Admin) {
@@ -1340,7 +1362,7 @@ Deno.serve(async (req) => {
   const { data: me } = await admin
     .from("profiles")
     .select(
-      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
+      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_business, is_nation, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
     )
     .eq("id", callerAuth.user.id)
     .single();
@@ -1355,6 +1377,118 @@ Deno.serve(async (req) => {
   const action = String(body.action || "");
 
   try {
+    if (action === "admin_money") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data: accounts } = await admin
+        .from("monument_accounts")
+        .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system")
+        .order("label");
+      const ownerIds = [...new Set((accounts || []).map((a) => a.owner_profile_id).filter(Boolean))];
+      const names: Record<string, string> = {};
+      if (ownerIds.length) {
+        const { data: people } = await admin.from("profiles").select("id, username").in("id", ownerIds);
+        for (const p of people || []) names[p.id] = p.username || p.id;
+      }
+      const accountById = new Map((accounts || []).map((a) => [a.id, a]));
+      const who = (accountId: string | null) => {
+        if (!accountId) return "—";
+        const acc = accountById.get(accountId);
+        if (!acc) return accountId;
+        if (acc.owner_profile_id && names[acc.owner_profile_id]) return names[acc.owner_profile_id];
+        return acc.label || acc.external_ref || accountId;
+      };
+
+      const { data: txs } = await admin
+        .from("monument_transactions")
+        .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at, promo_amount")
+        .order("created_at", { ascending: false })
+        .limit(300);
+
+      const { data: jobs } = await admin
+        .from("deliveries")
+        .select("id, type, status, sender_id, seller_id, courier_id, receiver_id, item_cost, fulfilled_item_cost, courier_payout, pfa_fee, pfa_order_cut, total_charged, self_delivery, created_at, delivered_at")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      const jobPeople = [...new Set((jobs || []).flatMap((j) => [j.sender_id, j.seller_id, j.courier_id, j.receiver_id]).filter(Boolean))];
+      if (jobPeople.length) {
+        const { data: people } = await admin.from("profiles").select("id, username").in("id", jobPeople);
+        for (const p of people || []) names[p.id] = p.username || p.id;
+      }
+
+      const paidByDelivery: Record<string, { courier: number; seller: number; pfa: number; refund: number }> = {};
+      const { data: jobTx } = await admin
+        .from("monument_transactions")
+        .select("delivery_id, amount, memo, kind")
+        .not("delivery_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      for (const tx of jobTx || []) {
+        const id = String(tx.delivery_id);
+        if (!paidByDelivery[id]) paidByDelivery[id] = { courier: 0, seller: 0, pfa: 0, refund: 0 };
+        const memo = String(tx.memo || "");
+        const amount = Number(tx.amount) || 0;
+        if (memo.startsWith("Courier payout")) paidByDelivery[id].courier += amount;
+        else if (memo.startsWith("Seller item payment")) paidByDelivery[id].seller += amount;
+        else if (memo.startsWith("PFA ")) paidByDelivery[id].pfa += amount;
+        else if (memo.startsWith("Refund") || memo.startsWith("Short-stock refund")) paidByDelivery[id].refund += amount;
+      }
+
+      let pfaBalance = 0;
+      try {
+        const pfaId = await getPfaWallet(admin);
+        const pfaAcc = (accounts || []).find((a) => a.id === pfaId) || (await admin.from("monument_accounts").select("balance_diamonds").eq("id", pfaId).maybeSingle()).data;
+        pfaBalance = Number(pfaAcc?.balance_diamonds) || 0;
+      } catch (_) {
+        pfaBalance = 0;
+      }
+
+      return json({
+        pfa_balance: pfaBalance,
+        accounts: (accounts || []).map((a) => ({
+          id: a.id,
+          label: a.owner_profile_id ? (names[a.owner_profile_id] || a.label) : a.label,
+          balance: a.balance_diamonds,
+          system: !!a.is_system,
+        })),
+        transactions: (txs || []).map((tx) => ({
+          id: tx.id,
+          created_at: tx.created_at,
+          amount: tx.amount,
+          promo_amount: tx.promo_amount,
+          kind: tx.kind,
+          memo: tx.memo,
+          delivery_id: tx.delivery_id,
+          from: who(tx.from_account_id),
+          to: who(tx.to_account_id),
+        })),
+        orders: (jobs || []).map((j) => {
+          const paid = paidByDelivery[j.id] || { courier: 0, seller: 0, pfa: 0, refund: 0 };
+          return {
+            id: j.id,
+            type: j.type,
+            status: j.status,
+            created_at: j.created_at,
+            delivered_at: j.delivered_at,
+            buyer: j.sender_id ? names[j.sender_id] || j.sender_id : "—",
+            seller: j.seller_id ? names[j.seller_id] || j.seller_id : "—",
+            courier: j.courier_id ? names[j.courier_id] || j.courier_id : "—",
+            receiver: j.receiver_id ? names[j.receiver_id] || j.receiver_id : "—",
+            item_cost: j.item_cost,
+            fulfilled_item_cost: j.fulfilled_item_cost,
+            total_charged: j.total_charged,
+            courier_payout: j.courier_payout,
+            pfa_delivery_cut: j.pfa_fee,
+            pfa_order_cut: j.pfa_order_cut,
+            courier_received: round4(paid.courier),
+            seller_received: round4(paid.seller),
+            pfa_received: round4(paid.pfa),
+            refunded: round4(paid.refund),
+            self_delivery: !!j.self_delivery,
+          };
+        }),
+      });
+    }
+
     // Public-to-beta: list PO boxes / quote / settings can run for beta users
     if (action === "settings" || action === "delivery_capacity") {
       if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Log in to use deliveries." }, 403);
@@ -1482,6 +1616,7 @@ Deno.serve(async (req) => {
           item_cost: 0,
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
+          pfa_order_cut: q.pfa_order_cut,
           total_charged: q.total_charged,
           items_summary: String(body.items_summary || "").slice(0, 500) || null,
           expires_at: expires.toISOString(),
@@ -1641,6 +1776,7 @@ Deno.serve(async (req) => {
           item_cost: round4(itemCost),
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
+          pfa_order_cut: q.pfa_order_cut,
           total_charged: q.total_charged,
           order_quantity: orderQty,
           items_summary: itemsSummary.slice(0, 500),
@@ -1957,6 +2093,7 @@ Deno.serve(async (req) => {
           jobQuotes.reduce((s, j) => s + Number((j.quote as { courier_payout: number }).courier_payout), 0)
         ),
         pfa_fee: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_fee: number }).pfa_fee), 0)),
+        pfa_order_cut: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_order_cut?: number }).pfa_order_cut || 0), 0)),
         delivery_fee: round4(
           jobQuotes.reduce((s, j) => s + Number((j.quote as { delivery_fee?: number }).delivery_fee || 0), 0)
         ),
@@ -1984,6 +2121,7 @@ Deno.serve(async (req) => {
         const q = jq.quote as {
           courier_payout: number;
           pfa_fee: number;
+          pfa_order_cut?: number;
           total_charged: number;
           item_cost: number;
         };
@@ -2035,6 +2173,7 @@ Deno.serve(async (req) => {
             item_cost: round4(q.item_cost),
             courier_payout: q.courier_payout,
             pfa_fee: q.pfa_fee,
+            pfa_order_cut: round4(Number(q.pfa_order_cut) || 0),
             total_charged: q.total_charged,
             items_summary: jq.items_summary,
             expires_at: expires.toISOString(),
@@ -2260,13 +2399,16 @@ Deno.serve(async (req) => {
 
       // Network STORE_BUY: courier gets delivery fee + goods they actually bought.
       // Self-delivery / STORE_DROP: courier gets delivery fee only; seller gets goods.
+      // PFA keeps 5% of the goods payment. The buyer is not charged extra for that cut.
+      const orderCut = pfaOrderCut(fulfilledItemCost);
+      const goodsPaid = round4(Math.max(0, fulfilledItemCost - orderCut));
       const paySellerItems =
         d.seller_id &&
         fulfilledItemCost > 0 &&
         (d.type === "STORE_DROP" || (d.type === "STORE_BUY" && !!d.self_delivery));
       const courierDisburse = paySellerItems
         ? deliveryFee
-        : round4(deliveryFee + (d.type === "STORE_BUY" ? fulfilledItemCost : 0));
+        : round4(deliveryFee + (d.type === "STORE_BUY" ? goodsPaid : 0));
 
       if (courierDisburse > 0) {
         await monumentTransfer(admin, {
@@ -2282,13 +2424,15 @@ Deno.serve(async (req) => {
         const { data: seller } = await admin.from("profiles").select("*").eq("id", d.seller_id).single();
         if (seller) {
           const sellerAcc = await ensureMonumentAccount(admin, seller, seller.username || seller.id);
-          await monumentTransfer(admin, {
-            from: escrow.id,
-            to: sellerAcc,
-            amount: fulfilledItemCost,
-            memo: isPartial ? `Seller item payment (partial) ${id}` : `Seller item payment ${id}`,
-            deliveryId: id,
-          });
+          if (goodsPaid > 0) {
+            await monumentTransfer(admin, {
+              from: escrow.id,
+              to: sellerAcc,
+              amount: goodsPaid,
+              memo: isPartial ? `Seller item payment (partial) ${id}` : `Seller item payment ${id}`,
+              deliveryId: id,
+            });
+          }
         }
       }
 
@@ -2305,7 +2449,30 @@ Deno.serve(async (req) => {
           });
         }
       }
-      // PFA fee on the original charge remains in escrow (system keeps it)
+      const deliveryCut = round4(Number(d.pfa_fee) || 0);
+      if (deliveryCut > 0 || orderCut > 0) {
+        const pfaAcc = await getPfaWallet(admin);
+        if (deliveryCut > 0) {
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: pfaAcc,
+            amount: deliveryCut,
+            memo: `PFA delivery cut ${id}`,
+            deliveryId: id,
+            kind: "pfa",
+          });
+        }
+        if (orderCut > 0) {
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: pfaAcc,
+            amount: orderCut,
+            memo: `PFA order cut ${id}`,
+            deliveryId: id,
+            kind: "pfa",
+          });
+        }
+      }
 
       const summaryNote = isPartial
         ? ` · short stock: goods ${fulfilledItemCost}d / ${itemCost}d (refund ${itemRefund}d)`
@@ -2316,6 +2483,7 @@ Deno.serve(async (req) => {
           status: "DELIVERED",
           delivered_at: new Date().toISOString(),
           fulfilled_item_cost: round4(fulfilledItemCost),
+          pfa_order_cut: orderCut,
           items_summary: d.items_summary
             ? String(d.items_summary).slice(0, 420) + summaryNote
             : summaryNote.trim() || null,
@@ -3219,7 +3387,8 @@ Deno.serve(async (req) => {
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
       if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
       const linked = !!(me.discord_id && me.mc_uuid);
-      if (!staffOnly.has(action) && !linked) {
+      const sharedWallet = !!(me.is_business || me.is_nation);
+      if (!staffOnly.has(action) && !linked && !sharedWallet && !me.is_head) {
         return json({ error: "Link your Discord and Minecraft accounts to use the wallet." }, 403);
       }
 
