@@ -43,10 +43,7 @@
       <label for="mc-version">Minecraft version
         <select id="mc-version"></select>
       </label>
-      <a class="primary" id="picked-download" href="CivShops-1.1.0-1.21.11.jar" download>Download</a>
     </div>
-    <p class="mod-dl-match" id="picked-meta">CivShops 1.1.0 for Minecraft 1.21.11. Fabric, Java 21.</p>
-    <p class="meta mod-dl-note">1.21.x needs Java 21. 26.x needs Java 25. Install Fabric and the Fabric API for the same Minecraft version, then put the jar in the <code>mods</code> folder. Remove older <code>civshopscan</code> jars first.</p>
     <div class="scroll-x" style="margin-top:14px">
       <table class="tbl mod-dl-table" id="version-table">
         <thead>
@@ -173,8 +170,6 @@
   ];
   const versions = files.flatMap(f => f.versions);
   const select = document.getElementById("mc-version");
-  const picked = document.getElementById("picked-download");
-  const meta = document.getElementById("picked-meta");
   const rows = document.getElementById("version-rows");
 
   function fileFor(mc) {
@@ -202,11 +197,7 @@
   });
 
   function paint() {
-    const mc = select.value;
-    const file = fileFor(mc);
-    picked.href = file.file;
-    picked.textContent = "Download for " + mc;
-    meta.textContent = "CivShops 1.1.0 for Minecraft " + file.label + ". Fabric, Java " + file.java + ".";
+    const file = fileFor(select.value);
     rows.querySelectorAll("tr").forEach(tr => tr.classList.toggle("is-match", tr.dataset.file === file.file));
   }
 
