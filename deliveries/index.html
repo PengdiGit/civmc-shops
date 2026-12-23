@@ -65,6 +65,7 @@
     width:100%; box-sizing:border-box; font:inherit; color:var(--text);
   }
   .del-form-block > label { display:flex; flex-direction:column; gap:4px; font-size:.92rem; color:var(--dim); }
+  #courier-apply-note, #panel-apply a { overflow-wrap:anywhere; }
   .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
   .del-detail { border:1px solid var(--line); border-radius:10px; padding:18px 20px; background:var(--panel); }
   .del-detail-pay {
@@ -107,6 +108,7 @@
   </header>
   <p class="meta" id="wallet-line" hidden></p>
   <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.5-1.21.11.jar" download>Download CivShops mod 1.1.5</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+  <p class="meta" id="courier-apply-note">You can apply to be a courier on the PFA Discord <a href="https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708" target="_blank" rel="noopener noreferrer">here</a>. Join the Discord: <a href="https://discord.com/invite/cNHvQb567c" target="_blank" rel="noopener noreferrer">https://discord.com/invite/cNHvQb567c</a></p>
   <p class="meta" id="courier-rating-line" hidden></p>
   <p class="msg" id="mod-line" hidden></p>
   <div class="msg" id="msg"></div>
@@ -202,24 +204,8 @@
     <section id="panel-apply" hidden>
       <div class="panel">
         <h2 style="margin-top:0">Apply to be a courier</h2>
-        <div class="del-form-block">
-          <label>Why do you want to be a courier?
-            <textarea id="apply-reason" rows="3" placeholder=""></textarea>
-          </label>
-        </div>
-        <div class="del-form-block">
-          <label>Where do you primarily reside?
-            <input id="apply-residence" type="text" placeholder="" autocomplete="off" style="width:100%">
-          </label>
-        </div>
-        <div class="del-form-block">
-          <label>Any other information we should know?
-            <textarea id="apply-other" rows="3" placeholder=""></textarea>
-          </label>
-        </div>
-        <div class="del-actions" style="display:flex;gap:8px;margin-top:4px">
-          <button type="button" class="primary" id="btn-apply">Submit application</button>
-        </div>
+        <p>You can apply on the PFA Discord <a href="https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708" target="_blank" rel="noopener noreferrer">here</a>.</p>
+        <p class="meta">Join the Discord: <a href="https://discord.com/invite/cNHvQb567c" target="_blank" rel="noopener noreferrer">https://discord.com/invite/cNHvQb567c</a></p>
       </div>
     </section>
   </div>
@@ -1068,25 +1054,6 @@ document.getElementById("btn-create").onclick = async () => {
   } else showTab("mine");
 };
 
-document.getElementById("btn-apply").onclick = async () => {
-  const reason = document.getElementById("apply-reason").value.trim();
-  const residence = document.getElementById("apply-residence").value.trim();
-  const other_info = document.getElementById("apply-other").value.trim();
-  if (!reason) { setMsg(msg, "Tell us why you want to be a courier.", "err"); return; }
-  if (!residence) { setMsg(msg, "Where do you primarily reside?", "err"); return; }
-  const r = await callFn("deliveries", {
-    action: "apply_courier",
-    reason,
-    residence,
-    other_info
-  });
-  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
-  setMsg(msg, "Application submitted.", "ok");
-  document.getElementById("apply-reason").value = "";
-  document.getElementById("apply-residence").value = "";
-  document.getElementById("apply-other").value = "";
-};
-
 async function refreshModPresence() {
   if (!me) return;
   const { data } = await sb.from("profiles").select("last_mod_heartbeat_at").eq("id", me.id).maybeSingle();
@@ -1140,7 +1107,10 @@ async function load() {
   }
   paintModLine();
   if (mustUseMod()) setInterval(refreshModPresence, 15000);
-  if (me.is_courier) document.getElementById("tab-apply").hidden = true;
+  if (me.is_courier) {
+    document.getElementById("tab-apply").hidden = true;
+    document.getElementById("courier-apply-note").hidden = true;
+  }
   if (me.default_dropoff_city) {
     document.getElementById("drop-city").value = me.default_dropoff_city;
     await refreshDropoffOptions();

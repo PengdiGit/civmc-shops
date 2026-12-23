@@ -2743,55 +2743,7 @@ Deno.serve(async (req) => {
     if (action === "apply_courier") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
       if (me.is_courier) return json({ error: "You are already a courier." }, 400);
-      const reason = String(body.reason || "").trim();
-      const residence = String(body.residence || "").trim();
-      const otherInfo = String(body.other_info || "").trim();
-      // Back-compat: old clients sent `statement` only
-      const legacy = String(body.statement || "").trim();
-      if (!reason && legacy) {
-        // fall through with legacy as reason
-      } else if (!reason) {
-        return json({ error: "Why do you want to be a courier?" }, 400);
-      }
-      if (!residence && !legacy) {
-        return json({ error: "Where do you primarily reside?" }, 400);
-      }
-      const reasonFinal = (reason || legacy).slice(0, 2000);
-      const residenceFinal = residence.slice(0, 200);
-      const otherFinal = otherInfo.slice(0, 2000);
-      const statement = [
-        `Why: ${reasonFinal}`,
-        `Reside: ${residenceFinal || "(not given)"}`,
-        otherFinal ? `Other: ${otherFinal}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 4000);
-      const { data, error } = await admin
-        .from("courier_applications")
-        .insert({
-          applicant_id: me.id,
-          statement,
-          reason: reasonFinal,
-          residence: residenceFinal || null,
-          other_info: otherFinal || null,
-        })
-        .select("*")
-        .single();
-      if (error) {
-        if (String(error.message).includes("courier_applications_one_pending")) {
-          return json({ error: "You already have a pending application." }, 400);
-        }
-        return json({ error: error.message }, 400);
-      }
-      const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-      await dmHeads(
-        "Courier application",
-        `${walletWho(me)}\nwants to be a courier.\nWhy: ${clip(reasonFinal, 500)}\nResidence: ${residenceFinal || "(not given)"}${
-          otherFinal ? `\nOther: ${clip(otherFinal, 400)}` : ""
-        }\nReview it here: ${siteBase()}/admin/`
-      );
-      return json({ application: data });
+      return json({ error: "Courier applications are done on the PFA Discord." }, 400);
     }
 
     if (action === "list_applications") {
