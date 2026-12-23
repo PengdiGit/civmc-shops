@@ -52,7 +52,8 @@ const UI_ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
   delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
-  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>'
+  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
 };
 function uiIcon(name, size) {
   const body = UI_ICONS[name];
@@ -181,7 +182,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod"
+  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod", "guides"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -563,7 +564,10 @@ function saveNavHint(uid, del, unread, drawer) {
   ensureNavChrome();
   paintNavDrawer(hint && hint.drawer ? hint.drawer : (
     navDrawerLink(pageHref("login"), "Log in", "logIn") +
-    navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary")
+    navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary") +
+    navDrawerSep() +
+    navDrawerSection("Help") +
+    navDrawerLink(pageHref("guides"), "Guides", "book")
   ));
   wireNavMenu();
 })();
@@ -2935,6 +2939,9 @@ async function renderNav() {
       }
     }
     drawer += navDrawerSep();
+    drawer += navDrawerSection("Help");
+    drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
+    drawer += navDrawerSep();
     if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head))) {
       drawer += navDrawerBtn("Switch account", "userPlus", "", "switch-account");
     }
@@ -2946,6 +2953,9 @@ async function renderNav() {
   } else {
     drawer += navDrawerLink(pageHref("login"), "Log in", "logIn");
     drawer += navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary");
+    drawer += navDrawerSep();
+    drawer += navDrawerSection("Help");
+    drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
   }
 
   if (USE_MOCK) {
