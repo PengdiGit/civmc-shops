@@ -1,12 +1,47 @@
 // CivShops Deliveries API — lifecycle, mock Monument Bank, courier apps, Discord notify.
 // Deploy: supabase functions deploy deliveries
 // Secrets: DISCORD_BOT_TOKEN, DISCORD_DELIVERIES_CHANNEL_ID, DISCORD_COURIER_ROLE_ID
+// Optional: CIVSHOPS_BOT_SECRET. If unset, the Discord bot secret is read from discord_bot_settings.
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-civshops-bot-secret",
 };
+
+const PROFILE_SELECT =
+  "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_business, is_nation, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at";
+
+/** Actions the Discord bot may call for the linked account. Staff and courier actions stay on the website. */
+const BOT_ACTIONS = new Set([
+  "quote_basket",
+  "create_basket_order",
+  "wallet_summary",
+  "wallet_transfer",
+  "deposit_request",
+  "withdraw_request",
+  "cancel_wallet_request",
+  "list",
+  "get",
+  "list_po_boxes",
+]);
+
+async function secretsMatch(given: string, expected: string) {
+  if (!given || !expected) return false;
+  const enc = new TextEncoder();
+  const left = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(given)));
+  const right = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(expected)));
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
+
+async function expectedBotSecret(admin: Admin) {
+  const fromEnv = (Deno.env.get("CIVSHOPS_BOT_SECRET") || "").trim();
+  if (fromEnv) return fromEnv;
+  const { data } = await admin.from("discord_bot_settings").select("bot_secret").eq("id", 1).maybeSingle();
+  return String(data?.bot_secret || "").trim();
+}
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
@@ -1357,20 +1392,6 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) return json({ error: "Not logged in." }, 401);
-  const { data: callerAuth, error: authErr } = await admin.auth.getUser(token);
-  if (authErr || !callerAuth?.user) return json({ error: "Not logged in." }, 401);
-
-  const { data: me } = await admin
-    .from("profiles")
-    .select(
-      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_business, is_nation, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
-    )
-    .eq("id", callerAuth.user.id)
-    .single();
-  if (!me || me.timed_out) return json({ error: "Account unavailable." }, 403);
-
   let body: Record<string, unknown> = {};
   try {
     body = await req.json();
@@ -1378,6 +1399,43 @@ Deno.serve(async (req) => {
     body = {};
   }
   const action = String(body.action || "");
+
+  const botSecret = (req.headers.get("x-civshops-bot-secret") || "").trim();
+  let me: any = null;
+  if (botSecret) {
+    const expected = await expectedBotSecret(admin);
+    if (!(await secretsMatch(botSecret, expected))) return json({ error: "Bot auth failed." }, 401);
+    if (!BOT_ACTIONS.has(action)) return json({ error: "That action is not available from Discord." }, 403);
+    if (action === "list" && String(body.scope || "mine") !== "mine") {
+      return json({ error: "That action is not available from Discord." }, 403);
+    }
+    const discordId = String(body.discord_id || "").trim();
+    if (!/^\d{5,32}$/.test(discordId)) return json({ error: "Discord account required." }, 401);
+    const { data: linked } = await admin
+      .from("profiles")
+      .select(PROFILE_SELECT)
+      .eq("discord_id", discordId)
+      .maybeSingle();
+    if (!linked) {
+      return json({
+        error: "This Discord is not linked to a CivShops account. Link it at https://civshops.pengworld.net/verify/",
+      }, 403);
+    }
+    me = linked;
+  } else {
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) return json({ error: "Not logged in." }, 401);
+    const { data: callerAuth, error: authErr } = await admin.auth.getUser(token);
+    if (authErr || !callerAuth?.user) return json({ error: "Not logged in." }, 401);
+
+    const { data: profile } = await admin
+      .from("profiles")
+      .select(PROFILE_SELECT)
+      .eq("id", callerAuth.user.id)
+      .single();
+    me = profile;
+  }
+  if (!me || me.timed_out) return json({ error: "Account unavailable." }, 403);
 
   try {
     if (action === "admin_money") {
