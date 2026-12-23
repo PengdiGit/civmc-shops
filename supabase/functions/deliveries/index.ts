@@ -435,6 +435,22 @@ function dmHeads(title: string, body: string) {
   return run;
 }
 
+/** Second head-admin DM: the Monument Bank transfer command for this withdrawal. */
+function dmHeadTexts(content: string) {
+  const run = (async () => {
+    for (const staff of STAFF_DISCORD_ALERTS) {
+      await discordDmText(staff.discordId, content);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  })();
+  try {
+    (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(run);
+  } catch (_) {
+    /* ignore */
+  }
+  return run;
+}
+
 async function ensureMonumentAccount(admin: Admin, profile: Profile, label: string) {
   if (profile.monument_account_id) return profile.monument_account_id;
   const { data, error } = await admin
@@ -752,6 +768,11 @@ async function warn(
 }
 
 async function discordDmById(discordId: string, title: string, body: string) {
+  return discordDmText(discordId, `**${title}**\n${body}`);
+}
+
+/** DM one Discord user with the message body unchanged, so a command can be copied as-is. */
+async function discordDmText(discordId: string, content: string) {
   const token = Deno.env.get("DISCORD_BOT_TOKEN");
   if (!token || !discordId) return false;
   try {
@@ -768,7 +789,7 @@ async function discordDmById(discordId: string, title: string, body: string) {
       return false;
     }
     const ch = await dm.json();
-    const content = `**${title}**\n${body}`.slice(0, 1900);
+    content = content.slice(0, 1900);
     const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
       method: "POST",
       headers: {
@@ -3156,6 +3177,7 @@ Deno.serve(async (req) => {
           "Wallet withdrawal request",
           `${walletWho(me)}\nwants ${amount} diamonds sent to sort code ${sort}.\nThe diamonds are held until you mark it paid or reject it.\nOpen the queue: ${siteBase()}/wallet/`
         );
+        await dmHeadTexts(`/transfer sort-code:${sort} amount:${amount} recurrence:One time message:CivShops Withdraw`);
         return json({ request: reqRow });
       }
 
