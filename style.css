@@ -3037,6 +3037,86 @@ body.dash-page .dash-new-shop-toggle:hover {
 body.dash-page .dash-new-shop-wrap[hidden] {
   display: none !important;
 }
+body.dash-page .dash-import-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 22px;
+  align-items: center;
+  margin: 14px 0 18px;
+  padding: 18px 18px 16px;
+  background: color-mix(in srgb, var(--panel) 78%, var(--accent) 22%);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+}
+body.dash-page .dash-import-kicker {
+  margin: 0 0 4px;
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+body.dash-page .dash-import-copy h2 {
+  margin: 0 0 6px;
+  font-family: inherit;
+  font-size: 1.45rem;
+  font-weight: 750;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--text);
+}
+body.dash-page .dash-import-copy p:last-child {
+  margin: 0;
+  max-width: 62ch;
+}
+body.dash-page .dash-import-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 230px;
+}
+body.dash-page .dash-import-primary,
+body.dash-page .dash-import-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+body.dash-page .dash-import-primary {
+  font-size: 1.08rem;
+  color: var(--btn-on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+body.dash-page .dash-import-secondary {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--line) 35%, var(--accent) 65%);
+}
+body.dash-page .dash-import-primary:hover,
+body.dash-page .dash-import-secondary:hover {
+  filter: brightness(1.06);
+}
+body.dash-page .dash-import-primary:focus-visible,
+body.dash-page .dash-import-secondary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+@media (max-width: 720px) {
+  body.dash-page .dash-import-card {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+  body.dash-page .dash-import-actions { min-width: 0; }
+  body.dash-page .dash-import-primary,
+  body.dash-page .dash-import-secondary { width: 100%; }
+}
 body.dash-page #newshop.panel {
   border-color: color-mix(in srgb, var(--line) 65%, var(--accent) 35%);
   box-shadow:
