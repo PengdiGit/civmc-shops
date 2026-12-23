@@ -35,6 +35,8 @@
   a.wallet-row:hover .wallet-title { text-decoration:underline; }
   .wallet-title { font-weight:650; }
   .wallet-amt { display:flex; align-items:center; gap:6px; font-weight:700; white-space:nowrap; }
+  .wallet-fees { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:4px; }
+  .wallet-fees img { width:14px; height:14px; }
   .wallet-amt img { width:18px; height:18px; image-rendering:pixelated; }
   .wallet-amt.in { color:var(--accent); }
   .wallet-queue-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
@@ -122,7 +124,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=87"></script>
+<script src="../app.js?v=88"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -143,7 +145,26 @@
     if (kind === "payout") return "Delivery payout";
     if (kind === "refund") return "Delivery refund";
     if (kind === "promo") return "Promo credit";
+    if (kind === "pfa") {
+      const memo = String(h.memo || "");
+      if (memo.startsWith("PFA delivery cut")) return "PFA delivery cut";
+      if (memo.startsWith("PFA order cut")) return "PFA order cut";
+      return "PFA fee";
+    }
     return h.memo || "Wallet";
+  }
+
+  function feeAmount(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return "0";
+    return String(Math.round(v * 10000) / 10000);
+  }
+
+  function pfaFeeHtml(h) {
+    if (h.pfa_delivery_cut == null && h.pfa_order_cut == null) return "";
+    const goods = h.item_cost != null ? `Goods ${dia(feeAmount(h.item_cost))} · ` : "";
+    const delivery = h.delivery_fee != null ? `Delivery ${dia(feeAmount(h.delivery_fee))} · ` : "";
+    return `<div class="meta wallet-fees">${goods}${delivery}PFA delivery cut ${dia(feeAmount(h.pfa_delivery_cut))} · PFA order cut ${dia(feeAmount(h.pfa_order_cut))}</div>`;
   }
 
   function paint(data) {
@@ -188,6 +209,7 @@
       const inner = `<div>
           <div class="wallet-title">${esc(historyTitle(h))}</div>
           <div class="meta">${esc(h.memo || "")}</div>
+          ${pfaFeeHtml(h)}
           <div class="meta">${esc(when(h.created_at))}</div>
         </div>
         <div class="wallet-amt ${h.direction}">${sign}${dia(h.amount)}</div>`;

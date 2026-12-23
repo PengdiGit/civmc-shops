@@ -431,7 +431,7 @@ const GUIDES = [
         "Press <b>Place order</b>. The diamonds are held from the wallet."
       ])}
       <h2 id="fees">What the quote includes</h2>
-      <p>The quote shows item cost and delivery. The buyer pays the item cost plus the delivery fee. Delivery includes the PFA share and is capped at 25 diamonds per job. Shops in the same city share one courier job and one courier fee. Each city is a separate job, so an order from two cities is two jobs and two delivery fees.</p>
+      <p>The quote shows item cost, delivery, the PFA delivery cut, and the PFA order cut. The buyer pays the item cost plus the delivery fee. Delivery includes the PFA share and is capped at 25 diamonds per job. Shops in the same city share one courier job and one courier fee. Each city is a separate job, so an order from two cities is two jobs and two delivery fees.</p>
       <div class="guide-note">PFA also keeps 5% of the goods payment. That cut comes out of the goods payment. It is not added on top of what you pay.</div>
       <h2 id="shop">Shop delivery and minimums</h2>
       <p>If a shop delivers its own orders, the quote says <b>Shop owner delivery</b>. Orders under that shop's delivery minimum go to a courier instead. The basket says how much more to spend to reach the minimum.</p>
@@ -465,7 +465,7 @@ const GUIDES = [
         <li>When the job is finished, the items should be in your mailbox. Check the mailbox you entered at checkout.</li>
       </ul>
       <h2 id="job">Open a job</h2>
-      <p>Open a job to see the items, the mailbox, the cost, and who is delivering it. The job page also shows the current stage. Keep the mailbox clear enough for the delivery. If something is missing after a finish, use the job page and notifications as the record of what was ordered and delivered.</p>
+      <p>Open a job to see the items, the mailbox, the cost, the PFA delivery cut, the PFA order cut, and who is delivering it. The job page also shows the current stage. Keep the mailbox clear enough for the delivery. If something is missing after a finish, use the job page and notifications as the record of what was ordered and delivered.</p>
       <h2 id="courier">Courier jobs</h2>
       <p>A courier has 30 minutes from the claim to reach the pickup, and a finish window that starts at 3 hours from the claim. You can watch the job. The courier is the one who presses Finish. If the courier marks short stock, you are refunded for the goods that were not delivered.</p>
       <h2 id="shop">Shop deliveries</h2>
@@ -506,7 +506,8 @@ const GUIDES = [
         "The diamonds are held until a head admin sends them and marks the withdrawal paid."
       ])}
       <h2 id="history">History</h2>
-      <p>Requests and history are on the same page. Statuses include Waiting, Credited, Paid, Rejected, and Cancelled. A staff note appears when a head admin leaves one. If a deposit stays waiting, the payment still needs a head admin check.</p>`
+      <p>Requests and history are on the same page. Statuses include Waiting, Credited, Paid, Rejected, and Cancelled. A staff note appears when a head admin leaves one. If a deposit stays waiting, the payment still needs a head admin check.</p>
+      <p>A delivery payment, payout, refund, or PFA fee in the history lists the goods, the delivery, the PFA delivery cut, and the PFA order cut for that job.</p>`
   },
   {
     slug: "free-diamonds",

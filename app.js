@@ -932,7 +932,7 @@ function itemText(amount, name, unit, big) {
 function diamondPayHtml(amount, opts) {
   const o = opts || {};
   const n = Number(amount);
-  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  const s = Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(amount ?? "");
   const strong = o.strong ? "strong" : "span";
   const cls = o.big ? "dia-ico dia-ico-lg" : "dia-ico";
   return `<span class="dia-pay"><img class="${cls}" src="${esc(itemImg("diamond"))}" alt="" onerror="this.remove()"><${strong}>${esc(s)}d</${strong}></span>`;
@@ -3861,6 +3861,8 @@ async function openStoreDeliveryOrderModal(opts) {
           <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Delivery: ${diamondPayHtml(deliveryAllIn)} <span class="meta">(incl. PFA · max 25◆)</span></p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut: ${diamondPayHtml(quote.pfa_fee || 0)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA order cut: ${diamondPayHtml(quote.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
           <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
           ${slaBlock}
