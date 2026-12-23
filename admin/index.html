@@ -245,6 +245,23 @@
           <button type="button" class="small primary" id="courier-make">Make courier</button>
           <button type="button" class="small" id="courier-revoke">Revoke</button>
         </div>
+        <h3 style="margin-top:18px">Couriers</h3>
+        <p class="meta" id="courier-count">Loading…</p>
+        <div class="bulk-table-wrap">
+          <table class="bulk-table" id="courier-table">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Minecraft</th>
+                <th>Discord</th>
+                <th>Rating</th>
+                <th>Strikes</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="courier-list"></tbody>
+          </table>
+        </div>
         <h3 style="margin-top:18px">Open warnings</h3>
         <div id="del-warnings" class="mod-stack"></div>
         <h3 style="margin-top:18px">Recent deliveries</h3>
@@ -1241,9 +1258,10 @@ async function setupDeliveriesAdmin() {
   if (dl) dl.innerHTML = cities.map(c => `<option value="${esc(c)}">`).join("");
 
   async function refreshDelAdmin() {
-    const [pos, apps, warns, jobs] = await Promise.all([
+    const [pos, apps, couriers, warns, jobs] = await Promise.all([
       callFn("deliveries", { action: "list_po_boxes" }),
       callFn("deliveries", { action: "list_applications" }),
+      callFn("deliveries", { action: "list_couriers" }),
       callFn("deliveries", { action: "admin_warnings" }),
       callFn("deliveries", { action: "list", scope: "admin" })
     ]);
@@ -1275,6 +1293,32 @@ async function setupDeliveriesAdmin() {
         </div>`;
       }).join("") : '<p class="meta">No applications.</p>';
     } else appsEl.innerHTML = `<p class="msg err">${esc(apps.message)}</p>`;
+
+    const courierBody = document.getElementById("courier-list");
+    const courierCount = document.getElementById("courier-count");
+    if (courierBody) {
+      if (couriers.ok) {
+        const rows = couriers.data.couriers || [];
+        if (courierCount) courierCount.textContent = rows.length === 1 ? "1 courier." : rows.length + " couriers.";
+        courierBody.innerHTML = rows.length ? rows.map(c => {
+          const rating = c.courier_rating == null ? 5 : Number(c.courier_rating);
+          const ratingText = Number.isFinite(rating) ? (Math.round(rating * 100) / 100) + " / 5" : "—";
+          const name = c.username || "account";
+          const profile = c.id ? `<a href="${profilePath({ username: name }, c.id)}">${esc(name)}</a>` : esc(name);
+          return `<tr>
+            <td>${profile}${c.timed_out ? ' <span class="tag warn">timed out</span>' : ""}</td>
+            <td>${esc(c.mc_username || "—")}</td>
+            <td>${esc(c.discord_username || "—")}</td>
+            <td>${esc(ratingText)}</td>
+            <td>${esc(String(c.courier_strikes || 0))}</td>
+            <td><button type="button" class="small" data-del-act="revoke-courier" data-user="${esc(name)}">Revoke</button></td>
+          </tr>`;
+        }).join("") : `<tr><td colspan="6">No couriers yet.</td></tr>`;
+      } else {
+        if (courierCount) courierCount.textContent = "";
+        courierBody.innerHTML = `<tr><td colspan="6">${esc(couriers.message)}</td></tr>`;
+      }
+    }
 
     const wEl = document.getElementById("del-warnings");
     if (warns.ok) {
@@ -1337,11 +1381,13 @@ async function setupDeliveriesAdmin() {
     const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: true });
     if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
     setMsg(delmsg, "Courier granted.", "ok");
+    refreshDelAdmin();
   };
   document.getElementById("courier-revoke").onclick = async () => {
     const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: false });
     if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
     setMsg(delmsg, "Courier revoked.", "ok");
+    refreshDelAdmin();
   };
   document.getElementById("collapse-deliveries").addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-del-act]");
@@ -1359,6 +1405,20 @@ async function setupDeliveriesAdmin() {
     }
     if (act === "resolve-warn") {
       await callFn("deliveries", { action: "resolve_warning", warning_id: btn.dataset.id });
+      refreshDelAdmin();
+    }
+    if (act === "revoke-courier") {
+      const username = btn.dataset.user || "";
+      if (!username) return;
+      if (!await confirmModal({
+        title: "Revoke courier",
+        body: "Remove courier access from " + username + "?",
+        confirmLabel: "Revoke",
+        danger: true
+      })) return;
+      const r = await callFn("deliveries", { action: "set_courier", username, make: false });
+      if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+      setMsg(delmsg, "Courier revoked.", "ok");
       refreshDelAdmin();
     }
   });

@@ -2791,6 +2791,17 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (action === "list_couriers") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data, error } = await admin
+        .from("profiles")
+        .select("id, username, mc_username, discord_username, courier_rating, courier_strikes, timed_out")
+        .eq("is_courier", true)
+        .order("username", { ascending: true });
+      if (error) return json({ error: error.message }, 400);
+      return json({ couriers: data || [] });
+    }
+
     if (action === "set_courier") {
       if (!me.is_head) return json({ error: "Head admin only." }, 403);
       const username = String(body.username || "").trim().toLowerCase();
