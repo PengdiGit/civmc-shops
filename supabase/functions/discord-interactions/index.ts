@@ -1,6 +1,7 @@
-// Discord button handler for late courier cancels and password resets.
+// Discord button handler for late courier cancels and password resets,
+// plus /courier-make for head admins.
 // Deploy: supabase functions deploy discord-interactions --no-verify-jwt
-// Secrets: DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+// Secrets: DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_COURIER_ROLE_ID, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const STAFF_DISCORD_IDS = new Set([
@@ -184,6 +185,67 @@ async function handleResetButton(customId: string, userId: string) {
   });
 }
 
+function commandOption(body: Record<string, unknown>, name: string) {
+  const options = Array.isArray((body.data as { options?: unknown })?.options)
+    ? (body.data as { options: Array<{ name?: string; value?: unknown }> }).options
+    : [];
+  const found = options.find((option) => option.name === name);
+  return found?.value == null ? "" : String(found.value);
+}
+
+async function addCourierRole(guildId: string, discordId: string) {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
+  if (!token || !guildId || !discordId) return false;
+  const res = await fetch(
+    `https://discord.com/api/v10/guilds/${guildId}/members/${discordId}/roles/${roleId}`,
+    { method: "PUT", headers: { Authorization: `Bot ${token}` } },
+  );
+  return res.ok || res.status === 204;
+}
+
+async function handleCourierMake(body: Record<string, unknown>, callerId: string) {
+  if (!STAFF_DISCORD_IDS.has(callerId)) {
+    return ephemeral("Only the head admin can make someone a courier.");
+  }
+  const guildId = String(body.guild_id || "");
+  if (!guildId) return ephemeral("Use /courier-make in the Discord server.");
+  const targetId = commandOption(body, "user");
+  if (!/^\d{5,32}$/.test(targetId)) return ephemeral("Choose a Discord user.");
+
+  const admin = adminClient();
+  const { data: matches, error } = await admin
+    .from("profiles")
+    .select("id, username, is_courier, timed_out")
+    .eq("discord_id", targetId)
+    .limit(2);
+  if (error) return ephemeral("Could not look up that CivShops account.");
+  if (!matches?.length) {
+    return ephemeral("That Discord is not linked to a CivShops account.");
+  }
+  if (matches.length > 1) {
+    return ephemeral("That Discord is linked to more than one CivShops account.");
+  }
+  const profile = matches[0];
+  if (profile.timed_out) return ephemeral("That CivShops account is unavailable.");
+
+  const { error: updateError } = await admin
+    .from("profiles")
+    .update({ is_courier: true, deliveries_beta: true })
+    .eq("id", profile.id);
+  if (updateError) return ephemeral("Could not make that account a courier.");
+
+  const roleOk = await addCourierRole(guildId, targetId);
+  const who = profile.username || "that account";
+  if (!roleOk) {
+    return ephemeral(`${who} is a courier on CivShops, but the Discord courier role could not be added.`);
+  }
+  if (profile.is_courier) {
+    return ephemeral(`${who} was already a courier. The Discord courier role is on.`);
+  }
+  return ephemeral(`${who} is now a courier, and the Discord courier role is on.`);
+}
+
 async function handleResetSubmit(body: Record<string, unknown>, customId: string, userId: string) {
   const token = customId.slice("pw_set:".length);
   const row = await loadReset(token);
@@ -237,6 +299,12 @@ Deno.serve(async (req) => {
   const customId = String(body.data?.custom_id || "");
   const userId = String(body.member?.user?.id || body.user?.id || "");
 
+  if (body.type === 2 && String(body.data?.name || "") === "courier-make") {
+    return await handleCourierMake(body, userId);
+  }
+  if (body.type === 2) {
+    return ephemeral("Unknown command.");
+  }
   if (body.type === 3 && customId.startsWith("courier_rating:")) {
     return await handleCourierRating(body, customId, userId);
   }
