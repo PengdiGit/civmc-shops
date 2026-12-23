@@ -135,8 +135,8 @@ let includeUnknownMarket = false;
 const marketFilterOverlay = document.getElementById("market-filter-overlay");
 const marketFilterBadge = document.getElementById("market-filter-badge");
 const mIncludeUnknown = document.getElementById("m-include-unknown");
-let enchantModeIds = ["plain"]; // multi-select; URL ?enchant=id or id1,id2
-let enchantModes = [];          // modes for selected item
+let enchantModeId = "plain"; // URL ?enchant=… for enchantable items
+let enchantModes = [];       // modes for selected item
 
 const k = () => Number(unitSel.value);
 const unitWord = () => k() === 64 ? "stack" : "item";
@@ -225,46 +225,26 @@ function syncMarketScopeUrl() {
   else u.searchParams.delete("nation");
   if (city) u.searchParams.set("city", city);
   else u.searchParams.delete("city");
-  if (selected && enchantModes.length && enchantModeIds.length) {
-    u.searchParams.set("enchant", enchantModeIds.join(","));
+  if (selected && enchantModes.length && enchantModeId) {
+    u.searchParams.set("enchant", enchantModeId);
   } else if (!selected) u.searchParams.delete("enchant");
   if (selected) u.searchParams.set("item", selected);
   window.history.replaceState(null, "", u.pathname + u.search + u.hash);
 }
 
+function currentEnchantMode() {
+  return enchantModes.find(m => m.id === enchantModeId) || enchantModes[0] || null;
+}
+
+/** First known mode from ?enchant=. Older multi-select links used commas. */
 function parseEnchantModeParam(raw) {
   const ids = String(raw || "").split(",").map(s => s.trim()).filter(Boolean);
-  return ids.length ? ids : ["plain"];
+  return ids.find(id => enchantModes.some(m => m.id === id)) || "plain";
 }
 
-function selectedEnchantModes() {
-  const sel = enchantModes.filter(m => enchantModeIds.includes(m.id));
-  if (sel.length) return sel;
-  return enchantModes[0] ? [enchantModes[0]] : [];
-}
-
-function selectedEnchantLabel() {
-  return selectedEnchantModes().map(m => m.label).join(" · ") || "plain";
-}
-
-function toggleEnchantMode(id) {
-  if (!id || !enchantModes.length) return;
-  if (id === "plain") {
-    enchantModeIds = ["plain"];
-    return;
-  }
-  const withoutPlain = enchantModeIds.filter(x => x !== "plain");
-  if (withoutPlain.includes(id)) {
-    enchantModeIds = withoutPlain.filter(x => x !== id);
-  } else {
-    enchantModeIds = [...withoutPlain, id];
-  }
-  if (!enchantModeIds.length) enchantModeIds = ["plain"];
-}
-
-/** Listings for the selected item that match any selected enchant mode (OR). */
+/** Listings for the selected item that match the active enchant mode (and are live). */
 function itemListingsForMode(item) {
-  const modes = selectedEnchantModes();
+  const mode = currentEnchantMode();
   const { nation, city } = marketPlaceFilter();
   const shopOk = {};
   (allShops || []).forEach(s => {
@@ -277,9 +257,7 @@ function itemListingsForMode(item) {
     if (!(l.in_stock && !l.timed_out && shopOk[String(l.shop_id)])) return false;
     if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return false;
     if (l.sell_item !== item && l.want_item !== item) return false;
-    if (enchantModes.length && modes.length) {
-      if (!modes.some(mode => listingMatchesEnchantMode(l, mode))) return false;
-    }
+    if (enchantModes.length && mode && !listingMatchesEnchantMode(l, mode)) return false;
     return true;
   });
 }
@@ -304,7 +282,7 @@ function paintEnchantModes() {
   }
   box.hidden = false;
   box.innerHTML = '<span class="meta">Enchants</span>' + enchantModes.map(m =>
-    `<button type="button" data-enchant-mode="${esc(m.id)}" class="${enchantModeIds.includes(m.id) ? "on" : ""}">${esc(m.label)}</button>`
+    `<button type="button" data-enchant-mode="${esc(m.id)}" class="${m.id === enchantModeId ? "on" : ""}">${esc(m.label)}</button>`
   ).join("");
 }
 
@@ -324,20 +302,11 @@ function enchantFindQueryForId(id) {
 }
 
 function enchantFindQuery() {
-  // Find page: comma AND needles; plain → unenchanted_only
-  const ids = enchantModeIds.length ? enchantModeIds : ["plain"];
-  if (ids.length === 1 && ids[0] === "plain") {
-    return { enchant: "", hasEnchants: false, unenchantedOnly: true };
-  }
-  const needles = [];
-  let hasEnchants = false;
-  ids.forEach(id => {
-    if (id === "plain") return;
-    const ef = enchantFindQueryForId(id);
-    if (ef.hasEnchants) hasEnchants = true;
-    if (ef.enchant && !needles.includes(ef.enchant)) needles.push(ef.enchant);
-  });
-  return { enchant: needles.join(", "), hasEnchants, unenchantedOnly: false };
+  // Find page uses substring enchant filter; map modes to useful needles.
+  // Unenchanted opens Find with unenchanted_only so enchanted listings stay hidden.
+  const id = enchantModeId;
+  if (!id || id === "plain") return { enchant: "", hasEnchants: false, unenchantedOnly: true };
+  return { ...enchantFindQueryForId(id), unenchantedOnly: false };
 }
 
 function findHref(mode, item) {
@@ -547,16 +516,17 @@ const total = i => ((byItem[i].sell || {}).n || 0) + ((byItem[i].buy || {}).n ||
 async function openItem(item, opts) {
   selected = item;
   enchantModes = typeof marketEnchantModesForItem === "function" ? marketEnchantModesForItem(item) : [];
-  const preferRaw = (opts && opts.enchant) || new URLSearchParams(location.search).get("enchant") || "plain";
-  const preferIds = parseEnchantModeParam(preferRaw);
-  const valid = preferIds.filter(id => enchantModes.some(m => m.id === id));
-  enchantModeIds = valid.length ? valid : (enchantModes[0] ? [enchantModes[0].id] : ["plain"]);
+  const prefer = (opts && opts.enchant) || new URLSearchParams(location.search).get("enchant") || "plain";
+  enchantModeId = parseEnchantModeParam(prefer);
+  if (enchantModes.length && !enchantModes.some(m => m.id === enchantModeId)) {
+    enchantModeId = enchantModes[0].id;
+  }
   renderList();
   const d = document.getElementById("detail");
   d.hidden = false;
   document.getElementById("d-icon").innerHTML = itemIcon(item, true);
   document.getElementById("d-name").textContent = item;
-  const enchantLabel = enchantModeIds.filter(id => id && id !== "plain").join(",") || "";
+  const enchantLabel = enchantModeId && enchantModeId !== "plain" ? enchantModeId : "";
   const title = (enchantLabel ? item + " (" + enchantLabel + ")" : item) + " - Market - CivShops";
   setPageMeta({
     title,
@@ -591,8 +561,8 @@ function renderItemListings(item) {
   if (!box) return;
   const rows = itemListingsForMode(item);
   if (!enchantModes.length) { box.hidden = true; box.innerHTML = ""; return; }
-  const label = selectedEnchantLabel();
-  // Compact rate chips: up to 12 live offers matching selected enchant mode(s)
+  const label = (currentEnchantMode() || {}).label || enchantModeId;
+  // Compact rate chips: up to 12 live offers matching the selected enchant mode
   const chips = rows.slice(0, 12).map(l => {
     const selling = l.sell_item === item;
     const rate = dealRate(l, !selling);
@@ -632,7 +602,7 @@ function renderDetail() {
     ? ` Live rates above are for ${scopeBits.join(" \u00b7 ")} only; history chart is still server-wide.`
     : "";
   const enchNote = enchantModes.length
-    ? ` Live rates and listing chips use the “${selectedEnchantLabel()}” enchant filter; history is all enchants.`
+    ? ` Live rates and listing chips use the “${(currentEnchantMode() || {}).label || enchantModeId}” enchant filter; history is all enchants.`
     : "";
   const unkNote = includeUnknownMarket
     ? " Live table includes unknown listings; history chart is still shop listings only."
@@ -706,13 +676,13 @@ document.getElementById("ranges").addEventListener("click", e => { const b = e.t
 document.getElementById("d-enchant-modes").addEventListener("click", e => {
   const b = e.target.closest("[data-enchant-mode]");
   if (!b) return;
-  toggleEnchantMode(b.dataset.enchantMode);
+  enchantModeId = b.dataset.enchantMode;
   syncMarketScopeUrl();
   renderDetail();
 });
 document.getElementById("d-share").onclick = async () => {
   if (!selected) return;
-  const enchant = enchantModeIds.filter(id => id && id !== "plain").join(",") || undefined;
+  const enchant = enchantModeId && enchantModeId !== "plain" ? enchantModeId : undefined;
   const ok = await copyText(embedHref({ item: selected, enchant }));
   setMsg(msg, ok ? "Market link copied." : "Couldn't copy.", ok ? "ok" : "err");
 };
@@ -720,7 +690,7 @@ document.getElementById("d-close").onclick = () => {
   document.getElementById("detail").hidden = true;
   selected = null;
   enchantModes = [];
-  enchantModeIds = ["plain"];
+  enchantModeId = "plain";
   const box = document.getElementById("d-listings");
   if (box) { box.hidden = true; box.innerHTML = ""; }
   document.getElementById("d-enchant-modes").hidden = true;
