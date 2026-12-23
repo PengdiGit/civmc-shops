@@ -33,8 +33,7 @@ const GUIDE_TONES = {
   "Delivering": "teal",
   "Selling": "clay",
   "In game": "blue",
-  "Account": "olive",
-  "Staff": "red"
+  "Account": "olive"
 };
 
 function guideIcon(name) {
@@ -994,38 +993,6 @@ const GUIDES = [
       <p><a href="../wallet/">Wallet</a> is where diamonds are deposited, spent, and withdrawn. <a href="../ordering/">Order from the basket</a> uses that wallet. <a href="../free-diamonds/">Free diamonds</a> lists the promo tasks for newer accounts.</p>
       <h2 id="help">If something is locked</h2>
       <p>If a page asks you to log in, use the login username. If it asks you to link accounts, open Verify and finish Discord and Minecraft. If the wallet says a deposit is waiting, a head admin still needs to check the Monument Bank payment.</p>`
-  },
-  {
-    slug: "staff",
-    group: "Staff",
-    title: "Staff tools",
-    blurb: "Moderation, admin, directory ads, logs, wallet checks, and courier roles.",
-    icon: "shield",
-    cover: "settings.jpg",
-    body: `
-      <p class="guide-lead">Staff links appear in the sidebar only for accounts that have the role. Ordinary accounts do not see them. This guide is for those staff accounts.</p>
-      ${shot("settings.jpg", "CivShops settings page", "Staff tools are separate from Settings. The sidebar shows Moderation, Admin, Directory ads, or Logs only for the matching role.")}
-      ${toc([["where", "Where the tools are"], ["mod", "Moderation"], ["admin", "Admin and head admin"], ["checks", "Head admin checks"]])}
-      <h2 id="where">Where the tools are</h2>
-      <ul>
-        <li><b>Moderation</b> is for moderators and admins. Review reports, shops, and listings there.</li>
-        <li><b>Admin</b> is for admins and head admins. It covers accounts, money, and site tools.</li>
-        <li><b>Directory ads</b> is where admins edit the ad on Find shops.</li>
-        <li><b>Logs</b> is for head admins.</li>
-      </ul>
-      <h2 id="mod">Moderation</h2>
-      <p>Reports from shop pages, listings, reviews, comments, and profiles arrive for staff review. Hide or restore content from the moderation tools. A player report and a shop report are separate, so open the one that matches the problem.</p>
-      <h2 id="admin">Admin and head admin</h2>
-      <p>Admin covers accounts and site tools. Head admins also check money and logs. The money view lists balances from high to low. Use the wallet page itself to credit a deposit or mark a withdrawal paid.</p>
-      <h2 id="checks">Head admin checks</h2>
-      <ul>
-        <li>Wallet deposits and withdrawals are checked on the wallet page. A deposit is credited after the Monument Bank payment is checked. A withdrawal is marked paid after the diamonds are sent.</li>
-        <li>Minecraft names are reserved after a head admin verifies the account.</li>
-        <li>A late courier cancel with the reason Other is sent to a head admin, who can change the courier rating.</li>
-        <li>A head admin can make someone a courier from Discord with <code>/courier-make</code>, if that Discord is linked to a CivShops account.</li>
-        <li>Courier applications themselves are done on the PFA Discord thread, not on the website.</li>
-      </ul>
-      <div class="guide-note">A missed courier finish deadline alerts staff. The job page countdown is what the courier sees. Check the job and the courier before you change a rating.</div>`
   }
 ];
 
