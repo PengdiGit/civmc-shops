@@ -443,7 +443,7 @@ function courierTakeHome(d) {
     item > 0 &&
     (d.self_delivery || d.type === "STORE_DROP")
   ) {
-    return payout + item;
+    return payout + item - (Number(d.pfa_order_cut) || 0);
   }
   return payout;
 }
@@ -454,7 +454,7 @@ function deliveryAllIn(d) {
   const item = Number(d?.item_cost) || 0;
   // Network STORE_BUY: courier_payout includes item reimbursement.
   if (d && d.type === "STORE_BUY" && !d.self_delivery) {
-    return Math.max(0, payout - item) + pfa;
+    return Math.max(0, payout - item + (Number(d.pfa_order_cut) || 0)) + pfa;
   }
   return payout + pfa;
 }
