@@ -3,6 +3,13 @@
 // Deploy: supabase functions deploy discord-interactions --no-verify-jwt
 // Secrets: DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_COURIER_ROLE_ID, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  handleShopAutocomplete,
+  handleShopCommand,
+  handleShopComponent,
+  isShopCommand,
+  registerShopCommands,
+} from "./shop-commands.ts";
 
 const STAFF_DISCORD_IDS = new Set([
   "823178664061304852",
@@ -289,8 +296,34 @@ async function handleResetSubmit(body: Record<string, unknown>, customId: string
   return ephemeral(done);
 }
 
+async function secretsMatch(given: string, expected: string) {
+  if (!given || !expected) return false;
+  const enc = new TextEncoder();
+  const left = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(given)));
+  const right = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(expected)));
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only." }, 405);
+  const botSecret = (req.headers.get("x-civshops-bot-secret") || "").trim();
+  if (botSecret) {
+    const admin = adminClient();
+    const fromEnv = (Deno.env.get("CIVSHOPS_BOT_SECRET") || "").trim();
+    let expected = fromEnv;
+    if (!expected) {
+      const { data } = await admin.from("discord_bot_settings").select("bot_secret").eq("id", 1).maybeSingle();
+      expected = String(data?.bot_secret || "").trim();
+    }
+    if (!(await secretsMatch(botSecret, expected))) return json({ error: "Bot auth failed." }, 401);
+    try {
+      return json(await registerShopCommands(admin));
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  }
   const raw = await req.text();
   if (!(await verifyDiscord(req, raw))) return json({ error: "Bad signature." }, 401);
   const body = JSON.parse(raw);
@@ -298,12 +331,23 @@ Deno.serve(async (req) => {
 
   const customId = String(body.data?.custom_id || "");
   const userId = String(body.member?.user?.id || body.user?.id || "");
+  const admin = adminClient();
 
+  if (body.type === 4 && isShopCommand(String(body.data?.name || ""))) {
+    return await handleShopAutocomplete(admin, body);
+  }
   if (body.type === 2 && String(body.data?.name || "") === "courier-make") {
     return await handleCourierMake(body, userId);
   }
+  if (body.type === 2 && isShopCommand(String(body.data?.name || ""))) {
+    return await handleShopCommand(admin, body, userId);
+  }
   if (body.type === 2) {
     return ephemeral("Unknown command.");
+  }
+  if (body.type === 3 || body.type === 5) {
+    const shop = await handleShopComponent(admin, body, userId);
+    if (shop) return shop;
   }
   if (body.type === 3 && customId.startsWith("courier_rating:")) {
     return await handleCourierRating(body, customId, userId);

@@ -1,0 +1,895 @@
+// Live Discord slash commands. The Discord app sends interactions here,
+// so these handlers run on the interactions endpoint, not in the Node bot.
+import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+type Admin = SupabaseClient;
+
+const SITE = "https://civshops.pengworld.net";
+const PAGE = 5;
+const APP_ID = () => Deno.env.get("DISCORD_CLIENT_ID") || "1582385994705928345";
+const GUILD_ID = "1547194944253460501";
+const DELIVERIES_CHANNEL = () => Deno.env.get("DISCORD_DELIVERIES_CHANNEL_ID") || "1582389315885858866";
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function message(content: string, components: unknown[] = []) {
+  return json({ type: 4, data: { content: clip(content), components } });
+}
+
+function update(content: string, components: unknown[] = []) {
+  return json({ type: 7, data: { content: clip(content), components } });
+}
+
+function clip(text: string, max = 1900) {
+  const s = String(text || "");
+  return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
+}
+
+function site(path: string) {
+  return `${SITE}${path}`;
+}
+
+function shopSlug(shop: { id?: number; name?: string } | null) {
+  if (!shop || shop.id == null) return "";
+  let s = String(shop.name || "").replace(/[&§][0-9a-fk-or]/gi, "").toLowerCase().replace(/['’`]/g, "");
+  s = s.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  if (!s || s === "index" || /^\d+$/.test(s)) s = `shop-${shop.id}`;
+  return `${s}-${shop.id}`;
+}
+
+function shopUrl(shop: { id?: number; name?: string } | null) {
+  if (!shop || shop.id == null) return site("/shops/");
+  return site(`/shops/${encodeURIComponent(shopSlug(shop))}/`);
+}
+
+function listingUrl(shop: { id?: number; name?: string } | null, listingId: unknown) {
+  if (!shop || shop.id == null || listingId == null) return shopUrl(shop);
+  return site(`/shops/${encodeURIComponent(shopSlug(shop))}/listing/${encodeURIComponent(String(listingId))}/`);
+}
+
+function diamonds(n: unknown) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "0d";
+  return `${Math.round(v * 100) / 100}d`;
+}
+
+function tradeLine(listing: Record<string, unknown>) {
+  const wantUnit = listing.want_unit ? ` ${listing.want_unit}` : "";
+  const sellUnit = listing.sell_unit ? ` ${listing.sell_unit}` : "";
+  return `${listing.want_amount} ${listing.want_item}${wantUnit} → ${listing.sell_amount} ${listing.sell_item}${sellUnit}`;
+}
+
+function stockText(listing: Record<string, unknown>) {
+  if (listing.in_stock === false || listing.stock === 0) return "out of stock";
+  if (listing.stock == null) return "in stock";
+  return `${listing.stock} in stock`;
+}
+
+function statusLabel(status: unknown) {
+  const map: Record<string, string> = {
+    PENDING_DROP: "Waiting for drop-off",
+    OPEN_FOR_CLAIM: "Waiting for a courier",
+    CLAIMED: "Waiting for pickup",
+    IN_TRANSIT: "On the way",
+    DELIVERED: "Delivered",
+    COMPLETED: "Delivered",
+    REFUNDED: "Refunded",
+    CANCELLED: "Cancelled",
+  };
+  return map[String(status || "")] || String(status || "Unknown");
+}
+
+function walletAmountOk(n: number) {
+  if (!Number.isFinite(n) || n < 1 || n > 100000) return false;
+  return Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+}
+
+function like(raw: string) {
+  return `%${String(raw || "").replace(/[%_\\]/g, "\\$&")}%`;
+}
+
+function option(body: Record<string, unknown>, name: string) {
+  const options = Array.isArray((body.data as { options?: unknown })?.options)
+    ? (body.data as { options: Array<{ name?: string; value?: unknown }> }).options
+    : [];
+  const found = options.find((row) => row.name === name);
+  return found?.value;
+}
+
+function focusedOption(body: Record<string, unknown>) {
+  const options = Array.isArray((body.data as { options?: unknown })?.options)
+    ? (body.data as { options: Array<{ name?: string; value?: unknown; focused?: boolean }> }).options
+    : [];
+  return options.find((row) => row.focused) || null;
+}
+
+function button(id: string, label: string, style = 2) {
+  return { type: 2, style, custom_id: id, label };
+}
+
+function linkButton(label: string, url: string) {
+  return { type: 2, style: 5, label, url };
+}
+
+function row(components: unknown[]) {
+  return { type: 1, components };
+}
+
+function confirmRow(id: string) {
+  return row([button(`ok:${id}`, "Confirm", 3), button(`no:${id}`, "Cancel", 4)]);
+}
+
+async function putSession(admin: Admin, discordId: string, payload: unknown, ttlMs = 10 * 60_000) {
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  await admin.from("discord_interaction_sessions").insert({
+    id,
+    discord_id: discordId,
+    payload,
+    expires_at: new Date(Date.now() + ttlMs).toISOString(),
+  });
+  return id;
+}
+
+async function readSession(admin: Admin, id: string, discordId: string) {
+  const { data } = await admin.from("discord_interaction_sessions").select("*").eq("id", id).maybeSingle();
+  if (!data || new Date(data.expires_at).getTime() < Date.now()) return null;
+  if (String(data.discord_id) !== discordId) return { forbidden: true };
+  return data;
+}
+
+async function takeConfirm(admin: Admin, id: string, discordId: string) {
+  const row = await readSession(admin, id, discordId);
+  if (!row) return { missing: true };
+  if ((row as { forbidden?: boolean }).forbidden) return { forbidden: true };
+  if (row.used) return { used: true };
+  const { data } = await admin
+    .from("discord_interaction_sessions")
+    .update({ used: true })
+    .eq("id", id)
+    .eq("used", false)
+    .select("payload")
+    .maybeSingle();
+  if (!data) return { used: true };
+  return { payload: data.payload };
+}
+
+async function profileByDiscord(admin: Admin, discordId: string) {
+  const { data } = await admin
+    .from("profiles")
+    .select("id, username, mc_username, mc_uuid, discord_id, is_head, is_business, is_nation, timed_out, default_dropoff_city, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z")
+    .eq("discord_id", discordId)
+    .maybeSingle();
+  return data;
+}
+
+function linked(profile: Record<string, unknown> | null) {
+  return !!(profile && profile.discord_id && profile.mc_uuid);
+}
+
+function walletGate(profile: Record<string, unknown> | null) {
+  if (!profile) return `This Discord is not linked to a CivShops account. Link it on ${site("/verify/")}`;
+  if (profile.timed_out) return "That CivShops account is unavailable.";
+  if (linked(profile) || profile.is_head || profile.is_business || profile.is_nation) return null;
+  return `Link your Discord and Minecraft accounts to use the wallet. ${site("/verify/")}`;
+}
+
+function orderGate(profile: Record<string, unknown> | null) {
+  if (!profile) return `This Discord is not linked to a CivShops account. Link it on ${site("/verify/")}`;
+  if (profile.timed_out) return "That CivShops account is unavailable.";
+  if (!linked(profile)) return `Link your Discord and Minecraft accounts to order. ${site("/verify/")}`;
+  return null;
+}
+
+async function botSecret(admin: Admin) {
+  const fromEnv = (Deno.env.get("CIVSHOPS_BOT_SECRET") || "").trim();
+  if (fromEnv) return fromEnv;
+  const { data } = await admin.from("discord_bot_settings").select("bot_secret").eq("id", 1).maybeSingle();
+  return String(data?.bot_secret || "").trim();
+}
+
+async function callDeliveries(admin: Admin, discordId: string, payload: Record<string, unknown>) {
+  const secret = await botSecret(admin);
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/deliveries`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-civshops-bot-secret": secret,
+    },
+    body: JSON.stringify({ ...payload, discord_id: discordId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) return { ok: false, error: data?.error || `Deliveries request failed (${res.status}).`, data };
+  return { ok: true, data };
+}
+
+function pageOf<T>(rows: T[], page: number) {
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const current = Math.min(Math.max(0, page), pages - 1);
+  return { slice: rows.slice(current * PAGE, current * PAGE + PAGE), page: current, pages };
+}
+
+function pager(sessionId: string, page: number, pages: number, extra: unknown[] = []) {
+  const buttons = [];
+  if (page > 0) buttons.push(button(`pg:${sessionId}:${page - 1}`, "Previous"));
+  if (page < pages - 1) buttons.push(button(`pg:${sessionId}:${page + 1}`, "Next"));
+  buttons.push(...extra);
+  return buttons.length ? [row(buttons.slice(0, 5))] : [];
+}
+
+function renderShops(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
+  const view = pageOf(rows, page);
+  const body = view.slice.length
+    ? view.slice.map((shop) => {
+      const where = [shop.city, shop.nation].filter(Boolean).join(", ");
+      const coords = shop.x != null && shop.z != null ? ` · (${shop.x}, ${shop.z})` : "";
+      return `**${shop.name}**${where ? ` · ${where}` : ""}${coords}${shop.is_open ? "" : " · closed"}\n${shopUrl(shop)}`;
+    }).join("\n\n")
+    : "No shops matched.";
+  return {
+    content: `Shops · page ${view.page + 1}/${view.pages}\n${site("/home/")}\n\n${body}`,
+    components: pager(sessionId, view.page, view.pages, [linkButton("Find shops", site("/home/"))]),
+  };
+}
+
+function renderListings(title: string, rows: Array<Record<string, unknown>>, page: number, sessionId: string, shop?: Record<string, unknown>) {
+  const view = pageOf(rows, page);
+  const body = view.slice.length
+    ? view.slice.map((listing) => {
+      const shopRow = (listing.shops as Record<string, unknown>) || shop || {};
+      return `**${listing.id}** · ${tradeLine(listing)} · ${stockText(listing)}\n${shopRow.name || "Shop"}${shopRow.city ? ` · ${shopRow.city}` : ""}\n${listingUrl(shopRow, listing.id)}`;
+    }).join("\n\n")
+    : "No listings matched.";
+  const extra = shop ? [linkButton("Open shop", shopUrl(shop))] : [];
+  return {
+    content: `${title} · page ${view.page + 1}/${view.pages}\n\n${body}`,
+    components: pager(sessionId, view.page, view.pages, extra),
+  };
+}
+
+function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessionId: string, item: string) {
+  const grouped = new Map<string, Record<string, unknown>>();
+  for (const rate of rows) {
+    const key = String(rate.item);
+    if (!grouped.has(key)) grouped.set(key, { item: key });
+    grouped.get(key)![String(rate.side)] = rate;
+  }
+  const list = [...grouped.values()];
+  const view = pageOf(list, page);
+  const body = view.slice.length
+    ? view.slice.map((entry) => {
+      const sell = entry.sell as Record<string, unknown> | undefined;
+      const buy = entry.buy as Record<string, unknown> | undefined;
+      return `**${entry.item}**\n${sell ? `${diamonds(sell.median)} sell · ${sell.n} shops` : "no sell rate"}\n${buy ? `${diamonds(buy.median)} buy · ${buy.n} shops` : "no buy rate"}`;
+    }).join("\n\n")
+    : `No market rate for ${item || "that item"}.`;
+  return {
+    content: `Market · page ${view.page + 1}/${view.pages}\n${site("/market/")}\n\n${body}`,
+    components: pager(sessionId, view.page, view.pages, [linkButton("Market", site("/market/"))]),
+  };
+}
+
+function renderOrders(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
+  const view = pageOf(rows, page);
+  const body = view.slice.map((d) => `**${statusLabel(d.status)}** · ${d.items_summary || d.type}\n${diamonds(d.total_charged)} · ${site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)}`).join("\n\n");
+  return {
+    content: `Your orders · page ${view.page + 1}/${view.pages}\n${site("/deliveries/")}\n\n${body}`,
+    components: pager(sessionId, view.page, view.pages, [linkButton("Deliveries", site("/deliveries/"))]),
+  };
+}
+
+async function searchShops(admin: Admin, query: string, city: string) {
+  let q = admin.from("shops").select("id, name, city, nation, x, z, is_open, archived, timed_out").eq("archived", false).eq("timed_out", false).order("name").limit(40);
+  if (query) q = q.ilike("name", like(query));
+  if (city) q = q.ilike("city", like(city));
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+async function findShop(admin: Admin, query: string) {
+  const text = String(query || "").trim();
+  if (!text) return { shop: null, matches: [] as Array<Record<string, unknown>> };
+  if (/^\d+$/.test(text)) {
+    const { data } = await admin.from("shops").select("id, name, city, nation, x, z, is_open, archived, timed_out").eq("id", Number(text)).maybeSingle();
+    const ok = data && !data.archived && !data.timed_out;
+    return { shop: ok ? data : null, matches: ok ? [data] : [] };
+  }
+  const matches = await searchShops(admin, text, "");
+  const exact = matches.filter((shop) => String(shop.name || "").toLowerCase() === text.toLowerCase());
+  if (exact.length === 1) return { shop: exact[0], matches: exact };
+  if (matches.length === 1) return { shop: matches[0], matches };
+  return { shop: null, matches };
+}
+
+async function shopListings(admin: Admin, shopId: number) {
+  const { data, error } = await admin.from("listings").select("id, shop_id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, stock, in_stock, enchants, timed_out").eq("shop_id", shopId).eq("timed_out", false).order("sort_order").order("id");
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+async function getListing(admin: Admin, listingId: number) {
+  const { data } = await admin.from("listings").select("id, shop_id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, stock, in_stock, timed_out, shops(id, name, city, archived, timed_out)").eq("id", listingId).maybeSingle();
+  return data;
+}
+
+function orderableError(listing: Record<string, unknown> | null, quantity: number) {
+  if (!listing || listing.timed_out) return "Listing not found.";
+  const shop = listing.shops as Record<string, unknown> | null;
+  if (!shop || shop.archived || shop.timed_out) return "That shop is not available.";
+  if (String(listing.want_item || "").trim().toLowerCase() !== "diamond") return "Only listings paid in diamonds can be ordered for delivery.";
+  if (String(listing.sell_item || "").trim().toLowerCase() === "diamond") return "Diamond-for-diamond listings can’t be ordered for delivery.";
+  if (listing.in_stock === false || listing.stock === 0) return "This listing is out of stock.";
+  if (listing.stock != null && Number.isFinite(Number(listing.stock)) && quantity > Math.floor(Number(listing.stock))) {
+    const max = Math.floor(Number(listing.stock));
+    return `Only ${max} pack${max === 1 ? "" : "s"} in stock — request a bulk order from the seller if you need more.`;
+  }
+  return null;
+}
+
+async function readBasket(admin: Admin, userId: string) {
+  const { data, error } = await admin.from("discord_basket_items").select("listing_id, quantity, listings(id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, stock, in_stock, timed_out, shops(id, name, city, archived, timed_out))").eq("user_id", userId).order("updated_at");
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+async function renderBasket(admin: Admin, profileId: string, discordId: string, selectedId?: unknown) {
+  const rows = await readBasket(admin, profileId);
+  if (!rows.length) {
+    return { content: `Your Discord basket is empty. Add a listing with /order.\n${site("/basket/")}`, components: [row([linkButton("Website basket", site("/basket/"))])] };
+  }
+  const selected = rows.find((item) => Number(item.listing_id) === Number(selectedId)) || rows[0];
+  const sessionId = await putSession(admin, discordId, { kind: "basket", selected: selected.listing_id });
+  const lines = rows.map((item) => {
+    const listing = (item.listings || {}) as Record<string, unknown>;
+    const shop = (listing.shops || {}) as Record<string, unknown>;
+    const mark = Number(item.listing_id) === Number(selected.listing_id) ? " ←" : "";
+    return `**${item.listing_id}** · ${item.quantity} × ${tradeLine(listing)}${mark}\n${shop.name || "Shop"} · ${listingUrl(shop, item.listing_id)}`;
+  });
+  const select = {
+    type: 3,
+    custom_id: `bs:${sessionId}`,
+    placeholder: "Choose a basket line",
+    options: rows.slice(0, 25).map((item) => ({
+      label: `${item.quantity} × ${(item.listings as { sell_item?: string } | null)?.sell_item || "listing"}`.slice(0, 100),
+      value: String(item.listing_id),
+      default: Number(item.listing_id) === Number(selected.listing_id),
+    })),
+  };
+  return {
+    content: `Basket · ${rows.length} line${rows.length === 1 ? "" : "s"}\n${site("/basket/")}\n/checkout\n\n${lines.join("\n\n")}`,
+    components: [
+      row([select]),
+      row([
+        button(`bq:${sessionId}:${selected.listing_id}:-`, "Fewer"),
+        button(`bq:${sessionId}:${selected.listing_id}:+`, "More"),
+        button(`br:${sessionId}:${selected.listing_id}`, "Remove", 4),
+        button(`bc:${sessionId}`, "Clear", 4),
+        linkButton("Website basket", site("/basket/")),
+      ]),
+    ],
+  };
+}
+
+function dropoffFrom(profile: Record<string, unknown> | null, opts: Record<string, unknown>) {
+  const city = String(opts.city || profile?.default_dropoff_city || "").trim();
+  const x = opts.x ?? profile?.default_dropoff_x;
+  const y = opts.y ?? profile?.default_dropoff_y ?? 64;
+  const z = opts.z ?? profile?.default_dropoff_z;
+  const label = String(opts.label || profile?.default_dropoff_label || "Mailbox").trim() || "Mailbox";
+  if (!city || ![x, y, z].every((n) => Number.isFinite(Number(n)))) return null;
+  return { dropoff_city: city, dropoff_label: label, dropoff_x: Math.trunc(Number(x)), dropoff_y: Math.trunc(Number(y)), dropoff_z: Math.trunc(Number(z)) };
+}
+
+function quoteText(data: Record<string, unknown>) {
+  const jobs = Array.isArray(data.jobs) ? data.jobs as Array<Record<string, unknown>> : [];
+  const totals = (data.totals || {}) as Record<string, unknown>;
+  const lines = jobs.map((job) => {
+    const q = (job.quote || {}) as Record<string, unknown>;
+    return `**${job.city}** · ${job.line_count} line${job.line_count === 1 ? "" : "s"}\n${job.items_summary || ""}\nItems ${diamonds(q.item_cost)} · Delivery ${diamonds(q.delivery_fee ?? q.courier_payout)} · Subtotal ${diamonds(q.total_charged)}`;
+  });
+  const drop = (data.dropoff || {}) as Record<string, unknown>;
+  lines.push(`**Total ${diamonds(totals.total_charged)}** · ${totals.jobs || 0} job${totals.jobs === 1 ? "" : "s"}`, `Drop-off: ${drop.dropoff_city || ""} @ ${drop.dropoff_x}, ${drop.dropoff_y}, ${drop.dropoff_z}`, site("/basket/"), site("/deliveries/"));
+  return lines.join("\n\n");
+}
+
+async function applyCode(admin: Admin, username: string, code: string, rest: string) {
+  const uname = username.trim().toLowerCase();
+  if (!uname) return "Need a username.";
+  const { data: byUser } = await admin.from("profiles").select("id, username, mc_username").eq("username", uname).maybeSingle();
+  let match = byUser;
+  if (!match) {
+    const { data: byMc } = await admin.from("profiles").select("id, username, mc_username").ilike("mc_username", uname).limit(1).maybeSingle();
+    match = byMc;
+  }
+  if (!match) return `No profile for \`${uname}\`.`;
+  const { data: job } = await admin.from("deliveries").select("*").eq("courier_id", match.id).in("status", ["CLAIMED", "IN_TRANSIT"]).order("claimed_at", { ascending: false }).limit(1).maybeSingle();
+  if (!job) return `No active job for \`${uname}\`.`;
+  const now = new Date().toISOString();
+  if (code === "1" || code === "2") {
+    const patch: Record<string, unknown> = { updated_at: now };
+    if (!job.pickup_arrived_at) {
+      patch.pickup_arrived_at = now;
+      patch.status = "IN_TRANSIT";
+      patch.started_at = job.started_at || now;
+    }
+    if (code === "2") patch.dropoff_arrived_at = job.dropoff_arrived_at || now;
+    await admin.from("deliveries").update(patch).eq("id", job.id);
+    return code === "1"
+      ? `Marked **pickup arrival** for \`${uname}\` on job \`${job.id}\`.`
+      : `Marked **drop-off arrival** for \`${uname}\` on job \`${job.id}\`.`;
+  }
+  if (code === "3") {
+    const parts = rest.trim().split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n));
+    if (parts.length < 2) return "Code 3 needs coords.";
+    const x = Math.trunc(parts[0]);
+    const y = parts.length === 2 ? 64 : Math.trunc(parts[1]);
+    const z = Math.trunc(parts.length === 2 ? parts[1] : parts[2]);
+    await admin.from("deliveries").update({ last_courier_x: x, last_courier_y: y, last_courier_z: z, last_courier_at: now, updated_at: now }).eq("id", job.id);
+    return `Coords for \`${uname}\`: (${x}, ${y}, ${z})`;
+  }
+  return "Unknown code.";
+}
+
+const SHOP_COMMANDS = [
+  { name: "help", description: "CivShops Discord commands and site links", type: 1 },
+  { name: "shops", description: "List or search CivShops shops", type: 1, options: [
+    { type: 3, name: "query", description: "Shop name", autocomplete: true },
+    { type: 3, name: "city", description: "City" },
+  ] },
+  { name: "shop", description: "Open a shop and page through its listings", type: 1, options: [
+    { type: 3, name: "shop", description: "Shop name or id", required: true, autocomplete: true },
+  ] },
+  { name: "search", description: "Find shops selling or buying an item", type: 1, options: [
+    { type: 3, name: "item", description: "Item name", required: true, autocomplete: true },
+    { type: 3, name: "mode", description: "Selling finds shops that sell the item", choices: [{ name: "Who is selling", value: "selling" }, { name: "Who is buying", value: "buying" }] },
+    { type: 5, name: "in_stock", description: "Only in-stock listings (default yes)" },
+  ] },
+  { name: "market", description: "Market rate for an item", type: 1, options: [
+    { type: 3, name: "item", description: "Item name", autocomplete: true },
+  ] },
+  { name: "account", description: "Your linked CivShops account", type: 1 },
+  { name: "wallet", description: "Your CivShops wallet balance, requests, and history", type: 1 },
+  { name: "transfer", description: "Send diamonds to another CivShops user", type: 1, options: [
+    { type: 3, name: "user", description: "CivShops username", required: true },
+    { type: 10, name: "amount", description: "Diamonds", required: true },
+  ] },
+  { name: "deposit", description: "Request a wallet deposit", type: 1, options: [
+    { type: 10, name: "amount", description: "Diamonds", required: true },
+  ] },
+  { name: "withdraw", description: "Request a wallet withdrawal", type: 1, options: [
+    { type: 10, name: "amount", description: "Diamonds", required: true },
+    { type: 3, name: "sort_code", description: "Monument Bank sort code" },
+  ] },
+  { name: "order", description: "Add a listing to your Discord basket", type: 1, options: [
+    { type: 3, name: "listing", description: "Listing id", required: true, autocomplete: true },
+    { type: 4, name: "quantity", description: "Packs", min_value: 1 },
+  ] },
+  { name: "basket", description: "View and edit your Discord basket", type: 1 },
+  { name: "checkout", description: "Quote the Discord basket and place the order", type: 1, options: [
+    { type: 3, name: "city", description: "Drop-off city" },
+    { type: 10, name: "x", description: "Mailbox X" },
+    { type: 10, name: "y", description: "Mailbox Y" },
+    { type: 10, name: "z", description: "Mailbox Z" },
+    { type: 3, name: "label", description: "Mailbox label" },
+  ] },
+  { name: "myorders", description: "Your CivShops orders", type: 1, options: [
+    { type: 3, name: "job", description: "Delivery id" },
+  ] },
+  { name: "code", description: "Simulate a courier delivery check-in (test codes)", type: 1, options: [
+    { type: 3, name: "player", description: "Site username (e.g. courier1)", required: true },
+    { type: 3, name: "action", description: "What to signal", required: true, choices: [
+      { name: "1 — arrived at pickup", value: "1" },
+      { name: "2 — arrived at drop-off", value: "2" },
+      { name: "3 — set coords", value: "3" },
+    ] },
+    { type: 10, name: "x", description: "X (for action 3)" },
+    { type: 10, name: "y", description: "Y (for action 3, optional)" },
+    { type: 10, name: "z", description: "Z (for action 3)" },
+  ] },
+].map((command) => ({
+  ...command,
+  dm_permission: true,
+  contexts: [0, 1, 2],
+  integration_types: [0],
+}));
+
+const SHOP_NAMES = new Set(SHOP_COMMANDS.map((command) => command.name));
+
+export async function registerShopCommands(admin: Admin) {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN") || "";
+  if (!token) throw new Error("DISCORD_BOT_TOKEN is not set.");
+  const headers = { Authorization: `Bot ${token}`, "Content-Type": "application/json" };
+  const meRes = await fetch("https://discord.com/api/v10/applications/@me", { headers });
+  if (!meRes.ok) throw new Error(`Could not read the Discord application: ${meRes.status}`);
+  const app = await meRes.json();
+  const appId = String(app.id || APP_ID());
+  const botRes = await fetch("https://discord.com/api/v10/users/@me", { headers });
+  const botName = botRes.ok ? String((await botRes.json()).username || "") : "";
+  const globalRes = await fetch(`https://discord.com/api/v10/applications/${appId}/commands`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(SHOP_COMMANDS),
+  });
+  if (!globalRes.ok) throw new Error(`Global register failed: ${globalRes.status} ${await globalRes.text()}`);
+  const guilds = new Set([GUILD_ID]);
+  const channelRes = await fetch(`https://discord.com/api/v10/channels/${DELIVERIES_CHANNEL()}`, { headers });
+  if (channelRes.ok) {
+    const channel = await channelRes.json();
+    if (channel.guild_id) guilds.add(String(channel.guild_id));
+  }
+  const keptByGuild: Record<string, string[]> = {};
+  for (const guildId of guilds) {
+    const existingRes = await fetch(`https://discord.com/api/v10/applications/${appId}/guilds/${guildId}/commands`, { headers });
+    const existing = existingRes.ok ? await existingRes.json() : [];
+    const kept = (existing || []).filter((command: { name?: string }) => command.name && !SHOP_NAMES.has(command.name)).map((command: Record<string, unknown>) => ({
+      name: command.name,
+      description: command.description,
+      type: command.type,
+      options: command.options,
+      dm_permission: command.dm_permission,
+      default_member_permissions: command.default_member_permissions,
+    }));
+    const put = await fetch(`https://discord.com/api/v10/applications/${appId}/guilds/${guildId}/commands`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify([...SHOP_COMMANDS, ...kept]),
+    });
+    if (!put.ok) throw new Error(`Guild ${guildId} register failed: ${put.status} ${await put.text()}`);
+    keptByGuild[guildId] = kept.map((command: { name?: string }) => String(command.name));
+  }
+  const listed = await fetch(`https://discord.com/api/v10/applications/${appId}/guilds/${GUILD_ID}/commands`, { headers });
+  const names = listed.ok ? ((await listed.json()) as Array<{ name: string }>).map((command) => command.name).sort() : [];
+  return { applicationId: appId, applicationName: String(app.name || ""), botName, registered: SHOP_COMMANDS.map((command) => command.name), guilds: [...guilds], keptByGuild, liveGuildCommands: names };
+}
+
+export function isShopCommand(name: string) {
+  return SHOP_NAMES.has(name);
+}
+
+export async function handleShopAutocomplete(admin: Admin, body: Record<string, unknown>) {
+  const focused = focusedOption(body);
+  const command = String((body.data as { name?: string })?.name || "");
+  const q = String(focused?.value || "");
+  let choices: Array<{ name: string; value: string }> = [];
+  try {
+    if (focused?.name === "shop" || (command === "shops" && focused?.name === "query")) {
+      const rows = await searchShops(admin, q, "");
+      choices = rows.slice(0, 25).map((shop) => ({ name: `${shop.name}${shop.city ? ` · ${shop.city}` : ""}`.slice(0, 100), value: String(shop.id) }));
+    } else if (focused?.name === "item") {
+      let query = admin.from("listings").select("sell_item, want_item").eq("timed_out", false).limit(80);
+      if (q) query = query.or(`sell_item.ilike.${like(q)},want_item.ilike.${like(q)}`);
+      const { data } = await query;
+      const names = new Set<string>();
+      for (const row of data || []) {
+        if (row.sell_item) names.add(row.sell_item);
+        if (row.want_item) names.add(row.want_item);
+      }
+      choices = [...names].slice(0, 25).map((name) => ({ name: name.slice(0, 100), value: name.slice(0, 100) }));
+    } else if (focused?.name === "listing") {
+      let query = admin.from("listings").select("id, sell_item, sell_amount, want_amount, want_item, shops(name)").eq("timed_out", false).eq("in_stock", true).limit(25);
+      if (/^\d+$/.test(q)) query = query.eq("id", Number(q));
+      else if (q) query = query.ilike("sell_item", like(q));
+      const { data } = await query;
+      choices = (data || []).map((row) => ({
+        name: `${row.id} · ${row.want_amount} ${row.want_item} → ${row.sell_amount} ${row.sell_item} · ${(row.shops as { name?: string } | null)?.name || "shop"}`.slice(0, 100),
+        value: String(row.id),
+      }));
+    }
+  } catch (_) {
+    choices = [];
+  }
+  return json({ type: 8, data: { choices } });
+}
+
+export async function handleShopCommand(admin: Admin, body: Record<string, unknown>, discordId: string) {
+  const name = String((body.data as { name?: string })?.name || "");
+  try {
+    if (name === "help") {
+      return message(["**CivShops**", "/shops, /shop, /search, /market — browse", "/account, /wallet, /transfer, /deposit, /withdraw", "/order, /basket, /checkout, /myorders", site("/home/"), site("/market/"), site("/wallet/"), site("/basket/"), site("/deliveries/"), site("/verify/")].join("\n"));
+    }
+    if (name === "shops") {
+      const query = String(option(body, "query") || "");
+      const city = String(option(body, "city") || "");
+      const rows = query && /^\d+$/.test(query.trim()) && !city ? (await findShop(admin, query)).matches : await searchShops(admin, query, city);
+      const sessionId = await putSession(admin, discordId, { kind: "shops", rows });
+      const rendered = renderShops(rows, 0, sessionId);
+      return message(rendered.content, rendered.components);
+    }
+    if (name === "shop") {
+      const found = await findShop(admin, String(option(body, "shop") || ""));
+      if (!found.shop) {
+        const hint = found.matches.length ? found.matches.slice(0, 8).map((shop) => `${shop.name} (${shop.id})`).join(", ") : "No shop matched.";
+        return message(`Which shop? ${hint}\n${site("/shops/")}`);
+      }
+      const listings = await shopListings(admin, Number(found.shop.id));
+      const sessionId = await putSession(admin, discordId, { kind: "shop", rows: listings, shop: found.shop, title: found.shop.name });
+      const rendered = renderListings(`**${found.shop.name}**${found.shop.city ? ` · ${found.shop.city}` : ""}\n${shopUrl(found.shop)}`, listings, 0, sessionId, found.shop);
+      return message(rendered.content, rendered.components);
+    }
+    if (name === "search") {
+      const mode = String(option(body, "mode") || "selling");
+      const inStock = option(body, "in_stock");
+      let query = admin.from("listings").select("id, shop_id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, stock, in_stock, enchants, shops(id, name, city, archived, timed_out)").eq("timed_out", false).limit(40);
+      const item = String(option(body, "item") || "");
+      query = mode === "buying" ? query.ilike("want_item", like(item)) : query.ilike("sell_item", like(item));
+      if (inStock !== false) query = query.eq("in_stock", true);
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      const rows = (data || []).filter((row) => row.shops && !(row.shops as { archived?: boolean }).archived && !(row.shops as { timed_out?: boolean }).timed_out);
+      const title = mode === "buying" ? "Shops buying" : "Shops selling";
+      const sessionId = await putSession(admin, discordId, { kind: "listings", rows, title });
+      const rendered = renderListings(title, rows, 0, sessionId);
+      return message(rendered.content, rendered.components);
+    }
+    if (name === "market") {
+      const item = String(option(body, "item") || "");
+      const { data, error } = await admin.rpc("market_now", { include_unknown: true });
+      if (error) throw new Error(error.message);
+      const rows = (data || []).filter((row: { item?: string }) => !item || String(row.item || "").toLowerCase().includes(item.toLowerCase()));
+      const sessionId = await putSession(admin, discordId, { kind: "market", rows, item });
+      const rendered = renderMarket(rows, 0, sessionId, item);
+      return message(rendered.content, rendered.components);
+    }
+    if (name === "code") {
+      const action = String(option(body, "action") || "");
+      let rest = "";
+      if (action === "3") {
+        const x = option(body, "x");
+        const y = option(body, "y");
+        const z = option(body, "z");
+        if (x == null || z == null) return message("Action 3 needs **x** and **z**.");
+        rest = y == null ? `${x} ${z}` : `${x} ${y} ${z}`;
+      }
+      return message(await applyCode(admin, String(option(body, "player") || ""), action, rest));
+    }
+
+    const profile = await profileByDiscord(admin, discordId);
+    if (name === "account") {
+      if (!profile) return message(`This Discord is not linked to a CivShops account. Link it on ${site("/verify/")}`);
+      if (profile.timed_out) return message("That CivShops account is unavailable.");
+      return message([`**${profile.username}**`, `Minecraft: ${profile.mc_username || "not linked"}`, "Discord: linked", profile.mc_uuid ? "Wallet and orders: unlocked" : `Wallet and orders: link Minecraft on ${site("/verify/")}`, site("/verify/")].join("\n"));
+    }
+    if (name === "wallet") {
+      const gate = walletGate(profile);
+      if (gate) return message(gate);
+      const result = await callDeliveries(admin, discordId, { action: "wallet_summary" });
+      if (!result.ok) return message(`${result.error}\n${site("/wallet/")}`);
+      const data = result.data;
+      const pending = (data.requests || []).filter((row: { status?: string }) => row.status === "pending").slice(0, 3);
+      const history = (data.history || []).slice(0, 5);
+      const lines = [
+        `**Wallet · ${profile?.username}**`,
+        `Diamonds: ${diamonds(data.withdrawable)}`,
+        Number(data.promo_diamonds) > 0 ? `Credit: ${diamonds(data.promo_diamonds)}` : null,
+        pending.length ? `Waiting:\n${pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n")}` : "No waiting requests.",
+        history.length ? `Recent:\n${history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n")}` : "No wallet activity yet.",
+        site("/wallet/"),
+      ].filter(Boolean);
+      const components = [];
+      if (pending.length) components.push(row(pending.map((row: { id: string; kind: string }) => button(`wc:${row.id}`, `Cancel ${row.kind}`.slice(0, 80), 4))));
+      components.push(row([linkButton("Wallet", site("/wallet/"))]));
+      return message(lines.join("\n\n"), components);
+    }
+    if (name === "transfer" || name === "deposit" || name === "withdraw") {
+      const gate = walletGate(profile);
+      if (gate) return message(gate);
+      const amount = Number(option(body, "amount"));
+      if (!walletAmountOk(amount)) return message(`Enter a diamond amount from 1 to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
+      if (name === "transfer") {
+        const username = String(option(body, "user") || "").trim();
+        const id = await putSession(admin, discordId, { kind: "transfer", username, amount }, 2 * 60_000);
+        return message(`Send **${diamonds(amount)}** to **${username}**?\nCredit cannot be transferred.\n${site("/wallet/")}`, [confirmRow(id), row([linkButton("Wallet", site("/wallet/"))])]);
+      }
+      if (name === "deposit") {
+        const id = await putSession(admin, discordId, { kind: "deposit", amount }, 2 * 60_000);
+        return message(`Request a deposit of **${diamonds(amount)}**?\nAfter you confirm, send that many diamonds in Monument Bank to **HS-1885**.\n${site("/wallet/")}`, [confirmRow(id), row([linkButton("Wallet", site("/wallet/"))])]);
+      }
+      let sort = String(option(body, "sort_code") || "").trim().toUpperCase();
+      if (!sort) {
+        const summary = await callDeliveries(admin, discordId, { action: "wallet_summary" });
+        sort = String(summary.data?.mb_sort_code || "").trim().toUpperCase();
+      }
+      if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) {
+        const id = await putSession(admin, discordId, { kind: "withdraw-sort", amount }, 2 * 60_000);
+        return message(`Withdrawal of **${diamonds(amount)}** needs your Monument Bank sort code.\n${site("/settings/")}`, [row([button(`ws:${id}`, "Enter sort code", 1), linkButton("Settings", site("/settings/"))])]);
+      }
+      const id = await putSession(admin, discordId, { kind: "withdraw", amount, sort }, 2 * 60_000);
+      return message(`Withdraw **${diamonds(amount)}** to sort code **${sort}**?\nThe diamonds are held until a head admin marks it paid.\n${site("/wallet/")}`, [confirmRow(id), row([linkButton("Wallet", site("/wallet/"))])]);
+    }
+
+    const gate = orderGate(profile);
+    if (gate) return message(gate);
+    if (name === "order") {
+      const listingId = Number(option(body, "listing"));
+      const quantity = Math.max(1, Math.floor(Number(option(body, "quantity") || 1)));
+      const listing = await getListing(admin, listingId);
+      const err = orderableError(listing, quantity);
+      if (err) return message(`${err}\n${listing ? listingUrl(listing.shops, listing.id) : site("/home/")}`);
+      const current = await readBasket(admin, profile!.id);
+      const existing = current.find((row) => Number(row.listing_id) === listingId);
+      if (!existing && current.length >= 40) return message("Basket is too large (max 40 lines).");
+      const nextQty = (existing ? Number(existing.quantity) : 0) + quantity;
+      const again = orderableError(listing, nextQty);
+      if (again) return message(again);
+      const { error } = await admin.from("discord_basket_items").upsert({ user_id: profile!.id, listing_id: listingId, quantity: nextQty, updated_at: new Date().toISOString() });
+      if (error) return message(error.message);
+      return message(`Added **${quantity}** × ${tradeLine(listing!)} from **${listing!.shops?.name || "shop"}**. Basket now has ${nextQty}.\n${listingUrl(listing!.shops, listingId)}\n/basket · /checkout`);
+    }
+    if (name === "basket") {
+      const rendered = await renderBasket(admin, profile!.id, discordId);
+      return message(rendered.content, rendered.components);
+    }
+    if (name === "checkout") {
+      const items = (await readBasket(admin, profile!.id)).map((row) => ({ listing_id: row.listing_id, quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)) }));
+      if (!items.length) return message(`Your Discord basket is empty.\n${site("/basket/")}`);
+      const drop = dropoffFrom(profile, { city: option(body, "city"), x: option(body, "x"), y: option(body, "y"), z: option(body, "z"), label: option(body, "label") });
+      if (!drop) {
+        const id = await putSession(admin, discordId, { kind: "checkout-drop", items }, 5 * 60_000);
+        return message(`Checkout needs a drop-off city and mailbox coords. Your saved drop-off is used when it is set.\n${site("/settings/")}`, [row([button(`cd:${id}`, "Enter drop-off", 1), linkButton("Settings", site("/settings/"))])]);
+      }
+      const quote = await callDeliveries(admin, discordId, { action: "quote_basket", items, ...drop });
+      if (!quote.ok) return message(`${quote.error}\n${site("/basket/")}`);
+      const id = await putSession(admin, discordId, { kind: "checkout", items, drop }, 2 * 60_000);
+      return message(`Place this order?\n\n${quoteText(quote.data)}`, [confirmRow(id), row([linkButton("Basket", site("/basket/")), linkButton("Deliveries", site("/deliveries/"))])]);
+    }
+    if (name === "myorders") {
+      const job = String(option(body, "job") || "");
+      if (job) {
+        const result = await callDeliveries(admin, discordId, { action: "get", delivery_id: job });
+        if (!result.ok) return message(`${result.error}\n${site("/deliveries/")}`);
+        const d = result.data.delivery;
+        const items = (d.delivery_items || []).map((it: { quantity: number; item_name: string }) => `${it.quantity} ${it.item_name}`).join(", ");
+        return message([`**Order** \`${d.id}\``, statusLabel(d.status), items || d.items_summary || "", `Charged ${diamonds(d.total_charged)}`, `Drop-off ${d.dropoff_city || ""} @ ${d.dropoff_x}, ${d.dropoff_y}, ${d.dropoff_z}`, site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)].join("\n"));
+      }
+      const result = await callDeliveries(admin, discordId, { action: "list", scope: "mine" });
+      if (!result.ok) return message(`${result.error}\n${site("/deliveries/")}`);
+      const rows = result.data.deliveries || [];
+      if (!rows.length) return message(`You have no orders yet.\n${site("/deliveries/")}`);
+      const sessionId = await putSession(admin, discordId, { kind: "orders", rows });
+      const rendered = renderOrders(rows, 0, sessionId);
+      return message(rendered.content, rendered.components);
+    }
+    return message("Unknown command.");
+  } catch (err) {
+    return message(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function modalValue(body: Record<string, unknown>, customId: string) {
+  const rows = Array.isArray((body.data as { components?: unknown })?.components)
+    ? (body.data as { components: Array<{ components?: Array<{ custom_id?: string; value?: string }> }> }).components
+    : [];
+  for (const row of rows) {
+    for (const field of row.components || []) {
+      if (field.custom_id === customId) return String(field.value || "");
+    }
+  }
+  return "";
+}
+
+export async function handleShopComponent(admin: Admin, body: Record<string, unknown>, discordId: string) {
+  const customId = String((body.data as { custom_id?: string })?.custom_id || "");
+  const type = Number(body.type);
+  if (type === 3 && customId.startsWith("pg:")) {
+    const [, sessionId, pageRaw] = customId.split(":");
+    const session = await readSession(admin, sessionId, discordId);
+    if (!session) return message("That page expired. Run the command again.");
+    if ((session as { forbidden?: boolean }).forbidden) return json({ type: 4, data: { content: "This panel belongs to someone else.", flags: 64 } });
+    const payload = session.payload;
+    const page = Number(pageRaw) || 0;
+    let rendered;
+    if (payload.kind === "shops") rendered = renderShops(payload.rows, page, sessionId);
+    else if (payload.kind === "market") rendered = renderMarket(payload.rows, page, sessionId, payload.item);
+    else if (payload.kind === "orders") rendered = renderOrders(payload.rows, page, sessionId);
+    else rendered = renderListings(payload.title || payload.shop?.name || "Listings", payload.rows, page, sessionId, payload.shop);
+    return update(rendered.content, rendered.components);
+  }
+  if (type === 3 && customId.startsWith("bs:")) {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = orderGate(profile);
+    if (gate) return message(gate);
+    const session = await readSession(admin, customId.slice(3), discordId);
+    if (!session || (session as { forbidden?: boolean }).forbidden) return message("That basket panel expired. Run /basket again.");
+    const values = ((body.data as { values?: string[] })?.values) || [];
+    const rendered = await renderBasket(admin, profile!.id, discordId, values[0]);
+    return update(rendered.content, rendered.components);
+  }
+  if (type === 3 && (customId.startsWith("bq:") || customId.startsWith("br:") || customId.startsWith("bc:"))) {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = orderGate(profile);
+    if (gate) return message(gate);
+    const parts = customId.split(":");
+    const session = await readSession(admin, parts[1], discordId);
+    if (!session || (session as { forbidden?: boolean }).forbidden) return message("That basket panel expired. Run /basket again.");
+    if (customId.startsWith("bc:")) await admin.from("discord_basket_items").delete().eq("user_id", profile!.id);
+    else if (customId.startsWith("br:")) await admin.from("discord_basket_items").delete().eq("user_id", profile!.id).eq("listing_id", Number(parts[2]));
+    else {
+      const listingId = Number(parts[2]);
+      const rows = await readBasket(admin, profile!.id);
+      const current = rows.find((row) => Number(row.listing_id) === listingId);
+      const next = Number(current?.quantity || 0) + (parts[3] === "+" ? 1 : -1);
+      if (next <= 0) await admin.from("discord_basket_items").delete().eq("user_id", profile!.id).eq("listing_id", listingId);
+      else {
+        const listing = await getListing(admin, listingId);
+        const err = orderableError(listing, next);
+        if (err) return json({ type: 4, data: { content: err, flags: 64 } });
+        await admin.from("discord_basket_items").update({ quantity: next, updated_at: new Date().toISOString() }).eq("user_id", profile!.id).eq("listing_id", listingId);
+      }
+    }
+    const rendered = await renderBasket(admin, profile!.id, discordId);
+    return update(rendered.content, rendered.components);
+  }
+  if (type === 3 && customId.startsWith("wc:")) {
+    const result = await callDeliveries(admin, discordId, { action: "cancel_wallet_request", request_id: customId.slice(3) });
+    return message(result.ok ? `Request cancelled.\n${site("/wallet/")}` : `${result.error}\n${site("/wallet/")}`);
+  }
+  if (type === 3 && (customId.startsWith("ws:") || customId.startsWith("cd:"))) {
+    const session = await readSession(admin, customId.slice(3), discordId);
+    if (!session || (session as { forbidden?: boolean }).forbidden) return message("That prompt expired. Run the command again.");
+    if (customId.startsWith("ws:")) {
+      return json({ type: 9, data: { custom_id: `wm:${customId.slice(3)}`, title: "Monument Bank sort code", components: [row([{ type: 4, custom_id: "sort", label: "Sort code", style: 1, required: true, max_length: 16 }])] } });
+    }
+    const field = (id: string, label: string, required = true) => row([{ type: 4, custom_id: id, label, style: 1, required }]);
+    return json({ type: 9, data: { custom_id: `dm:${customId.slice(3)}`, title: "Drop-off", components: [field("city", "City"), field("x", "X"), field("y", "Y", false), field("z", "Z"), field("label", "Label", false)] } });
+  }
+  if (type === 5 && customId.startsWith("wm:")) {
+    const session = await readSession(admin, customId.slice(3), discordId);
+    if (!session) return message("That prompt expired. Run the command again.");
+    const sort = modalValue(body, "sort").trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return message("Enter your Monument Bank sort code.");
+    await admin.from("discord_interaction_sessions").update({ payload: { kind: "withdraw", amount: session.payload.amount, sort }, used: false }).eq("id", customId.slice(3));
+    return message(`Withdraw **${diamonds(session.payload.amount)}** to sort code **${sort}**?\n${site("/wallet/")}`, [confirmRow(customId.slice(3))]);
+  }
+  if (type === 5 && customId.startsWith("dm:")) {
+    const session = await readSession(admin, customId.slice(3), discordId);
+    if (!session) return message("That prompt expired. Run the command again.");
+    const drop = dropoffFrom(null, { city: modalValue(body, "city"), x: Number(modalValue(body, "x")), y: Number(modalValue(body, "y") || 64), z: Number(modalValue(body, "z")), label: modalValue(body, "label") || "Mailbox" });
+    if (!drop) return message("Enter a city and mailbox X, Y, and Z.");
+    const quote = await callDeliveries(admin, discordId, { action: "quote_basket", items: session.payload.items, ...drop });
+    if (!quote.ok) return message(`${quote.error}\n${site("/basket/")}`);
+    await admin.from("discord_interaction_sessions").update({ payload: { kind: "checkout", items: session.payload.items, drop }, used: false }).eq("id", customId.slice(3));
+    return message(`Place this order?\n\n${quoteText(quote.data)}`, [confirmRow(customId.slice(3))]);
+  }
+  if (type === 3 && (customId.startsWith("ok:") || customId.startsWith("no:"))) {
+    const sessionId = customId.slice(3);
+    if (customId.startsWith("no:")) {
+      const session = await readSession(admin, sessionId, discordId);
+      if ((session as { forbidden?: boolean } | null)?.forbidden) return json({ type: 4, data: { content: "This panel belongs to someone else.", flags: 64 } });
+      return update("Cancelled.");
+    }
+    const taken = await takeConfirm(admin, sessionId, discordId);
+    if (taken.forbidden) return json({ type: 4, data: { content: "This panel belongs to someone else.", flags: 64 } });
+    if (taken.missing || taken.used) return json({ type: 4, data: { content: taken.used ? "That confirmation was already used." : "That confirmation expired. Run the command again.", flags: 64 } });
+    const pending = taken.payload;
+    if (pending.kind === "transfer") {
+      const result = await callDeliveries(admin, discordId, { action: "wallet_transfer", username: pending.username, amount: pending.amount });
+      return update(result.ok ? `Sent ${diamonds(pending.amount)} to ${result.data.username || pending.username}.\n${site("/wallet/")}` : `${result.error}\n${site("/wallet/")}`);
+    }
+    if (pending.kind === "deposit") {
+      const result = await callDeliveries(admin, discordId, { action: "deposit_request", amount: pending.amount });
+      const ref = result.data?.request?.reference;
+      return update(result.ok ? `Deposit request saved${ref ? ` · ${ref}` : ""}. Send **${diamonds(pending.amount)}** in Monument Bank to **${result.data.sort_code || "HS-1885"}**, then wait for a head admin to credit it.\n${site("/wallet/")}` : `${result.error}\n${site("/wallet/")}`);
+    }
+    if (pending.kind === "withdraw") {
+      const result = await callDeliveries(admin, discordId, { action: "withdraw_request", amount: pending.amount, sort_code: pending.sort });
+      return update(result.ok ? `Withdrawal requested for ${diamonds(pending.amount)} to **${pending.sort}**. The diamonds are held until it is paid.\n${site("/wallet/")}` : `${result.error}\n${site("/wallet/")}`);
+    }
+    if (pending.kind === "checkout") {
+      const quote = await callDeliveries(admin, discordId, { action: "quote_basket", items: pending.items, ...pending.drop });
+      if (!quote.ok) return update(`${quote.error}\n${site("/basket/")}`);
+      const placed = await callDeliveries(admin, discordId, { action: "create_basket_order", items: pending.items, ...pending.drop });
+      if (!placed.ok) return update(`${placed.error}\n${site("/wallet/")}\n${site("/basket/")}`);
+      const profile = await profileByDiscord(admin, discordId);
+      if (profile) await admin.from("discord_basket_items").delete().eq("user_id", profile.id);
+      const jobs = placed.data.deliveries || [];
+      return update(`Ordered · ${jobs.length} job${jobs.length === 1 ? "" : "s"} · ${diamonds(placed.data.totals?.total_charged)}\n${jobs.map((d: { id: string }) => site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)).join("\n") || site("/deliveries/")}`);
+    }
+    return update("That confirmation is no longer valid.");
+  }
+  return null;
+}
+
+export function adminClient() {
+  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+}
