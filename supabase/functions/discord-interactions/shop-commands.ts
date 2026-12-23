@@ -116,6 +116,19 @@ function diamonds(n: unknown) {
   return `${Math.round(v * 100) / 100}d`;
 }
 
+function marketRate(n: unknown) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "—";
+  if (v >= 100) return `${v.toFixed(0)}d`;
+  if (v >= 10) return `${v.toFixed(1)}d`;
+  if (v >= 1) return `${v.toFixed(2)}d`;
+  if (v === 0) return "0d";
+  const precise = Number(v.toPrecision(2));
+  if (precise >= 0.01) return `${precise}d`;
+  const digits = Math.min(8, Math.max(2, Math.ceil(-Math.log10(Math.abs(v))) + 1));
+  return `${Number(v).toFixed(digits).replace(/\.?0+$/, "") || "0"}d`;
+}
+
 function tradeLine(listing: Record<string, unknown>) {
   const wantUnit = listing.want_unit ? ` ${listing.want_unit}` : "";
   const sellUnit = listing.sell_unit ? ` ${listing.sell_unit}` : "";
@@ -480,47 +493,67 @@ function renderListings(title: string, rows: Array<Record<string, unknown>>, pag
 function groupedMarket(rows: Array<Record<string, unknown>>) {
   const grouped = new Map<string, Record<string, unknown>>();
   for (const rate of rows) {
-    const key = String(rate.item);
+    const key = String(rate.item || "").trim();
+    if (!key) continue;
     if (!grouped.has(key)) grouped.set(key, { item: key });
-    grouped.get(key)![String(rate.side)] = rate;
+    const side = String(rate.side || "");
+    if (side === "sell" || side === "buy") grouped.get(key)![side] = rate;
   }
-  return [...grouped.values()];
+  const shopCount = (entry: Record<string, unknown>) => {
+    const sell = entry.sell as Record<string, unknown> | undefined;
+    const buy = entry.buy as Record<string, unknown> | undefined;
+    return Number(sell?.n || 0) + Number(buy?.n || 0);
+  };
+  return [...grouped.values()].sort((a, b) => shopCount(b) - shopCount(a) || String(a.item).localeCompare(String(b.item)));
+}
+
+function marketSideLine(label: string, rate: Record<string, unknown> | undefined) {
+  if (!rate || rate.median == null) return `${label}  —`;
+  const shops = Number(rate.n || 0);
+  const range = rate.low != null && rate.high != null && Number(rate.low) !== Number(rate.high)
+    ? ` · ${marketRate(rate.low)}–${marketRate(rate.high)}`
+    : "";
+  return `${label}  **${marketRate(rate.median)}**${range} · ${shops} shop${shops === 1 ? "" : "s"}`;
 }
 
 function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessionId: string, item: string) {
   const list = groupedMarket(rows);
-  const view = pageOf(list, page);
-  const header = civEmbed(
-    "Market",
-    view.slice.length ? `${list.length} item${list.length === 1 ? "" : "s"} · page ${view.page + 1} of ${view.pages}` : `No market rate for ${item || "that item"}.`,
-    site("/market/"),
-    [],
-    { thumbnail: itemImage(item || view.slice[0]?.item || "diamond") },
-  );
-  const embeds = [header, ...view.slice.map((entry) => {
+  const size = 8;
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const current = Math.min(Math.max(0, page), pages - 1);
+  const slice = list.slice(current * size, current * size + size);
+  const lines = slice.map((entry) => {
     const sell = entry.sell as Record<string, unknown> | undefined;
     const buy = entry.buy as Record<string, unknown> | undefined;
-    return civEmbed(
-      plainText(entry.item) || "Item",
-      `${sell ? `${diamonds(sell.median)} sell · ${sell.n} shops` : "No sell rate"}\n${buy ? `${diamonds(buy.median)} buy · ${buy.n} shops` : "No buy rate"}`,
-      site("/market/"),
-      [],
-      { thumbnail: itemImage(entry.item) },
-    );
-  })];
-  const components = pager(sessionId, view.page, view.pages, [linkButton("Market", site("/market/"))]);
-  if (view.slice.length) {
+    return `**${plainText(entry.item) || "Item"}**\n${marketSideLine("Sell", sell)}\n${marketSideLine("Buy", buy)}`;
+  });
+  const only = list.length === 1 ? String(list[0].item) : "";
+  const embed = civEmbed(
+    item ? `Market · ${plainText(item)}` : "Market",
+    slice.length
+      ? `Diamonds per item · ${list.length} item${list.length === 1 ? "" : "s"} · page ${current + 1} of ${pages}\n\n${lines.join("\n\n")}`
+      : `No market rate for ${item || "that item"}.`,
+    site("/market/"),
+    [],
+    { thumbnail: itemImage(only || "diamond"), footer: "Sell is what shops charge. Buy is what shops pay." },
+  );
+  const components = pager(sessionId, current, pages, [linkButton("Market", site("/market/"))]);
+  if (slice.length) {
     components.push(row([{
       type: 3,
-      custom_id: `ms:${sessionId}:${view.page}`,
-      placeholder: "See shops selling this item",
-      options: view.slice.map((entry) => ({
+      custom_id: `ms:${sessionId}:${current}`,
+      placeholder: "See shops for an item",
+      options: slice.map((entry) => ({
         label: (plainText(entry.item) || "item").slice(0, 100),
+        description: [
+          entry.sell ? `Sell ${marketRate((entry.sell as Record<string, unknown>).median)}` : "",
+          entry.buy ? `Buy ${marketRate((entry.buy as Record<string, unknown>).median)}` : "",
+        ].filter(Boolean).join(" · ").slice(0, 100) || "Market item",
         value: String(entry.item).slice(0, 100),
       })),
     }]));
   }
-  return { embeds, components };
+  return { embed, components };
 }
 
 function renderOrders(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
@@ -1273,10 +1306,11 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     if (!session || (session as { forbidden?: boolean }).forbidden) return message("That market page expired. Run /market again.");
     const values = ((body.data as { values?: string[] })?.values) || [];
     const item = String(values[0] || "");
-    const { data, error } = await admin.from("listings").select(`${LISTING_FIELDS}, shops(id, name, city, archived, timed_out, icon_item, icon_path, is_open)`).eq("timed_out", false).eq("in_stock", true).ilike("sell_item", like(item)).limit(40);
+    const exact = String(item || "").replace(/[%_,]/g, "");
+    const { data, error } = await admin.from("listings").select(`${LISTING_FIELDS}, shops(id, name, city, archived, timed_out, icon_item, icon_path, is_open)`).eq("timed_out", false).eq("in_stock", true).or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(40);
     if (error) return message(error.message);
     const rows = (data || []).map((row) => withShop(row as Record<string, unknown>)).filter((row): row is Record<string, unknown> => !!row && !!row.shops && !(row.shops as { archived?: boolean }).archived && !(row.shops as { timed_out?: boolean }).timed_out);
-    const title = `Shops selling ${item}`;
+    const title = `Shops for ${item}`;
     const listSession = await putSession(admin, discordId, { kind: "listings", rows, title, panel: !!session.payload.panel, back: { sessionId, page: 0 } });
     return show(withPanel(renderListings(title, rows, 0, listSession, undefined, { sessionId, page: 0 }), !!session.payload.panel), true);
   }
