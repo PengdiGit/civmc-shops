@@ -1567,6 +1567,44 @@ body.mod-page > main { position: relative; z-index: 1; }
   .page-hero { animation: fade-up .4s ease both; }
 }
 
+/* ---- mod download ---- */
+body.mod-download-page .mod-dl-hero .sub { max-width: 68ch; }
+.mod-dl-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+.mod-dl-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 0 0 12px; }
+.mod-dl-pick label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: .86rem; }
+.mod-dl-pick select { min-width: 12rem; }
+.mod-dl-match { margin: 0; }
+.mod-dl-table td, .mod-dl-table th { white-space: normal; }
+.mod-dl-table tr.is-match td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mod-dl-note { margin-top: 8px; }
+.mod-dl-copy h2 { margin-top: 32px; }
+.mod-dl-copy blockquote {
+  margin: 8px 0 12px;
+  padding: 0 0 0 12px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--text);
+}
+.mod-dl-copy img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 10px 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--slot);
+}
+.mod-dl-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mod-dl-shots img { margin: 0; }
+@media (max-width: 720px) {
+  .mod-dl-shots { grid-template-columns: 1fr; }
+  .mod-dl-table th:nth-child(3),
+  .mod-dl-table td:nth-child(3),
+  .mod-dl-table th:nth-child(4),
+  .mod-dl-table td:nth-child(4),
+  .mod-dl-table th:nth-child(5),
+  .mod-dl-table td:nth-child(5) { display: none; }
+}
+
 /* ---- find shops (discovery) ---- */
 body.find-page {
   --atm-a-str: 24%;
@@ -4026,28 +4064,23 @@ a[data-basket-link].has-items{color:var(--accent)}
    untouched: every rule below lives inside a max-width media query.
    ===================================================================== */
 @media (max-width: 640px) {
-  /* nav: when Deliveries / Basket icons are in the top row they wrap the
-     text links onto their own row instead of overlapping Find shops / Market */
-  nav.nav-logged,
-  nav:has(a.nav-ic-m) { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
-  nav.nav-logged .brand,
-  nav:has(a.nav-ic-m) .brand { order: 1; }
-  nav.nav-logged .nav-right,
-  nav:has(a.nav-ic-m) .nav-right { order: 2; }
-  nav.nav-logged .nav-left,
-  nav:has(a.nav-ic-m) .nav-left {
+  /* nav: text links sit on their own row so Find shops, Market, and Mod
+     stay clear of Discord and the menu button */
+  nav { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
+  nav .brand { order: 1; }
+  nav .nav-right { order: 2; margin-left: auto; }
+  nav .nav-left {
     order: 3; flex: 1 1 100%; gap: 2px;
     overflow-x: auto; scrollbar-width: none;
   }
   nav .nav-left::-webkit-scrollbar { display: none; }
-  nav.nav-logged .nav-left > a,
-  nav:has(a.nav-ic-m) .nav-left > a { padding: 8px 9px; }
+  nav .nav-left > a { padding: 8px 9px; }
 }
 @media (max-width: 420px) {
-  nav.nav-logged .nav-left > a { padding: 8px 6px; font-size: .9rem; }
+  nav .nav-left > a { padding: 8px 6px; font-size: .9rem; }
 }
 @media (max-width: 340px) {
-  nav.nav-logged .nav-left > a { padding: 8px 4px; font-size: .86rem; }
+  nav .nav-left > a { padding: 8px 4px; font-size: .86rem; }
 }
 @media (max-width: 720px) {
   /* long usernames / shop names never push the page wider than the screen */

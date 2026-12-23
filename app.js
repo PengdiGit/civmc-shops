@@ -181,7 +181,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "wallet", "logs", "notifications", "import"
+  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -450,6 +450,7 @@ function navPageKey() {
   if (slug === "deliveries") return "deliveries";
   if (slug === "basket") return "basket";
   if (slug === "wallet") return "wallet";
+  if (slug === "mod") return "mod";
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
@@ -491,6 +492,7 @@ function navLeftHtml() {
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
     `<a href="${pageHref("market")}"${k === "market" ? ' class="nav-active" aria-current="page"' : ""}>Market</a>` +
+    `<a href="${pageHref("mod")}"${k === "mod" ? ' class="nav-active" aria-current="page"' : ""}>Mod</a>` +
     navDeliveryIconsHtml("d") +
     "</span>";
 }
