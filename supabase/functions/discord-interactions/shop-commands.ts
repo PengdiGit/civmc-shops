@@ -530,10 +530,12 @@ export async function registerShopCommands(admin: Admin) {
       dm_permission: command.dm_permission,
       default_member_permissions: command.default_member_permissions,
     }));
+    // Shop commands are global so servers and DMs each show one copy.
+    // Guild copies would appear a second time next to the global commands.
     const put = await fetch(`https://discord.com/api/v10/applications/${appId}/guilds/${guildId}/commands`, {
       method: "PUT",
       headers,
-      body: JSON.stringify([...SHOP_COMMANDS, ...kept]),
+      body: JSON.stringify(kept),
     });
     if (!put.ok) throw new Error(`Guild ${guildId} register failed: ${put.status} ${await put.text()}`);
     keptByGuild[guildId] = kept.map((command: { name?: string }) => String(command.name));
