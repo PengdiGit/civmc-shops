@@ -418,7 +418,7 @@ function listingEmbed(listing: Record<string, unknown>, shop?: Record<string, un
     listing.group_name ? `Group: ${plainText(listing.group_name)}` : "",
   ].filter(Boolean);
   return civEmbed(
-    `${plainText(listing.sell_item) || "Listing"} · ${listing.id}`,
+    `${plainText(listing.sell_item) || "Listing"}`,
     `${tradeLine(listing)}\n${stockText(listing)} · ${plainText(shopRow.name) || "Shop"}${shopRow.city ? ` · ${plainText(shopRow.city)}` : ""}${extras.length ? `\n${extras.join("\n")}` : ""}\n[Open listing](${listingUrl(shopRow, listing.id)})`,
     listingUrl(shopRow, listing.id),
     [],
@@ -516,7 +516,223 @@ function marketSideLine(label: string, rate: Record<string, unknown> | undefined
   return `${label}  **${marketRate(rate.median)}**${range} · ${shops} shop${shops === 1 ? "" : "s"}`;
 }
 
-function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessionId: string, item: string) {
+const ENCHANT_ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+
+type EnchantMode = { id: string; label: string; required: Array<{ name: string; level: number }>; forbidden: string[] };
+
+function enchantMode(id: string, label: string, required: Array<{ name: string; level: number }>, forbidden: string[]): EnchantMode {
+  return { id, label, required, forbidden };
+}
+
+function isEnchantableItem(name: string) {
+  const n = name.toLowerCase().trim();
+  if (!n || /\bbundle\b/.test(n)) return false;
+  if (n === "enchanted book" || n === "book") return true;
+  if (/\b(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)\b/.test(n)) return true;
+  return /^(bow|crossbow|trident|mace|shield|elytra|fishing rod|shears|flint and steel|carrot on a stick|warped fungus on a stick|brush|turtle shell)$/.test(n);
+}
+
+function itemEnchantKind(itemName: string) {
+  const n = itemName.toLowerCase().trim();
+  if (!n || !isEnchantableItem(n)) return null;
+  if (/\bhelmet\b/.test(n) || n === "turtle shell") return "helmet";
+  if (/\bchestplate\b/.test(n)) return "chestplate";
+  if (/\bleggings\b/.test(n)) return "leggings";
+  if (/\bboots\b/.test(n)) return "boots";
+  if (/\bsword\b/.test(n)) return "sword";
+  if (/\bpickaxe\b/.test(n)) return "pickaxe";
+  if (/\bshovel\b/.test(n)) return "shovel";
+  if (/\bhoe\b/.test(n)) return "hoe";
+  if (/\baxe\b/.test(n)) return "axe";
+  if (n === "bow") return "bow";
+  if (n === "crossbow") return "crossbow";
+  if (n === "trident") return "trident";
+  if (n === "mace") return "mace";
+  if (n === "shield") return "shield";
+  if (n === "elytra") return "elytra";
+  if (n === "fishing rod") return "fishing_rod";
+  if (n === "shears") return "shears";
+  if (n === "enchanted book" || n === "book") return "book";
+  return "other";
+}
+
+function marketEnchantModes(itemName: string): EnchantMode[] {
+  const kind = itemEnchantKind(itemName);
+  if (!kind || kind === "book") return [];
+  const plain = enchantMode("plain", "Unenchanted", [], []);
+  const noMend = ["mending"];
+  const armorNo = ["mending", "thorns"];
+  if (kind === "helmet") return [plain, enchantMode("max", "Max enchants", [{ name: "protection", level: 4 }, { name: "unbreaking", level: 3 }, { name: "respiration", level: 3 }, { name: "aqua affinity", level: 1 }], armorNo)];
+  if (kind === "chestplate") return [plain, enchantMode("max", "Max enchants", [{ name: "protection", level: 4 }, { name: "unbreaking", level: 3 }], armorNo)];
+  if (kind === "leggings") return [plain, enchantMode("max", "Max enchants", [{ name: "protection", level: 4 }, { name: "unbreaking", level: 3 }], [...armorNo, "swift sneak"])];
+  if (kind === "boots") return [plain, enchantMode("max", "Max enchants", [{ name: "protection", level: 4 }, { name: "unbreaking", level: 3 }, { name: "feather falling", level: 4 }, { name: "depth strider", level: 3 }], [...armorNo, "frost walker", "soul speed"])];
+  if (kind === "sword") {
+    const swordMax = [{ name: "sharpness", level: 5 }, { name: "unbreaking", level: 3 }, { name: "looting", level: 3 }, { name: "sweeping edge", level: 3 }, { name: "fire aspect", level: 2 }];
+    return [plain, enchantMode("max", "Max (no KB)", swordMax, [...noMend, "knockback"]), enchantMode("kb", "Max + Knockback", [...swordMax, { name: "knockback", level: 2 }], noMend)];
+  }
+  if (kind === "pickaxe") {
+    const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
+    const debris = [{ name: "efficiency", level: 3 }, { name: "unbreaking", level: 3 }];
+    return [
+      plain,
+      enchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]),
+      enchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]),
+      enchantMode("debris", "Debris miner", debris, [...noMend, "fortune", "silk touch"]),
+      enchantMode("debris_silk", "Debris + Silk", [...debris, { name: "silk touch", level: 1 }], [...noMend, "fortune"]),
+      enchantMode("debris_fortune", "Debris + Fortune", [...debris, { name: "fortune", level: 3 }], [...noMend, "silk touch"]),
+    ];
+  }
+  if (kind === "shovel") {
+    const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
+    return [plain, enchantMode("max", "Max (no silk/fortune)", tools, [...noMend, "silk touch", "fortune"]), enchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]), enchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"])];
+  }
+  if (kind === "hoe") return [plain, enchantMode("fortune", "Max + Fortune", [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }, { name: "fortune", level: 3 }], noMend)];
+  if (kind === "axe") {
+    const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
+    return [plain, enchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]), enchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"])];
+  }
+  if (kind === "bow") return [plain, enchantMode("max", "Max enchants", [{ name: "power", level: 5 }, { name: "unbreaking", level: 3 }, { name: "punch", level: 2 }, { name: "flame", level: 1 }, { name: "infinity", level: 1 }], noMend)];
+  if (kind === "crossbow") {
+    const base = [{ name: "quick charge", level: 3 }, { name: "unbreaking", level: 3 }];
+    return [plain, enchantMode("multishot", "Max + Multishot", [...base, { name: "multishot", level: 1 }], [...noMend, "piercing"]), enchantMode("piercing", "Max + Piercing", [...base, { name: "piercing", level: 4 }], [...noMend, "multishot"])];
+  }
+  if (kind === "trident") {
+    const base = [{ name: "impaling", level: 5 }, { name: "unbreaking", level: 3 }];
+    return [plain, enchantMode("loyalty", "Max + Loyalty", [...base, { name: "loyalty", level: 3 }, { name: "channeling", level: 1 }], [...noMend, "riptide"]), enchantMode("riptide", "Max + Riptide", [...base, { name: "riptide", level: 3 }], [...noMend, "loyalty", "channeling"])];
+  }
+  if (kind === "mace") {
+    const base = [{ name: "unbreaking", level: 3 }, { name: "wind burst", level: 3 }];
+    return [plain, enchantMode("density", "Max + Density", [...base, { name: "density", level: 5 }], [...noMend, "breach"]), enchantMode("breach", "Max + Breach", [...base, { name: "breach", level: 4 }], [...noMend, "density"])];
+  }
+  if (kind === "elytra" || kind === "shield") return [plain, enchantMode("max", "Max enchants", [{ name: "unbreaking", level: 3 }], noMend)];
+  if (kind === "fishing_rod") return [plain, enchantMode("max", "Max enchants", [{ name: "luck of the sea", level: 3 }, { name: "lure", level: 3 }, { name: "unbreaking", level: 3 }], noMend)];
+  if (kind === "shears") return [plain, enchantMode("max", "Max enchants", [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }], noMend)];
+  return [plain, enchantMode("max", "Max enchants", [{ name: "unbreaking", level: 3 }], noMend)];
+}
+
+function parseEnchantEntry(token: string) {
+  const t = token.trim().replace(/\s+/g, " ");
+  if (!t) return null;
+  const match = t.match(/^(.*?)(?:\s+(?:([ivxlcdm]+)|(\d+)))$/i);
+  if (match) {
+    const name = match[1].trim().toLowerCase();
+    if (!name) return null;
+    const level = match[3] ? parseInt(match[3], 10) || 1 : ENCHANT_ROMAN[String(match[2] || "").toLowerCase()] || 1;
+    return { name, level };
+  }
+  return { name: t.toLowerCase(), level: 1 };
+}
+
+function listingEnchantMap(raw: unknown) {
+  const map = new Map<string, number>();
+  for (const token of String(raw || "").split(/\s*,\s*/)) {
+    const entry = parseEnchantEntry(token);
+    if (!entry) continue;
+    map.set(entry.name, Math.max(map.get(entry.name) || 0, entry.level));
+  }
+  return map;
+}
+
+function listingMatchesMode(listing: Record<string, unknown>, mode: EnchantMode) {
+  const enchants = String(listing.enchants || "").trim();
+  if (mode.id === "plain") return !enchants;
+  const map = listingEnchantMap(enchants);
+  if (!mode.required.every((req) => (map.get(req.name) || 0) >= req.level)) return false;
+  return !mode.forbidden.some((name) => map.has(name));
+}
+
+function resolveEnchantMode(item: string, raw: string) {
+  const modes = marketEnchantModes(item);
+  if (!modes.length) return { error: `${item} has no enchant filters.`, mode: null as EnchantMode | null, modes };
+  const text = raw.trim().toLowerCase();
+  if (!text || text === "plain" || text === "unenchanted" || text === "none") return { error: "", mode: modes[0], modes };
+  const exact = modes.find((mode) => mode.id === text || mode.label.toLowerCase() === text);
+  if (exact) return { error: "", mode: exact, modes };
+  const partial = modes.filter((mode) => mode.label.toLowerCase().includes(text) || mode.id.replace(/_/g, " ").includes(text));
+  if (partial.length === 1) return { error: "", mode: partial[0], modes };
+  return { error: `Which enchants? ${modes.map((mode) => mode.label).join(", ")}`, mode: null, modes };
+}
+
+function unitMult(unit: unknown) {
+  const key = String(unit || "").toLowerCase();
+  if (key === "ci") return 64;
+  if (key === "cs") return 4096;
+  return 1;
+}
+
+function quantile(sorted: number[], q: number) {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+function ratesFromListings(listings: Array<Record<string, unknown>>) {
+  const per = new Map<string, number[]>();
+  const push = (item: string, side: string, shop: string, rate: number) => {
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    const key = `${item}|${side}|${shop}`;
+    per.set(key, [...(per.get(key) || []), rate]);
+  };
+  for (const listing of listings) {
+    const sellItem = String(listing.sell_item || "");
+    const wantItem = String(listing.want_item || "");
+    if (/\bbundle\b/i.test(sellItem) || /\bbundle\b/i.test(wantItem)) continue;
+    const shop = String(listing.shop_id || "");
+    if (wantItem === "diamond" && sellItem !== "diamond") {
+      push(sellItem, "sell", shop, (Number(listing.want_amount) * unitMult(listing.want_unit)) / (Number(listing.sell_amount) * unitMult(listing.sell_unit)));
+    }
+    if (sellItem === "diamond" && wantItem !== "diamond") {
+      push(wantItem, "buy", shop, (Number(listing.sell_amount) * unitMult(listing.sell_unit)) / (Number(listing.want_amount) * unitMult(listing.want_unit)));
+    }
+  }
+  const groups = new Map<string, { item: string; side: string; values: number[] }>();
+  for (const [key, rates] of per) {
+    const [item, side] = key.split("|");
+    const groupKey = `${item}|${side}`;
+    const group = groups.get(groupKey) || { item, side, values: [] };
+    const sorted = rates.slice().sort((a, b) => a - b);
+    const mid = quantile(sorted, 0.5);
+    if (mid != null) group.values.push(mid);
+    groups.set(groupKey, group);
+  }
+  return [...groups.values()].map((group) => {
+    const values = group.values.slice().sort((a, b) => a - b);
+    const q1 = quantile(values, 0.25) || 0;
+    const med = quantile(values, 0.5) || 0;
+    const q3 = quantile(values, 0.75) || 0;
+    const spread = Math.max(1.5 * (q3 - q1), 0.3 * med);
+    const kept = values.filter((value) => value >= q1 - spread && value <= q3 + spread);
+    return { item: group.item, side: group.side, median: quantile(kept, 0.5), low: kept[0], high: kept[kept.length - 1], n: kept.length, outliers: values.length - kept.length };
+  });
+}
+
+async function enchantedMarketRows(admin: Admin, item: string, mode: EnchantMode) {
+  const exact = item.replace(/[%_,]/g, "");
+  const [{ data: listings }, { data: shops }, { data: unknown }] = await Promise.all([
+    admin.from("listings").select("shop_id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, in_stock, timed_out, enchants").eq("timed_out", false).eq("in_stock", true).or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(400),
+    admin.from("shops").select("id, archived, timed_out, is_open, owner_id, profiles!shops_owner_id_fkey(timed_out)").eq("archived", false).eq("timed_out", false).eq("is_open", true),
+    admin.from("unknown_listings").select("id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, in_stock, enchants").or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(200),
+  ]);
+  const open = new Set((shops || []).filter((shop) => {
+    const owner = shopOwner(shop as Record<string, unknown>);
+    return !owner?.timed_out;
+  }).map((shop) => String(shop.id)));
+  const live = (listings || []).filter((listing) => open.has(String(listing.shop_id)) && listingMatchesMode(listing as Record<string, unknown>, mode));
+  const scanned = (unknown || []).filter((listing) => listing.in_stock !== false && listingMatchesMode(listing as Record<string, unknown>, mode)).map((listing) => ({ ...listing, shop_id: `unk:${listing.id}` }));
+  return ratesFromListings([...(live as Array<Record<string, unknown>>), ...scanned]);
+}
+
+function marketFocusItem(rows: Array<Record<string, unknown>>, item: string) {
+  const names = [...new Set(groupedMarket(rows).map((entry) => String(entry.item || "").trim()).filter(Boolean))];
+  if (names.length === 1) return names[0];
+  const text = item.trim();
+  if (!names.length && marketEnchantModes(text).length) return text;
+  return "";
+}
+
+function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessionId: string, item: string, enchant = "") {
   const list = groupedMarket(rows);
   const size = 8;
   const pages = Math.max(1, Math.ceil(list.length / size));
@@ -527,17 +743,35 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
     const buy = entry.buy as Record<string, unknown> | undefined;
     return `**${plainText(entry.item) || "Item"}**\n${marketSideLine("Sell", sell)}\n${marketSideLine("Buy", buy)}`;
   });
-  const only = list.length === 1 ? String(list[0].item) : "";
+  const only = marketFocusItem(rows, item);
+  const modes = only ? marketEnchantModes(only) : [];
+  const mode = modes.find((entry) => entry.id === enchant) || modes[0];
+  const enchantLabel = mode && mode.id !== "plain" ? mode.label : only && modes.length ? "Unenchanted" : "";
   const embed = civEmbed(
-    item ? `Market · ${plainText(item)}` : "Market",
+    item || only ? `Market · ${plainText(only || item)}${enchantLabel ? ` · ${enchantLabel}` : ""}` : "Market",
     slice.length
-      ? `Diamonds per item · ${list.length} item${list.length === 1 ? "" : "s"} · page ${current + 1} of ${pages}\n\n${lines.join("\n\n")}`
-      : `No market rate for ${item || "that item"}.`,
+      ? `Diamonds per item · ${enchantLabel || "unenchanted"} · ${list.length} item${list.length === 1 ? "" : "s"} · page ${current + 1} of ${pages}\n\n${lines.join("\n\n")}`
+      : `No market rate for ${only || item || "that item"}${enchantLabel ? ` · ${enchantLabel}` : ""}.`,
     site("/market/"),
     [],
     { thumbnail: itemImage(only || "diamond"), footer: "Sell is what shops charge. Buy is what shops pay." },
   );
   const components = pager(sessionId, current, pages, [linkButton("Market", site("/market/"))]);
+  if (modes.length) {
+    const buttons = modes.map((entry) => button(`me:${sessionId}:${entry.id}`, entry.label.slice(0, 80), entry.id === (mode?.id || "plain") ? 1 : 2));
+    for (let i = 0; i < buttons.length; i += 5) components.push(row(buttons.slice(i, i + 5)));
+  }
+  if (slice.length && !only) {
+    components.push(row([{
+      type: 3,
+      custom_id: `mi:${sessionId}`,
+      placeholder: "Open an item and its enchants",
+      options: slice.map((entry) => ({
+        label: (plainText(entry.item) || "item").slice(0, 100),
+        value: String(entry.item).slice(0, 100),
+      })),
+    }]));
+  }
   if (slice.length) {
     components.push(row([{
       type: 3,
@@ -554,6 +788,23 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
     }]));
   }
   return { embed, components };
+}
+
+async function loadMarket(admin: Admin, item: string, enchant: string) {
+  const text = item.trim();
+  const enchantText = enchant.trim();
+  if (!enchantText || /^(plain|unenchanted|none)$/i.test(enchantText)) {
+    const { data, error } = await admin.rpc("market_now", { include_unknown: true });
+    if (error) throw new Error(error.message);
+    const rows = (data || []).filter((row: { item?: string }) => !text || String(row.item || "").toLowerCase().includes(text.toLowerCase()));
+    return { rows, item: text, enchant: "plain", error: "" };
+  }
+  if (!text) return { rows: [], item: text, enchant: enchantText, error: "Choose an item before filtering enchants." };
+  const resolved = resolveEnchantMode(text, enchantText);
+  if (!resolved.mode) return { rows: [], item: text, enchant: enchantText, error: resolved.error };
+  if (resolved.mode.id === "plain") return loadMarket(admin, text, "");
+  const rows = await enchantedMarketRows(admin, text, resolved.mode);
+  return { rows, item: text, enchant: resolved.mode.id, error: "" };
 }
 
 function renderOrders(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
@@ -917,6 +1168,7 @@ const SHOP_COMMANDS = [
   ] },
   { name: "market", description: "Market rate for an item", type: 1, options: [
     { type: 3, name: "item", description: "Item name", autocomplete: true },
+    { type: 3, name: "enchants", description: "Enchant filter, such as fortune or unenchanted", autocomplete: true },
   ] },
   { name: "account", description: "Your linked CivShops account", type: 1 },
   { name: "wallet", description: "Your CivShops wallet balance, requests, and history", type: 1 },
@@ -1038,6 +1290,11 @@ export async function handleShopAutocomplete(admin: Admin, body: Record<string, 
         if (row.want_item) names.add(row.want_item);
       }
       choices = [...names].slice(0, 25).map((name) => ({ name: name.slice(0, 100), value: name.slice(0, 100) }));
+    } else if (focused?.name === "enchants") {
+      const item = String(option(body, "item") || "");
+      const modes = marketEnchantModes(item);
+      const q = String(focused.value || "").toLowerCase();
+      choices = modes.filter((mode) => !q || mode.label.toLowerCase().includes(q) || mode.id.includes(q)).slice(0, 25).map((mode) => ({ name: mode.label, value: mode.id }));
     } else if (focused?.name === "listing") {
       let query = admin.from("listings").select("id, sell_item, sell_amount, want_amount, want_item, shops(name)").eq("timed_out", false).eq("in_stock", true).limit(25);
       if (/^\d+$/.test(q)) query = query.eq("id", Number(q));
@@ -1095,13 +1352,11 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       return show(rendered);
     }
     if (name === "market") {
-      const item = String(option(body, "item") || "");
-      const { data, error } = await admin.rpc("market_now", { include_unknown: true });
-      if (error) throw new Error(error.message);
-      const rows = (data || []).filter((row: { item?: string }) => !item || String(row.item || "").toLowerCase().includes(item.toLowerCase()));
-      const sessionId = await putSession(admin, discordId, { kind: "market", rows, item });
-      const rendered = renderMarket(rows, 0, sessionId, item);
-      return show(rendered);
+      const loaded = await loadMarket(admin, String(option(body, "item") || ""), String(option(body, "enchants") || ""));
+      if (loaded.error) return message(loaded.error);
+      const item = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
+      const sessionId = await putSession(admin, discordId, { kind: "market", rows: loaded.rows, item, enchant: loaded.enchant });
+      return show(renderMarket(loaded.rows, 0, sessionId, item, loaded.enchant));
     }
     if (name === "code") {
       const action = String(option(body, "action") || "");
@@ -1244,8 +1499,8 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
       const { data, error } = await admin.rpc("market_now", { include_unknown: true });
       if (error) return message(error.message);
       const rows = data || [];
-      const sessionId = await putSession(admin, discordId, { kind: "market", rows, item: "", panel: true });
-      return show(withPanel(renderMarket(rows, 0, sessionId, ""), true), true);
+      const sessionId = await putSession(admin, discordId, { kind: "market", rows, item: "", enchant: "plain", panel: true });
+      return show(withPanel(renderMarket(rows, 0, sessionId, "", "plain"), true), true);
     }
     const profile = await profileByDiscord(admin, discordId);
     if (dest === "account") {
@@ -1290,7 +1545,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     const page = Number(pageRaw) || 0;
     let rendered;
     if (payload.kind === "shops") rendered = renderShops(payload.rows, page, sessionId);
-    else if (payload.kind === "market") rendered = renderMarket(payload.rows, page, sessionId, payload.item);
+    else if (payload.kind === "market") rendered = renderMarket(payload.rows, page, sessionId, payload.item, payload.enchant);
     else if (payload.kind === "orders") rendered = renderOrders(payload.rows, page, sessionId);
     else rendered = renderListings(payload.title || payload.shop?.name || "Listings", payload.rows, page, sessionId, payload.shop, payload.back);
     return show(withPanel(rendered, !!payload.panel), true);
@@ -1325,6 +1580,27 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
       : renderShops(session.payload.rows, page, sessionId);
     return show(withPanel(rendered, !!session.payload.panel), true);
   }
+  if (type === 3 && customId.startsWith("mi:")) {
+    const session = await readSession(admin, customId.slice(3), discordId);
+    if (!session || (session as { forbidden?: boolean }).forbidden) return message("That market page expired. Run /market again.");
+    const values = ((body.data as { values?: string[] })?.values) || [];
+    const loaded = await loadMarket(admin, String(values[0] || ""), "plain");
+    if (loaded.error) return message(loaded.error);
+    const item = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
+    const next = await putSession(admin, discordId, { kind: "market", rows: loaded.rows, item, enchant: "plain", panel: !!session.payload.panel, back: { sessionId: customId.slice(3), page: 0 } });
+    return show(withPanel(renderMarket(loaded.rows, 0, next, item, "plain"), !!session.payload.panel), true);
+  }
+  if (type === 3 && customId.startsWith("me:")) {
+    const [, sessionId, modeId] = customId.split(":");
+    const session = await readSession(admin, sessionId, discordId);
+    if (!session || (session as { forbidden?: boolean }).forbidden) return message("That market page expired. Run /market again.");
+    const item = marketFocusItem(session.payload.rows || [], String(session.payload.item || "")) || String(session.payload.item || "");
+    const loaded = await loadMarket(admin, item, modeId || "plain");
+    if (loaded.error) return message(loaded.error);
+    const shown = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
+    await admin.from("discord_interaction_sessions").update({ payload: { ...session.payload, rows: loaded.rows, item: shown, enchant: loaded.enchant } }).eq("id", sessionId);
+    return show(withPanel(renderMarket(loaded.rows, 0, sessionId, shown, loaded.enchant), !!session.payload.panel), true);
+  }
   if (type === 3 && customId.startsWith("ms:")) {
     const [, sessionId] = customId.split(":");
     const session = await readSession(admin, sessionId, discordId);
@@ -1334,8 +1610,9 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     const exact = String(item || "").replace(/[%_,]/g, "");
     const { data, error } = await admin.from("listings").select(`${LISTING_FIELDS}, shops(id, name, city, archived, timed_out, icon_item, icon_path, is_open)`).eq("timed_out", false).eq("in_stock", true).or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(40);
     if (error) return message(error.message);
-    const rows = (data || []).map((row) => withShop(row as Record<string, unknown>)).filter((row): row is Record<string, unknown> => !!row && !!row.shops && !(row.shops as { archived?: boolean }).archived && !(row.shops as { timed_out?: boolean }).timed_out);
-    const title = `Shops for ${item}`;
+    const mode = marketEnchantModes(exact).find((entry) => entry.id === String(session.payload.enchant || "plain"));
+    const rows = (data || []).map((row) => withShop(row as Record<string, unknown>)).filter((row): row is Record<string, unknown> => !!row && !!row.shops && !(row.shops as { archived?: boolean }).archived && !(row.shops as { timed_out?: boolean }).timed_out && (!mode || listingMatchesMode(row, mode)));
+    const title = mode && mode.id !== "plain" ? `Shops for ${item} · ${mode.label}` : `Shops for ${item}`;
     const listSession = await putSession(admin, discordId, { kind: "listings", rows, title, panel: !!session.payload.panel, back: { sessionId, page: 0 } });
     return show(withPanel(renderListings(title, rows, 0, listSession, undefined, { sessionId, page: 0 }), !!session.payload.panel), true);
   }
