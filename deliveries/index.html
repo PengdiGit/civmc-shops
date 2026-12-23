@@ -214,7 +214,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=87"></script>
+<script src="../app.js?v=88"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -234,7 +234,7 @@ function stopLiveRefresh() {
 function diaPay(amount) {
   if (typeof diamondPayHtml === "function") return diamondPayHtml(amount);
   const n = Number(amount);
-  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  const s = Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(amount ?? "");
   return `<span class="itemline">${typeof itemIcon === "function" ? itemIcon("diamond", false) : ""}${esc(s)}d</span>`;
 }
 
@@ -538,7 +538,8 @@ function paintJobCard(d, opts) {
         <p class="meta">${routeLine}</p>
         ${courierView ? `<p class="meta">Pickup ${pickupText}</p>` : ""}
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
-        ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>` : ""}
+        ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>
+        <p class="meta">PFA delivery cut ${diaPay(d.pfa_fee || 0)} · PFA order cut ${diaPay(d.pfa_order_cut || 0)}</p>` : `<p class="meta">PFA delivery cut ${diaPay(d.pfa_fee || 0)} · PFA order cut ${diaPay(d.pfa_order_cut || 0)}</p>`}
       </div>
     </a>
     <div class="del-card-actions">${shopLink}${actions || ""}</div>
@@ -685,6 +686,8 @@ function paintDetail(d) {
       ${routeBlock}
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
+      <dt>PFA delivery cut</dt><dd>${diaPay(d.pfa_fee || 0)}</dd>
+      <dt>PFA order cut</dt><dd>${diaPay(d.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></dd>
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
@@ -986,6 +989,8 @@ function quoteBreakdownHtml(q) {
     <p class="meta" style="margin:0">Distance: ${esc(String(q.blocks))} blocks</p>
     ${q.item_cost ? `<p class="meta" style="margin:4px 0 0">Item cost: ${diaPay(q.item_cost)}</p>` : ""}
     <p class="meta" style="margin:4px 0 0">Delivery: ${diaPay(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA · max 25◆)</span></p>
+    <p class="meta" style="margin:4px 0 0">PFA delivery cut: ${diaPay(q.pfa_fee || 0)}</p>
+    <p class="meta" style="margin:4px 0 0">PFA order cut: ${diaPay(q.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
     <p style="margin:12px 0 0;font-size:1.15rem"><strong>Total: ${diaPay(q.total_charged)}</strong></p>
   </div>`;
 }

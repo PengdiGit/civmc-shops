@@ -3364,15 +3364,45 @@ Deno.serve(async (req) => {
             .order("created_at", { ascending: false })
             .limit(20),
         ]);
-        const history = (txRes.data || []).map((t) => ({
-          id: t.id,
-          amount: Number(t.amount),
-          direction: t.to_account_id === acc ? "in" : "out",
-          kind: t.kind,
-          memo: t.memo,
-          delivery_id: t.delivery_id,
-          created_at: t.created_at,
-        }));
+        const deliveryIds = [...new Set((txRes.data || []).map((t) => t.delivery_id).filter(Boolean))];
+        const feeByDelivery = new Map<string, {
+          item_cost: number;
+          delivery_fee: number;
+          pfa_delivery_cut: number;
+          pfa_order_cut: number;
+        }>();
+        if (deliveryIds.length) {
+          const { data: feeRows } = await admin
+            .from("deliveries")
+            .select("id, item_cost, fulfilled_item_cost, total_charged, pfa_fee, pfa_order_cut")
+            .in("id", deliveryIds);
+          for (const row of feeRows || []) {
+            const item = Number(row.fulfilled_item_cost ?? row.item_cost) || 0;
+            const charged = Number(row.total_charged) || 0;
+            feeByDelivery.set(String(row.id), {
+              item_cost: round4(item),
+              delivery_fee: round4(Math.max(0, charged - (Number(row.item_cost) || 0))),
+              pfa_delivery_cut: round4(Number(row.pfa_fee) || 0),
+              pfa_order_cut: round4(Number(row.pfa_order_cut) || 0),
+            });
+          }
+        }
+        const history = (txRes.data || []).map((t) => {
+          const fees = t.delivery_id ? feeByDelivery.get(String(t.delivery_id)) : null;
+          return {
+            id: t.id,
+            amount: Number(t.amount),
+            direction: t.to_account_id === acc ? "in" : "out",
+            kind: t.kind,
+            memo: t.memo,
+            delivery_id: t.delivery_id,
+            created_at: t.created_at,
+            item_cost: fees ? fees.item_cost : null,
+            delivery_fee: fees ? fees.delivery_fee : null,
+            pfa_delivery_cut: fees ? fees.pfa_delivery_cut : null,
+            pfa_order_cut: fees ? fees.pfa_order_cut : null,
+          };
+        });
         const { data: walletPrefs } = await admin
           .from("wallet_settings")
           .select("mb_sort_code")
