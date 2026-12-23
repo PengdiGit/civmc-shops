@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My shops - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
 </head>
 <body class="dash-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero">
     <span class="page-eyebrow">Workshop</span>
     <h1>My shops <span class="owner-alert-badge" id="alert-badge" hidden></span></h1>
@@ -16,10 +19,60 @@
   </header>
   <div id="verify"></div>
   <div id="owner-alerts" class="owner-alerts" hidden></div>
-  <div id="notifications" class="owner-alerts dash-notifications" hidden></div>
+
+  <div class="panel" id="owner-global-prefs" style="margin:14px 0 18px" hidden>
+    <h2 style="margin-top:0;font-size:1.15rem">Shop settings</h2>
+    <p class="meta" style="margin:0 0 14px">These apply to every shop you own.</p>
+    <div id="auto-stock-all-wrap" hidden style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--line)">
+      <label class="settings-toggle" style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" id="auto-stock-all">
+        <span><strong>Auto stock updates</strong> — apply to every shop you own</span>
+      </label>
+      <p class="meta" style="margin:6px 0 0">When on, the mod updates stock for all your shops near you.</p>
+    </div>
+    <div id="self-delivery-wrap" hidden>
+      <label class="settings-toggle" style="display:flex;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" id="self-delivery-enabled">
+        <span><strong>Deliver my store orders myself</strong></span>
+      </label>
+      <p class="meta" style="margin:6px 0 12px">You get a Discord ping and the job on the courier board. Default window is 48 hours (buyer can offer more).</p>
+      <div id="self-delivery-pricing" hidden>
+        <p style="margin:0 0 8px;font-weight:600">Delivery fee</p>
+        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="free"> Free (0◆)
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="flat"> Flat fee
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="radio" name="sd-mode" value="formula" checked> Formula %
+          </label>
+        </div>
+        <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
+          <label id="sd-flat-wrap" hidden>Flat fee (◆)
+            <input type="number" id="sd-flat" min="0" step="0.01" value="0" style="width:100px">
+          </label>
+          <label id="sd-pct-wrap">Formula % of usual courier pay
+            <input type="number" id="sd-pct" min="0" max="500" step="1" value="100" style="width:100px">
+          </label>
+        </div>
+        <p class="meta" style="margin:8px 0 0">Formula uses the normal distance + base pay, multiplied by your %. 100% = standard rate.</p>
+        <label style="display:block;margin-top:12px">Minimum cost for delivery (◆)
+          <input type="number" id="sd-min" min="0" step="0.01" value="0" style="width:120px">
+        </label>
+        <p class="meta" style="margin:6px 0 0">Orders under this amount are delivered by a courier instead of you. 0 means you deliver every order.</p>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="primary small" id="save-self-delivery">Save delivery settings</button>
+        <span class="msg" id="self-delivery-msg" style="margin:0"></span>
+      </div>
+    </div>
+  </div>
 
   <div class="dash-new-shop-bar">
     <button type="button" class="dash-new-shop-toggle" id="toggle-new-shop" data-ico="plus">New shop</button>
+    <a class="small" id="import-shop-link" href="../import/" title="Upload a file made with the Gemini helper to create a shop and all its listings at once" style="margin-left:8px">Import from file</a>
   </div>
   <div class="dash-new-shop-wrap" id="newshop-wrap" hidden>
   <h2>New shop</h2>
@@ -48,7 +101,7 @@
     <div class="row">
       <span id="s-iconprev"></span>
       <button type="button" id="s-pick-icon">Use an item as the icon</button>
-      <input type="file" id="s-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" id="s-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       <button type="button" id="s-clear-icon" data-ico="x" title="Clear icon" aria-label="Clear icon" hidden></button>
     </div>
     <p class="meta" style="margin:4px 0 0">Upload overrides the item icon. Default is a chest.</p>
@@ -71,7 +124,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=86"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -81,7 +134,6 @@ let openSaleForms = new Set();      // shop ids with start-sale form expanded
 let lastField = null;               // last colour-code text box you clicked in
 let marketByItem = {};              // for owner price alerts
 let ownerAlertList = [];
-let myNotifications = [];
 let dashDirty = false;              // unsaved listing / shop-detail edits
 const msg = document.getElementById("msg");
 
@@ -137,7 +189,9 @@ async function loadMarketForAlerts() {
   } catch (e) {}
 }
 
+let lastAlertShops = [];
 function paintOwnerAlerts(shops) {
+  lastAlertShops = shops;
   const box = document.getElementById("owner-alerts");
   const badge = document.getElementById("alert-badge");
   if (!alertsEnabled(me && me.profile)) {
@@ -159,54 +213,25 @@ function paintOwnerAlerts(shops) {
   box.hidden = false;
   const kindTag = k => k === "stale" ? "warn" : k === "overprice" ? "bad" : "warn";
   const kindLabel = k => k === "stale" ? "stale" : k === "overprice" ? "price" : "restock";
+  const ALERT_PREVIEW = 3;
+  const shown = alertsExpanded ? ownerAlertList : ownerAlertList.slice(0, ALERT_PREVIEW);
   box.innerHTML = `<div class="owner-alerts-head"><b>Owner alerts</b>
     <span class="meta">${ownerAlertList.length} need attention</span>
-    <a class="small" href="../settings/">Settings</a></div>` +
-    ownerAlertList.map((a, i) => `<div class="owner-alert" data-alert="${i}">
+    <span class="owner-alerts-actions">
+      <button type="button" class="small" data-act="ignore-all-alerts" title="Ignore every alert below">Ignore all</button>
+      <a class="small" href="../settings/">Settings</a>
+    </span></div>` +
+    shown.map((a, i) => `<div class="owner-alert" data-alert="${i}">
       <span class="tag ${kindTag(a.kind)}">${kindLabel(a.kind)}</span>
       <span class="owner-alert-body"><a href="${shopPath(a.shop, { listing: a.listing.id })}">${esc(a.shop.name)}</a>
         \u00b7 ${esc(a.text)}</span>
       <button type="button" class="small" data-act="ignore-alert" data-i="${i}">Ignore</button>
-    </div>`).join("");
+    </div>`).join("") +
+    (ownerAlertList.length > ALERT_PREVIEW
+      ? `<button type="button" class="small owner-alerts-toggle" data-act="toggle-alerts">${alertsExpanded ? "Show fewer" : "Show all " + ownerAlertList.length}</button>`
+      : "");
 }
-
-async function paintNotifications() {
-  const box = document.getElementById("notifications");
-  if (!box || !me) return;
-  const { data } = await loadMyNotifications(me.session.user.id, 30);
-  myNotifications = data || [];
-  const invites = myNotifications.filter(n => n.type === "sale_invite" && !n.read_at);
-  const others = myNotifications.filter(n => !n.read_at && n.type !== "sale_invite");
-  if (!invites.length && !others.length) {
-    box.hidden = true;
-    box.innerHTML = "";
-    return;
-  }
-  box.hidden = false;
-  let html = `<div class="owner-alerts-head"><b>Notifications</b>
-    <span class="meta">${invites.length + others.length} unread</span></div>`;
-  invites.forEach(n => {
-    const p = n.payload || {};
-    const scope = p.scope === "nation" ? ("nation " + (p.nation || "?")) : "server-wide";
-    const pct = p.percent_off != null ? (p.percent_off + "% off") : (p.label || "sale");
-    html += `<div class="owner-alert" data-note="${n.id}">
-      <span class="tag sale">sale</span>
-      <span class="owner-alert-body"><b>${esc(p.name || "Sale")}</b> (${esc(scope)}, ${esc(String(pct))})  - 
-        There is a sale happening, want to participate?</span>
-      <button type="button" class="small primary" data-act="sale-yes" data-note="${n.id}">Yes</button>
-      <button type="button" class="small" data-act="sale-no" data-note="${n.id}">No</button>
-    </div>`;
-  });
-  others.forEach(n => {
-    html += `<div class="owner-alert" data-note="${n.id}">
-      <span class="tag">${esc(n.type)}</span>
-      <span class="owner-alert-body">${esc(JSON.stringify(n.payload || {}))}</span>
-      <button type="button" class="small" data-act="note-read" data-note="${n.id}">Dismiss</button>
-    </div>`;
-  });
-  box.innerHTML = html;
-  if (location.hash === "#notifications") box.scrollIntoView({ block: "start" });
-}
+let alertsExpanded = false;
 
 function salePanelHtml(s) {
   if (shopSaleActive(s)) {
@@ -235,6 +260,8 @@ function setNewShopOpen(open) {
   if (!wrap || !toggle) return;
   wrap.hidden = !open;
   toggle.hidden = open;
+  const impLink = document.getElementById("import-shop-link");
+  if (impLink) impLink.hidden = open;
   if (open) {
     const name = document.getElementById("s-name");
     if (name && !name.disabled) name.focus();
@@ -257,8 +284,89 @@ async function load() {
   }
   setupNewShopForm();
   await loadMarketForAlerts();
-  await paintNotifications();
+  await setupOwnerGlobalPrefs();
   render();
+}
+
+function syncSelfDeliveryPricingUi() {
+  const mode = (document.querySelector('input[name="sd-mode"]:checked') || {}).value || "formula";
+  document.getElementById("sd-flat-wrap").hidden = mode !== "flat";
+  document.getElementById("sd-pct-wrap").hidden = mode !== "formula";
+  document.getElementById("self-delivery-pricing").hidden =
+    !document.getElementById("self-delivery-enabled").checked;
+}
+
+async function setupOwnerGlobalPrefs() {
+  const wrap = document.getElementById("owner-global-prefs");
+  if (!wrap) return;
+  const profile = me.profile || me;
+  const showAuto = autoStockUi();
+  const showDelivery = typeof canUseDeliveries === "function" && canUseDeliveries(profile);
+  // Always unhide the shell first so a prefs API failure can't leave the whole block invisible.
+  wrap.hidden = !(showAuto || showDelivery);
+  if (wrap.hidden) return;
+
+  if (showAuto) {
+    document.getElementById("auto-stock-all-wrap").hidden = false;
+    const on = profile.auto_stock_all_shops !== false;
+    document.getElementById("auto-stock-all").checked = on;
+    document.getElementById("auto-stock-all").onchange = async (e) => {
+      const enabled = !!e.target.checked;
+      const r = await callFn("deliveries", { action: "set_auto_stock_all", auto_stock_all_shops: enabled });
+      if (!r.ok) {
+        setMsg(msg, r.message, "err");
+        e.target.checked = !enabled;
+        return;
+      }
+      profile.auto_stock_all_shops = enabled;
+      Object.values(shopsData).forEach(s => { s.auto_stock_enabled = enabled; });
+      setMsg(msg, enabled ? "Auto stock on for all your shops." : "Auto stock off for all your shops.", "ok");
+      render();
+    };
+  }
+
+  if (showDelivery) {
+    document.getElementById("self-delivery-wrap").hidden = false;
+    let prefs = {
+      self_delivery_enabled: !!profile.self_delivery_enabled,
+      self_delivery_pricing_mode: profile.self_delivery_pricing_mode || "formula",
+      self_delivery_flat_fee: profile.self_delivery_flat_fee || 0,
+      self_delivery_formula_pct: profile.self_delivery_formula_pct ?? 100,
+      self_delivery_min_cost: profile.self_delivery_min_cost || 0
+    };
+    try {
+      const pr = await callFn("deliveries", { action: "get_owner_delivery_prefs" });
+      if (pr.ok && pr.data && pr.data.prefs) prefs = pr.data.prefs;
+    } catch (_) { /* keep local defaults */ }
+    document.getElementById("self-delivery-enabled").checked = !!prefs.self_delivery_enabled;
+    const mode = prefs.self_delivery_pricing_mode || "formula";
+    const radio = document.querySelector(`input[name="sd-mode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+    document.getElementById("sd-flat").value = String(prefs.self_delivery_flat_fee ?? 0);
+    document.getElementById("sd-pct").value = String(prefs.self_delivery_formula_pct ?? 100);
+    document.getElementById("sd-min").value = String(prefs.self_delivery_min_cost ?? 0);
+    syncSelfDeliveryPricingUi();
+    document.getElementById("self-delivery-enabled").onchange = syncSelfDeliveryPricingUi;
+    document.querySelectorAll('input[name="sd-mode"]').forEach(el => {
+      el.onchange = syncSelfDeliveryPricingUi;
+    });
+    document.getElementById("save-self-delivery").onclick = async () => {
+      const sdMsg = document.getElementById("self-delivery-msg");
+      const modeNow = (document.querySelector('input[name="sd-mode"]:checked') || {}).value || "formula";
+      setMsg(sdMsg, "Saving…");
+      const r = await callFn("deliveries", {
+        action: "set_owner_delivery_prefs",
+        self_delivery_enabled: document.getElementById("self-delivery-enabled").checked,
+        self_delivery_pricing_mode: modeNow,
+        self_delivery_flat_fee: Number(document.getElementById("sd-flat").value) || 0,
+        self_delivery_formula_pct: Number(document.getElementById("sd-pct").value),
+        self_delivery_min_cost: Number(document.getElementById("sd-min").value) || 0
+      });
+      if (!r.ok) { setMsg(sdMsg, r.message, "err"); return; }
+      Object.assign(profile, r.data.prefs || {});
+      setMsg(sdMsg, "Saved.", "ok");
+    };
+  }
 }
 
 function refreshNewIconPrev() {
@@ -335,15 +443,6 @@ function panelHtml(s) {
       <div><label>X</label><input type="number" class="p-x" value="${s.x ?? ""}" style="width:90px"></div>
       <div><label>Z</label><input type="number" class="p-z" value="${s.z ?? ""}" style="width:90px"></div>
     </div>
-    ${autoStockUi() ? `
-    <div class="dash-auto-stock" style="margin-top:10px">
-      <label class="find-filter-check" style="display:flex;align-items:center;gap:8px">
-        <input type="checkbox" class="p-auto-stock" ${s.auto_stock_enabled !== false ? "checked" : ""}>
-        Auto stock updates (CivShops Mod)
-      </label>
-      <p class="meta" style="margin:4px 0 0">When enabled, trades near your shop X/Z update listing stock from the mod. Set shop coordinates below.</p>
-    </div>` : ""}
-
     <label>Fancy name (optional). Minecraft colour codes: <b>&amp;6</b> gold, <b>&amp;l</b> bold, <b>&amp;r</b> reset...</label>
     <div class="palette">${paletteHtml()}</div>
     <input type="text" class="mcfield p-styled" maxlength="120" placeholder="&6&lBob's &r&eBakery" value="${esc(s.styled_name || "")}" style="width:100%">
@@ -360,7 +459,7 @@ function panelHtml(s) {
     <div class="row">
       <span class="p-iconprev">${iconPrev}</span>
       <button type="button" data-act="pick-icon">Use an item as the icon</button>
-      <input type="file" class="p-file" accept="image/png,image/jpeg,image/webp">
+      <input type="file" class="p-file" aria-label="Shop banner image" accept="image/png,image/jpeg,image/webp">
       ${s.icon_path ? iconBtn("trash", { danger: true, title: "Remove uploaded picture", attrs: 'data-act="remove-pic"' }) : ""}
     </div>
     <p class="meta" style="margin:4px 0 0">An uploaded picture is used instead of the item icon. With neither, your shop gets a chest.</p>
@@ -803,6 +902,9 @@ async function render(resetShop) {
           ${s.is_open === false
             ? iconBtn("eye", { primary: true, title: "Open shop", attrs: 'data-act="open-shop"' })
             : iconBtn("eyeOff", { title: "Close shop", attrs: 'data-act="close-shop"' })}
+          ${typeof canUsePostOffices === "function" && canUsePostOffices(me.profile || me)
+            ? `<button type="button" class="small ${s.delivery_opt_in ? "primary" : ""}" data-act="delivery-opt" title="When on, buyers order STORE_DROP (you deposit at a pickup PO). When off, concierge STORE_BUY.">${s.delivery_opt_in ? "Delivery: drop-off" : "Delivery: concierge"}</button>`
+            : ""}
           ${creator ? iconBtn("share", { title: "Copy a 1-hour co-owner invite link", attrs: 'data-act="share-shop"' }) : ""}
           ${creator
             ? iconBtn("trash", { danger: true, title: "Delete shop", attrs: 'data-act="del-shop"' })
@@ -1230,34 +1332,25 @@ shopsRoot.addEventListener("drop", async e => {
 document.getElementById("shops").addEventListener("input", e => { if (e.target.classList.contains("mcfield")) updatePreview(e.target); });
 document.getElementById("shops").addEventListener("focusin", e => { if (e.target.classList.contains("mcfield")) lastField = e.target; });
 
-document.getElementById("notifications").addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-act]");
-  if (!btn) return;
-  const noteId = Number(btn.dataset.note);
-  const note = myNotifications.find(n => String(n.id) === String(noteId));
-  if (!note) return;
-  if (btn.dataset.act === "sale-yes") {
-    const shops = Object.values(shopsData);
-    const r = await acceptSaleInvite(note, shops);
-    if (r.error) { setMsg(msg, r.error, "err"); return; }
-    setMsg(msg, "Joined sale on " + r.joined + " shop" + (r.joined === 1 ? "" : "s") + ".", "ok");
-    await paintNotifications();
+document.getElementById("owner-alerts").addEventListener("click", async e => {
+  const all = e.target.closest("[data-act=ignore-all-alerts]");
+  if (all) {
+    const n = ownerAlertList.length;
+    if (!n) return;
+    if (!await confirmModal({
+      title: "Ignore all alerts",
+      body: `Ignore all ${n} alert${n === 1 ? "" : "s"}? Stale and price alerts come back after 7 days (or when you edit the listing).`,
+      confirmLabel: "Ignore all"
+    })) return;
+    all.disabled = true;
+    const r = await ignoreAllOwnerAlerts(ownerAlertList);
+    if (r.error) { setMsg(msg, r.error, "err"); all.disabled = false; return; }
+    setMsg(msg, `Ignored ${r.count} alert${r.count === 1 ? "" : "s"}.`, "ok");
     render();
     return;
   }
-  if (btn.dataset.act === "sale-no") {
-    await declineSaleInvite(note);
-    setMsg(msg, "Sale invite declined.", "ok");
-    await paintNotifications();
-    return;
-  }
-  if (btn.dataset.act === "note-read") {
-    await markNotificationRead(note.id);
-    await paintNotifications();
-  }
-});
-
-document.getElementById("owner-alerts").addEventListener("click", async e => {
+  const tog = e.target.closest("[data-act=toggle-alerts]");
+  if (tog) { alertsExpanded = !alertsExpanded; paintOwnerAlerts(lastAlertShops); return; }
   const btn = e.target.closest("[data-act=ignore-alert]");
   if (!btn) return;
   const a = ownerAlertList[Number(btn.dataset.i)];
@@ -1665,14 +1758,11 @@ document.getElementById("shops").addEventListener("click", async e => {
     const x = panel.querySelector(".p-x").value, z = panel.querySelector(".p-z").value;
     const shopX = x === "" ? null : parseInt(x, 10);
     const shopZ = z === "" ? null : parseInt(z, 10);
-    let auto_stock_enabled = shop.auto_stock_enabled !== false;
-    if (autoStockUi()) {
-      const autoEl = panel.querySelector(".p-auto-stock");
-      auto_stock_enabled = !!(autoEl && autoEl.checked);
-      if (auto_stock_enabled && (shopX == null || shopZ == null || Number.isNaN(shopX) || Number.isNaN(shopZ))) {
-        setMsg(msg, "Auto stock needs shop X and Z coordinates.", "err");
-        return;
-      }
+    const profile = me.profile || me;
+    const auto_stock_enabled = autoStockUi() ? profile.auto_stock_all_shops !== false : shop.auto_stock_enabled !== false;
+    if (autoStockUi() && auto_stock_enabled && (shopX == null || shopZ == null || Number.isNaN(shopX) || Number.isNaN(shopZ))) {
+      setMsg(msg, "Auto stock needs shop X and Z coordinates. Set them here, or turn auto stock off under All shops.", "err");
+      return;
     }
     let icon_path = panel.dataset.removePic ? null : shop.icon_path;
     const file = panel.querySelector(".p-file").files[0];
@@ -1705,7 +1795,17 @@ document.getElementById("shops").addEventListener("click", async e => {
     return;
   }
 
-  // ---- open / close / sales
+  // ---- deliveries opt-in / open / close / sales
+  if (act === "delivery-opt") {
+    if (!canUsePostOffices(me.profile || me)) { setMsg(msg, "Shop drop-off at a post office is not open yet.", "err"); return; }
+    const next = !shop.delivery_opt_in;
+    const r = await callFn("deliveries", { action: "set_delivery_opt_in", shop_id: shopId, delivery_opt_in: next });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    shop.delivery_opt_in = next;
+    setMsg(msg, next ? "Buyers will order drop-off delivery (you stock the pickup PO)." : "Buyers get concierge buy (courier purchases in-game).", "ok");
+    render();
+    return;
+  }
   if (act === "close-shop") {
     if (!await confirmModal({ title: "Close shop", body: "Your shop will disappear from Find, favourites, and the market until you open it again. You can still preview and edit it here.", confirmLabel: "Close shop" })) return;
     res = await sb.from("shops").update({ is_open: false }).eq("id", shopId);
@@ -1859,7 +1959,7 @@ document.getElementById("shops").addEventListener("focusout", async e => {
   });
 });
 
-load();
+load().finally(pageReady);
 </script>
 </body>
 </html>

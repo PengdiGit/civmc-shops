@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Notifications - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+<style>
+  .notes-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 4px; }
+  .notes-bar .on { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .notes-group { margin-top:20px; }
+  .notes-group h2 { display:flex; align-items:center; gap:8px; margin:0 0 8px; font-size:1.05rem; }
+  .note { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 12px; align-items:start; padding:10px 12px; margin-bottom:8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .note.unread { border-left:3px solid var(--warn); }
+  .note.read { opacity:.62; }
+  .note-title { font-weight:600; overflow-wrap:anywhere; }
+  .note-body { color:var(--dim); font-size:.9rem; margin-top:2px; overflow-wrap:anywhere; }
+  .note-time { color:var(--dim); font-size:.78rem; margin-top:4px; }
+  .note-actions { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+  @media (max-width: 560px) {
+    .note { grid-template-columns:minmax(0,1fr); }
+    .note-actions { justify-content:flex-start; }
+  }
+</style>
+</head>
+<body>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <span class="page-eyebrow">Inbox</span>
+    <h1>Notifications</h1>
+    <p class="sub">Deliveries, sale invites, and the rest of your CivShops inbox.</p>
+  </header>
+
+  <div class="msg" id="msg"></div>
+  <div class="notes-bar">
+    <button type="button" class="small on" id="f-unread">Unread</button>
+    <button type="button" class="small" id="f-all">All</button>
+    <button type="button" class="small" id="mark-all">Mark all read</button>
+  </div>
+  <div id="notes"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=86"></script>
+<script>
+(function () {
+  const msg = document.getElementById("msg");
+  let me = null;
+  let notes = [];
+  let showAll = false;
+
+  const GROUPS = [
+    { key: "sale_invite", title: "Sale invites" },
+    { key: "delivery", title: "Deliveries" },
+    { key: "other", title: "Other" }
+  ];
+  const groupOf = n => (n.type === "sale_invite" || n.type === "delivery") ? n.type : "other";
+  const when = t => new Date(t).toLocaleString(undefined, { hour12: false });
+
+  function jobIdOf(n) {
+    const p = n.payload || {};
+    if (p.job_id) return String(p.job_id);
+    const m = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(String(p.body || ""));
+    return m ? m[0].toLowerCase() : null;
+  }
+  function cleanBody(s) {
+    return String(s || "").replace(/\*\*/g, "").replace(/`/g, "").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+  }
+
+  function noteHtml(n) {
+    const p = n.payload || {};
+    const unread = !n.read_at;
+    let title, body = "", actions = "";
+    if (n.type === "sale_invite") {
+      const scope = p.scope === "nation" ? ("nation " + (p.nation || "?")) : "server-wide";
+      const pct = p.percent_off != null ? (p.percent_off + "% off") : (p.label || "sale");
+      title = `${esc(p.name || "Sale")} <span class="tag sale">${esc(scope)}</span> <span class="tag">${esc(String(pct))}</span>`;
+      body = p.response
+        ? `You ${esc(p.response)} this sale.`
+        : "There is a sale happening - want to participate?";
+      if (unread && !p.response) {
+        actions = `<button type="button" class="small primary" data-act="sale-yes" data-id="${n.id}">Yes</button>
+          <button type="button" class="small" data-act="sale-no" data-id="${n.id}">No</button>`;
+      }
+    } else if (n.type === "delivery") {
+      title = esc(p.title || "Delivery");
+      body = esc(cleanBody(p.body));
+      const job = jobIdOf(n);
+      if (job) actions += `<a class="small primary" href="${esc(pageHref("deliveries", "job=" + encodeURIComponent(job)))}" data-act="open" data-id="${n.id}">Open job</a>`;
+    } else {
+      title = esc(p.title || n.type || "Notification");
+      body = esc(cleanBody(p.body || (p.title ? "" : JSON.stringify(p))));
+    }
+    if (unread && !actions.includes("sale-yes")) {
+      actions += `<button type="button" class="small" data-act="read" data-id="${n.id}">Dismiss</button>`;
+    }
+    return `<div class="note ${unread ? "unread" : "read"}" data-note="${n.id}">
+      <div>
+        <div class="note-title">${title}</div>
+        ${body ? `<div class="note-body">${body}</div>` : ""}
+        <div class="note-time">${esc(when(n.created_at))}</div>
+      </div>
+      <div class="note-actions">${actions}</div>
+    </div>`;
+  }
+
+  function paint() {
+    const box = document.getElementById("notes");
+    const list = notes.filter(n => showAll || !n.read_at);
+    const unreadTotal = notes.filter(n => !n.read_at).length;
+    document.getElementById("f-unread").textContent = `Unread${unreadTotal ? " (" + unreadTotal + ")" : ""}`;
+    document.getElementById("mark-all").disabled = !unreadTotal;
+    if (!list.length) {
+      box.innerHTML = `<p class="meta" style="margin-top:20px">${showAll ? "No notifications yet." : "You're all caught up."}</p>`;
+      return;
+    }
+    box.innerHTML = GROUPS.map(g => {
+      const items = list.filter(n => groupOf(n) === g.key);
+      if (!items.length) return "";
+      const un = items.filter(n => !n.read_at).length;
+      return `<section class="notes-group">
+        <h2>${esc(g.title)} ${un ? `<span class="tag warn">${un} new</span>` : ""}</h2>
+        ${items.map(noteHtml).join("")}
+      </section>`;
+    }).join("");
+  }
+
+  async function load() {
+    const r = await loadMyNotifications(me.session.user.id, 100);
+    if (r.error) { setMsg(msg, r.error, "err"); return; }
+    notes = (r.data || []).filter(n => n.type !== "delivery" || deliveryUiAllowed());
+    paint();
+    if (typeof renderNav === "function") renderNav();
+  }
+
+  async function mySaleShops() {
+    const uid = me.session.user.id;
+    const owned = await sb.from("shops").select("id, nation, archived, timed_out").eq("owner_id", uid);
+    const co = await sb.from("shop_members").select("shop_id").eq("user_id", uid).eq("role", "co_owner");
+    const have = new Set((owned.data || []).map(s => String(s.id)));
+    const ids = (co.data || []).map(m => m.shop_id).filter(id => !have.has(String(id)));
+    let extra = [];
+    if (ids.length) {
+      const r = await sb.from("shops").select("id, nation, archived, timed_out").in("id", ids);
+      extra = r.data || [];
+    }
+    return [...(owned.data || []), ...extra];
+  }
+
+  document.getElementById("notes").addEventListener("click", async e => {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const id = el.dataset.id;
+    const note = notes.find(n => String(n.id) === String(id));
+    if (!note) return;
+    const act = el.dataset.act;
+    if (act === "open") { markNotificationRead(note.id); return; }
+    e.preventDefault();
+    el.disabled = true;
+    if (act === "sale-yes") {
+      const r = await acceptSaleInvite(note, await mySaleShops());
+      if (r.error) { setMsg(msg, r.error, "err"); el.disabled = false; return; }
+      setMsg(msg, "Joined sale on " + r.joined + " shop" + (r.joined === 1 ? "" : "s") + ".", "ok");
+    } else if (act === "sale-no") {
+      await declineSaleInvite(note);
+      setMsg(msg, "Sale invite declined.", "ok");
+    } else if (act === "read") {
+      await markNotificationRead(note.id);
+    }
+    await load();
+  });
+
+  function setFilter(all) {
+    showAll = all;
+    document.getElementById("f-unread").classList.toggle("on", !all);
+    document.getElementById("f-all").classList.toggle("on", all);
+    paint();
+  }
+  document.getElementById("f-unread").onclick = () => setFilter(false);
+  document.getElementById("f-all").onclick = () => setFilter(true);
+  document.getElementById("mark-all").onclick = async () => {
+    const unread = notes.filter(n => !n.read_at && !(n.type === "sale_invite" && !(n.payload || {}).response));
+    await Promise.all(unread.map(n => markNotificationRead(n.id)));
+    const pending = notes.filter(n => !n.read_at && n.type === "sale_invite" && !(n.payload || {}).response).length;
+    setMsg(msg, pending ? `${pending} sale invite${pending === 1 ? "" : "s"} still need${pending === 1 ? "s" : ""} a Yes / No.` : "All caught up.", pending ? "" : "ok");
+    await load();
+  };
+
+  (async function init() {
+    const ctx = await requireLogin();
+    if (!ctx) return;
+    me = ctx;
+    await load();
+  })();
+})();
+</script>
+</body>
+</html>

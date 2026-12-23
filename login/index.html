@@ -2,17 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Log in to CivShops, the CivMC shop directory.">
 <title>Log in - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
 </head>
 <body class="auth-page">
-<nav id="nav"></nav>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <div class="auth-wrap">
     <span class="page-eyebrow">Account</span>
     <h1>Log in</h1>
     <p class="sub">No account yet? <a id="signup-link" href="../signup/">Sign up</a>.</p>
+    <div id="saved-accounts" hidden></div>
 
     <form class="stack" id="form">
       <label for="u">Username</label>
@@ -22,12 +27,13 @@
       <div class="msg" id="msg"></div>
       <button class="primary" type="submit">Log in</button>
     </form>
+    <p class="meta" style="margin-top:14px"><a id="forgot-link" href="../forgot/">Forgot password?</a></p>
   </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=86"></script>
 <script>
 if (location.search.includes("timedout")) {
   setMsg(document.getElementById("msg"), "You were logged out. If your account was timed out, ask a mod or admin.", "err");
@@ -38,9 +44,35 @@ if (location.search.includes("timedout")) {
   if (safe) {
     const a = document.getElementById("signup-link");
     if (a) a.href = "../signup/?next=" + encodeURIComponent(safe);
+    const forgot = document.getElementById("forgot-link");
+    if (forgot) forgot.href = "../forgot/?next=" + encodeURIComponent(safe);
   }
 })();
-getSession().then(s => { if (s) goPostAuth(); });
+const addingAccount = new URLSearchParams(location.search).get("add") === "1";
+function paintSavedAccounts() {
+  const box = document.getElementById("saved-accounts");
+  const state = typeof loadSavedAccounts === "function" ? loadSavedAccounts() : { headUnlocked: false, accounts: [] };
+  if (!box || !state.headUnlocked || !state.accounts.length) return;
+  box.hidden = false;
+  box.innerHTML = `<p class="meta" style="margin:0 0 8px">Switch to a saved account</p>` + state.accounts.map(a =>
+    `<button type="button" class="small" data-saved="${esc(a.id)}" style="margin:0 6px 6px 0">${esc(a.username || "account")}</button>`
+  ).join("");
+  box.querySelectorAll("[data-saved]").forEach(btn => {
+    btn.onclick = async () => {
+      const msg = document.getElementById("msg");
+      setMsg(msg, "Switching...");
+      const r = await switchToSavedAccount(btn.getAttribute("data-saved"));
+      if (!r.ok) { setMsg(msg, r.message, "err"); paintSavedAccounts(); return; }
+      goPostAuth();
+    };
+  });
+}
+paintSavedAccounts();
+getSession().then(s => { if (s && !addingAccount) goPostAuth(); });
+if (addingAccount) {
+  const sub = document.querySelector(".sub");
+  if (sub) sub.insertAdjacentHTML("beforebegin", `<p class="meta" id="add-account-note">Log in to another account. The current one stays saved so you can switch back.</p>`);
+}
 
 document.getElementById("form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -48,12 +80,16 @@ document.getElementById("form").addEventListener("submit", async e => {
   setMsg(msg, "Logging in...");
   const username = document.getElementById("u").value.trim().toLowerCase();
   const password = document.getElementById("p").value;
+  if (addingAccount) await rememberCurrentAccount({ force: true });
   const { error } = await sb.auth.signInWithPassword({ email: username + FAKE_DOMAIN, password });
   if (error) {
     const banned = /banned/i.test(error.message);
     setMsg(msg, banned ? "This account is timed out. Ask a mod or admin." : "Wrong username or password.", "err");
     return;
   }
+  let adding = addingAccount;
+  try { adding = adding || sessionStorage.getItem(ADD_ACCOUNT_KEY) === "1"; sessionStorage.removeItem(ADD_ACCOUNT_KEY); } catch (e) {}
+  if (adding) await rememberCurrentAccount({ force: true });
   goPostAuth();
 });
 </script>

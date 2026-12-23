@@ -2,18 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
 </head>
 <body class="settings-page">
-<nav id="nav"></nav>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
 <main>
   <header class="page-hero settings-hero">
     <div class="settings-hero-copy">
       <span class="page-eyebrow">Account</span>
       <h1>Settings</h1>
-      <p class="sub">Theme, password, and owner alerts.</p>
+      <p class="sub">Theme, password, Monument Bank sort code, owner alerts, and account deletion.</p>
     </div>
     <button type="button" class="primary" id="save" hidden>Save settings</button>
   </header>
@@ -34,8 +37,34 @@
     <h2 style="margin-top:0">Change password</h2>
     <p class="meta" style="margin-top:0">Use at least 8 characters.</p>
     <div class="row" style="flex-wrap:wrap">
-      <input type="password" id="pw" placeholder="New password (8+ characters)" autocomplete="new-password">
+      <input type="password" id="pw" aria-label="New password" placeholder="New password (8+ characters)" autocomplete="new-password">
       <button id="savepw">Change password</button>
+    </div>
+  </div>
+
+  <div class="panel settings-panel" id="sort-panel" hidden>
+    <h2 style="margin-top:0">Monument Bank sort code</h2>
+    <p class="meta" style="margin-top:0">Optional. Saved here, it fills in when you withdraw. You can also type a sort code on the wallet page.</p>
+    <label>Your sort code
+      <input id="mb-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234" style="width:140px">
+    </label>
+  </div>
+
+  <div class="panel settings-panel" id="dropoff-panel" hidden>
+    <h2 style="margin-top:0">Default delivery drop-off</h2>
+    <p class="meta" style="margin-top:0">Used to autofill checkout and New Delivery. Pick a city; if a registered drop-off P.O. exists there, choose yours. Otherwise enter mailbox coords (receiver personal NameLayer).</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <label>City <input id="drop-city" type="text" list="settings-cities" autocomplete="off"></label>
+      <label>P.O. Box <select id="drop-po"><option value="">—</option></select></label>
+    </div>
+    <datalist id="settings-cities"></datalist>
+    <div id="settings-drop-custom" hidden style="margin-top:8px">
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <label>Label <input id="drop-label" type="text"></label>
+        <label>X <input id="drop-x" type="number"></label>
+        <label>Y <input id="drop-y" type="number" value="64"></label>
+        <label>Z <input id="drop-z" type="number"></label>
+      </div>
     </div>
   </div>
 
@@ -48,14 +77,44 @@
     </label>
     <p class="meta" id="alerts-hint"></p>
   </div>
+
+  <div class="panel settings-panel settings-danger" id="delete-panel" hidden>
+    <h2 style="margin-top:0">Account and data</h2>
+    <p class="meta" style="margin-top:0">Request permanent removal of your account, shops, listings, comments, reviews, and uploads. An admin reviews the request before anything is deleted.</p>
+    <p class="meta" id="delete-status"></p>
+    <div class="msg" id="deletemsg"></div>
+    <button type="button" class="btn-report" id="request-delete">Request account and data deletion</button>
+  </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../places.js"></script>
+<script src="../app.js?v=86"></script>
 <script>
 const msg = document.getElementById("msg");
+const deletemsg = document.getElementById("deletemsg");
 let me = null;
+let deletionRequest = null;
+let sortLoaded = false;
+
+async function refreshSettingsDropoff() {
+  const city = document.getElementById("drop-city").value.trim();
+  const sel = document.getElementById("drop-po");
+  const custom = document.getElementById("settings-drop-custom");
+  if (!city || !canUseDeliveries(me)) return;
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
+  if (!r.ok) return;
+  const boxes = r.data.po_boxes || [];
+  if (!boxes.length) {
+    sel.innerHTML = `<option value="__custom__">Custom mailbox coords</option>`;
+    custom.hidden = false;
+    return;
+  }
+  sel.innerHTML = boxes.map(p => `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)}</option>`).join("")
+    + `<option value="__custom__">Other / custom coords…</option>`;
+  custom.hidden = sel.value === "__custom__";
+}
 
 function syncThemeUi() {
   const t = getTheme();
@@ -72,6 +131,41 @@ document.querySelector(".theme-picker").addEventListener("click", e => {
   setMsg(msg, "Theme updated.", "ok");
 });
 
+function paintDeletionStatus() {
+  const status = document.getElementById("delete-status");
+  const btn = document.getElementById("request-delete");
+  if (!status || !btn) return;
+  if (me && me.is_head) {
+    status.textContent = "The head admin account can't be deleted through this form.";
+    btn.hidden = true;
+    return;
+  }
+  btn.hidden = false;
+  if (deletionRequest && deletionRequest.status === "pending") {
+    status.textContent = "Your deletion request is pending admin review. You can keep using the site until it is accepted or denied.";
+    btn.disabled = true;
+    btn.textContent = "Deletion request pending";
+  } else if (deletionRequest && deletionRequest.status === "denied") {
+    status.textContent = "Your last deletion request was denied. You can submit a new one.";
+    btn.disabled = false;
+    btn.textContent = "Request account and data deletion";
+  } else {
+    status.textContent = "";
+    btn.disabled = false;
+    btn.textContent = "Request account and data deletion";
+  }
+}
+
+async function refreshDeletionStatus() {
+  const r = await callFn("account-deletion", { action: "mine" });
+  if (!r.ok) {
+    setMsg(deletemsg, r.message, "err");
+    return;
+  }
+  deletionRequest = r.data.request || null;
+  paintDeletionStatus();
+}
+
 async function load() {
   syncThemeUi();
   const ctx = await requireLogin();
@@ -79,12 +173,46 @@ async function load() {
   me = ctx.profile;
   document.getElementById("pw-panel").hidden = false;
   document.getElementById("panel").hidden = false;
+  document.getElementById("delete-panel").hidden = false;
+  document.getElementById("sort-panel").hidden = false;
   document.getElementById("save").hidden = false;
+  const { data: walletPrefs, error: sortLoadErr } = await sb.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
+  if (sortLoadErr) setMsg(msg, sortLoadErr.message, "err");
+  else {
+    sortLoaded = true;
+    document.getElementById("mb-sort").value = (walletPrefs && walletPrefs.mb_sort_code) || "";
+  }
   const on = alertsEnabled(me);
   document.getElementById("alerts-enabled").checked = on;
   document.getElementById("alerts-hint").textContent = on
     ? "Alerts are on. You'll see them at the top of My shops."
     : "Alerts are off. Nothing will be flagged on My shops.";
+  if (canUseDeliveries(me)) {
+    document.getElementById("dropoff-panel").hidden = false;
+    const dl = document.getElementById("settings-cities");
+    const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+    dl.innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
+    document.getElementById("drop-city").value = me.default_dropoff_city || "";
+    document.getElementById("drop-city").addEventListener("change", refreshSettingsDropoff);
+    document.getElementById("drop-city").addEventListener("blur", refreshSettingsDropoff);
+    document.getElementById("drop-po").addEventListener("change", () => {
+      document.getElementById("settings-drop-custom").hidden =
+        document.getElementById("drop-po").value !== "__custom__";
+    });
+    if (me.default_dropoff_city) await refreshSettingsDropoff();
+    if (me.default_dropoff_po_box_id) {
+      document.getElementById("drop-po").value = me.default_dropoff_po_box_id;
+      document.getElementById("settings-drop-custom").hidden = true;
+    } else if (me.default_dropoff_x != null) {
+      document.getElementById("drop-po").value = "__custom__";
+      document.getElementById("settings-drop-custom").hidden = false;
+      document.getElementById("drop-label").value = me.default_dropoff_label || "";
+      document.getElementById("drop-x").value = me.default_dropoff_x;
+      document.getElementById("drop-y").value = me.default_dropoff_y ?? 64;
+      document.getElementById("drop-z").value = me.default_dropoff_z;
+    }
+  }
+  await refreshDeletionStatus();
 }
 
 document.getElementById("alerts-enabled").addEventListener("change", () => {
@@ -96,10 +224,43 @@ document.getElementById("alerts-enabled").addEventListener("change", () => {
 
 document.getElementById("save").onclick = async () => {
   const alerts_enabled = !!document.getElementById("alerts-enabled").checked;
-  const { error } = await sb.from("profiles").update({ alerts_enabled }).eq("id", me.id);
+  const patch = { alerts_enabled };
+  if (canUseDeliveries(me) && !document.getElementById("dropoff-panel").hidden) {
+    const city = document.getElementById("drop-city").value.trim();
+    const po = document.getElementById("drop-po").value;
+    patch.default_dropoff_city = city || null;
+    if (po && po !== "__custom__") {
+      patch.default_dropoff_po_box_id = po;
+      patch.default_dropoff_label = null;
+      patch.default_dropoff_x = null;
+      patch.default_dropoff_y = null;
+      patch.default_dropoff_z = null;
+    } else {
+      patch.default_dropoff_po_box_id = null;
+      patch.default_dropoff_label = document.getElementById("drop-label").value.trim() || null;
+      patch.default_dropoff_x = document.getElementById("drop-x").value === "" ? null : Number(document.getElementById("drop-x").value);
+      patch.default_dropoff_y = document.getElementById("drop-y").value === "" ? null : Number(document.getElementById("drop-y").value);
+      patch.default_dropoff_z = document.getElementById("drop-z").value === "" ? null : Number(document.getElementById("drop-z").value);
+    }
+  }
+  const sort = document.getElementById("mb-sort").value.trim().toUpperCase();
+  if (sort && !/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) {
+    setMsg(msg, "Enter a Monument Bank sort code like AB-1234.", "err");
+    return;
+  }
+  const { error } = await sb.from("profiles").update(patch).eq("id", me.id);
   if (error) { setMsg(msg, error.message, "err"); return; }
-  me.alerts_enabled = alerts_enabled;
-  setMsg(msg, "Alert settings saved.", "ok");
+  if (sortLoaded) {
+    const { error: sortErr } = await sb.from("wallet_settings").upsert({
+      user_id: me.id,
+      mb_sort_code: sort || null,
+      updated_at: new Date().toISOString()
+    });
+    if (sortErr) { setMsg(msg, sortErr.message, "err"); return; }
+    document.getElementById("mb-sort").value = sort;
+  }
+  Object.assign(me, patch);
+  setMsg(msg, "Settings saved.", "ok");
 };
 
 document.getElementById("savepw").onclick = async () => {
@@ -110,6 +271,31 @@ document.getElementById("savepw").onclick = async () => {
   await sb.from("profiles").update({ must_change_password: false }).eq("id", me.id);
   document.getElementById("pw").value = "";
   setMsg(msg, "Password changed.", "ok");
+};
+
+document.getElementById("request-delete").onclick = async () => {
+  if (me && me.is_head) {
+    setMsg(deletemsg, "The head admin account can't request deletion here.", "err");
+    return;
+  }
+  if (!await confirmModal({
+    title: "Request account and data deletion",
+    body: "This asks an admin to permanently delete your account and everything tied to it (shops, listings, comments, reviews, uploads). You keep access until they accept. Continue?",
+    confirmLabel: "Request deletion",
+    danger: true
+  })) return;
+  const btn = document.getElementById("request-delete");
+  btn.disabled = true;
+  setMsg(deletemsg, "Sending request...");
+  const r = await callFn("account-deletion", { action: "request" });
+  if (!r.ok) {
+    setMsg(deletemsg, r.message, "err");
+    paintDeletionStatus();
+    return;
+  }
+  deletionRequest = r.data.request || { status: "pending" };
+  setMsg(deletemsg, "Deletion request sent. An admin will review it.", "ok");
+  paintDeletionStatus();
 };
 
 load();

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shop - CivShops</title>
 <meta name="description" content="Shop page on CivShops — listings, reviews, and location.">
@@ -13,14 +14,16 @@
 <meta property="og:url" content="https://civshops.pengworld.net/shops/">
 <meta property="og:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
 </head>
 <body class="shop-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="page-hero shop-storefront">
     <div class="shop-hero-bar">
-      <a class="back" href="../home/">&larr; Back to search</a>
+      <a class="back" href="/home/" data-page="home">&larr; Back to search</a>
       <div class="action-cluster shop-hero-actions" id="shop-actions">
         <button type="button" class="small shop-jump-feedback" data-act="jump-feedback" title="Jump to reviews and comments">Reviews &amp; comments</button>
         <button type="button" id="favbtn" class="icon-btn" data-act="fav" hidden title="Favourite this shop" aria-label="Favourite this shop" data-ico="star"></button>
@@ -42,8 +45,8 @@
     <div class="shop-catalog-main">
       <div class="shop-filter" id="listingfilter" hidden>
         <div class="row">
-          <input type="search" id="lq" placeholder="Filter listings in this shop..." style="flex:1;min-width:160px">
-          <select id="lstock">
+          <input type="search" id="lq" aria-label="Filter listings in this shop" placeholder="Filter listings in this shop..." style="flex:1;min-width:160px">
+          <select id="lstock" aria-label="Filter by stock">
             <option value="all" selected>All listings</option>
             <option value="in">In stock only</option>
             <option value="hide">Hide out of stock</option>
@@ -89,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=86"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -135,7 +138,7 @@ let reviewCache = [];
 let reviewSort = "newest";
 let shopSlugChoices = null;
 
-const verifyHelp = () => `Connect Discord and Minecraft first. <a href="../verify/">Verify here</a>.`;
+const verifyHelp = () => `Connect Discord and Minecraft first. <a href="${pageHref("verify")}">Verify here</a>.`;
 
 function paintFavBtn() {
   const fb = document.getElementById("favbtn");
@@ -262,11 +265,18 @@ function paintListings(staff, isOwner) {
     if (stale) tags += ' <span class="tag warn">might be out of date</span>';
     const quietDays = daysAgo(l.updated_at);
     if (l.in_stock && quietDays >= 14) tags += ' <span class="tag warn" title="Listing is old - stock may be stale">quiet + stock</span>';
+    if (typeof listingDeliveryTagHtml === "function") {
+      const dt = listingDeliveryTagHtml(l, shop);
+      if (dt) tags += " " + dt;
+    }
     const tip = tipDisplayForListing(l.id, tipByListing[String(l.id)] || [], me);
     const pinned = comparePins.some(p => String(p.listing.id) === String(l.id));
     let end = `<span class="action-cluster">`;
     end += iconBtn("link", { title: "Copy listing link", attrs: `data-act="copy-listing" data-id="${l.id}"` });
     end += iconBtn("columns", { primary: pinned, title: pinned ? "Unpin from compare" : "Compare", attrs: `data-act="compare" data-id="${l.id}"` });
+    if (canUseDeliveries(me) && isLinked(me) && typeof basketQtyControlHtml === "function") {
+      end += basketQtyControlHtml(l.id, l, shop);
+    }
     if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });
     end += `</span>`;
@@ -402,11 +412,12 @@ async function load() {
 
   const session = await getSession();
   me = session ? await getProfile(session.user.id) : null;
+  if (me) await refreshCourierCapacity();
   const staff = isStaff(me);
 
   const { data: s, error } = await sb
     .from("shops")
-    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
+    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
     .eq("id", shopId)
     .single();
 
@@ -604,7 +615,7 @@ async function loadReviews(staff, isOwner) {
         <label class="meta" style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
           <input type="checkbox" id="rtraded"> I traded here
         </label>
-        <textarea id="rbody" maxlength="500" placeholder="What was it like trading here? (optional, 500 characters max)"></textarea>
+        <textarea id="rbody" aria-label="Review text" maxlength="500" placeholder="What was it like trading here? (optional, 500 characters max)"></textarea>
         <button class="primary" data-act="post-review">Post review</button>
       </div>`;
   }
@@ -617,8 +628,8 @@ document.getElementById("rsort").addEventListener("change", () => {
 
 function composerHtml(parent, placeholder) {
   return `<div class="composer" data-parent="${parent || ""}">
-    <textarea maxlength="500" placeholder="${esc(placeholder)}"></textarea>
-    <div class="row"><input type="file" accept="image/png,image/jpeg,image/webp"><button class="primary small" data-act="post">Post</button></div>
+    <textarea maxlength="500" aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}"></textarea>
+    <div class="row"><input type="file" aria-label="Attach a picture" accept="image/png,image/jpeg,image/webp"><button class="primary small" data-act="post">Post</button></div>
   </div>`;
 }
 
@@ -666,6 +677,17 @@ async function loadComments(staff) {
   else if (!form.querySelector("textarea")) form.innerHTML = composerHtml("", "Say something about this shop (500 characters max). You can add a picture too.");
 }
 
+document.querySelector("main").addEventListener("change", e => {
+  const inp = e.target.closest(".basket-qty-input");
+  if (!inp || !inp.dataset.id) return;
+  if (!canUseDeliveries(me)) return;
+  const listing = allListings.find(x => String(x.id) === String(inp.dataset.id));
+  const max = listing ? listingOrderMaxQty(listing) : null;
+  updateBasketQuantity(inp.dataset.id, inp.value, Number.isFinite(max) ? max : null);
+  paintListings(isStaff(me), viewerOwnsShop());
+  setMsg(msg, basketQuantity(inp.dataset.id) > 0 ? "Basket updated." : "Removed from basket.", "ok");
+});
+
 document.querySelector("main").addEventListener("click", async e => {
   const tip = e.target.closest("button[data-tip]");
   if (tip) {
@@ -706,6 +728,54 @@ document.querySelector("main").addEventListener("click", async e => {
     const r = toggleComparePin(comparePins, l, shop, false);
     if (!r.ok) { setMsg(msg, r.error, "err"); return; }
     renderShopCompare();
+    return;
+  }
+  if (act === "bulk-request") {
+    if (!canUseDeliveries(me)) { setMsg(msg, "Log in to order with delivery.", "err"); return; }
+    const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
+    if (!listing || !shop) return;
+    const stock = listingOrderMaxQty(listing);
+    const defQty = Number.isFinite(stock) && stock > 0 ? stock + 1 : Math.max(1, basketQuantity(listing.id) || 1);
+    const raw = await promptModal({
+      title: "Request bulk order",
+      body: "How many listing packs do you want? The seller gets a Discord ping.",
+      defaultValue: String(defQty),
+      confirmLabel: "Send request"
+    });
+    if (raw == null) return;
+    const want = Math.max(1, Math.floor(Number(raw) || 0));
+    if (!(want > 0)) { setMsg(msg, "Enter a pack count.", "err"); return; }
+    setMsg(msg, "Sending…");
+    const r = await requestBulkOrder(listing, want);
+    setMsg(msg, r.ok ? "Bulk request sent to the seller." : (r.message || "Could not send."), r.ok ? "ok" : "err");
+    return;
+  }
+  if (act === "add-basket" || act === "basket-inc" || act === "basket-dec" || act === "basket-remove") {
+    if (!canUseDeliveries(me)) { setMsg(msg, "Log in to order with delivery.", "err"); return; }
+    if (!isLinked(me)) { setMsg(msg, "Link your Discord and Minecraft accounts to order.", "err"); return; }
+    const listing = allListings.find(x => String(x.id) === String(btn.dataset.id));
+    if (!listing || !shop) return;
+    if (act === "basket-remove") {
+      removeFromBasket(listing.id);
+      setMsg(msg, "Removed from basket.", "ok");
+    } else if (act === "basket-dec") {
+      const next = basketQuantity(listing.id) - 1;
+      updateBasketQuantity(listing.id, next, listingOrderMaxQty(listing));
+      setMsg(msg, next > 0 ? "Basket updated." : "Removed from basket.", "ok");
+    } else if (act === "basket-inc") {
+      const r = addToDeliveryBasket(listing, shop, 1);
+      if (!r.ok) { setMsg(msg, r.message || "Could not update.", "err"); return; }
+      setMsg(msg, "Basket updated.", "ok");
+    } else {
+      const r = addToDeliveryBasket(listing, shop, 1);
+      if (!r.ok) { setMsg(msg, r.message || "Could not add.", "err"); return; }
+      setMsg(msg, "Added to basket. ", "ok");
+      const link = document.createElement("a");
+      link.href = pageHref("basket");
+      link.textContent = "View basket";
+      msg.appendChild(link);
+    }
+    paintListings(isStaff(me), viewerOwnsShop());
     return;
   }
   if (act === "jump-feedback") {
@@ -927,7 +997,7 @@ async function boot() {
     history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
   }
 }
-boot();
+boot().finally(pageReady);
 </script>
 </body>
 </html>

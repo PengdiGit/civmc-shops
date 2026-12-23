@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Profile - CivShops</title>
 <meta name="description" content="CivMC trader profile on CivShops.">
@@ -13,11 +14,13 @@
 <meta property="og:url" content="https://civshops.pengworld.net/profile/">
 <meta property="og:image" content="https://civshops.pengworld.net/Minecraft_Items/player_head.png">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
 </head>
 <body class="profile-page">
-<nav id="nav"></nav>
-<main class="profile-page" id="profile-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="profile-page is-loading" id="profile-page">
   <div class="profile-hero" id="hero">
     <div class="profile-hero-avcol" id="avcol">
       <span id="avatar"></span>
@@ -79,12 +82,12 @@
       <label>Profile picture</label>
       <p class="meta" id="picnote" style="margin:0 0 6px"></p>
       <div class="row" id="picrow">
-        <input type="file" id="picfile" accept="image/png,image/jpeg,image/webp">
+        <input type="file" id="picfile" aria-label="Profile picture" accept="image/png,image/jpeg,image/webp">
         <button id="savepic">Upload picture</button>
         <button id="usehead">Use my Minecraft head</button>
       </div>
 
-      <p class="note" id="edit-note">Your Minecraft name and Discord name can't be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="../settings/">Settings</a>.</p>
+      <p class="note" id="edit-note">Your Minecraft name and Discord name can't be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="/settings/" data-page="settings">Settings</a>.</p>
     </div>
   </div>
 
@@ -110,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=86"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -310,8 +313,9 @@ async function load() {
     let exact = (byUser || []).find(p => p.username && p.username.toLowerCase() === needle);
     let hit = exact || (byUser && byUser[0]);
     if (!hit) {
-      const { data: byMc } = await sb.from("profiles").select("id, username, mc_username").ilike("mc_username", nameParam).limit(10);
-      exact = (byMc || []).find(p => p.mc_username && p.mc_username.toLowerCase() === needle);
+      const { data: byMc } = await sb.from("profiles").select("id, username, mc_username, verified_at").ilike("mc_username", nameParam).limit(10);
+      const mcHits = (byMc || []).filter(p => p.mc_username && p.mc_username.toLowerCase() === needle);
+      exact = mcHits.find(p => p.verified_at) || mcHits[0];
       hit = exact || (byMc && byMc[0]);
     }
     if (hit) id = hit.id;
@@ -453,7 +457,7 @@ async function load() {
         ? "The nation is set by the head admin. Extra detail goes in the description. Change the password in Settings."
         : "Mention a place in the description if you want one. Login details are changed by the head admin. Change the password in Settings.";
     } else {
-      editNote.innerHTML = 'Your Minecraft name and Discord name can\'t be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="../settings/">Settings</a>.';
+      editNote.innerHTML = 'Your Minecraft name and Discord name can\'t be changed here. To change those, or anything else about your account, <span class="pfa"></span>. Change your password in <a href="' + pageHref("settings") + '">Settings</a>.';
       const pfa = editNote.querySelector(".pfa");
       if (pfa) pfa.textContent = PFA_HELP;
     }
@@ -677,7 +681,7 @@ document.getElementById("usehead").onclick = async () => {
   load();
 };
 
-load();
+load().finally(pageReady);
 </script>
 </body>
 </html>

@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wallet - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+<style>
+  .wallet-totals { display:flex; gap:28px; flex-wrap:wrap; }
+  .wallet-totals [hidden] { display:none; }
+  .wallet-hero-bal {
+    display:flex; align-items:center; gap:14px; margin-top:4px;
+  }
+  .wallet-balance { font-size:2.1rem; font-weight:750; margin:0; line-height:1.1; display:flex; align-items:center; gap:8px; }
+  .wallet-balance img { width:36px; height:36px; image-rendering:pixelated; }
+  .wallet-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .wallet-form { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .wallet-form label { display:flex; flex-direction:column; gap:4px; margin:0 0 10px; }
+  .wallet-form input { font:inherit; max-width:280px; }
+  .wallet-note {
+    margin:12px 0 0; padding:12px 14px; border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .wallet-note p { margin:0 0 6px; }
+  .wallet-note p:last-child { margin:0; }
+  .wallet-row {
+    display:flex; justify-content:space-between; gap:12px; align-items:flex-start;
+    padding:12px 0; border-top:1px solid var(--line); color:inherit; text-decoration:none;
+  }
+  .wallet-row:first-child { border-top:0; }
+  a.wallet-row:hover .wallet-title { text-decoration:underline; }
+  .wallet-title { font-weight:650; }
+  .wallet-amt { display:flex; align-items:center; gap:6px; font-weight:700; white-space:nowrap; }
+  .wallet-amt img { width:18px; height:18px; image-rendering:pixelated; }
+  .wallet-amt.in { color:var(--accent); }
+  .wallet-queue-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+  .wallet-skel { color:var(--dim); }
+</style>
+</head>
+<body>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <span class="page-eyebrow">Wallet</span>
+    <h1>Wallet</h1>
+    <p class="sub" id="wallet-sub">Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal.</p>
+  </header>
+  <div id="gate" class="panel" hidden>
+    <p id="gate-text">Log in to use the wallet.</p>
+  </div>
+  <div id="app" hidden>
+    <div class="msg" id="msg"></div>
+    <div class="panel" id="wallet-main">
+      <div class="wallet-totals">
+        <div>
+          <p class="meta" style="margin:0">Diamonds</p>
+          <div class="wallet-hero-bal">
+            <p class="wallet-balance" id="balance"><span class="wallet-skel">Loading…</span></p>
+          </div>
+          <p class="meta" style="margin:4px 0 0">Can be withdrawn.</p>
+        </div>
+        <div id="credit-total" hidden>
+          <p class="meta" style="margin:0">Credit</p>
+          <div class="wallet-hero-bal">
+            <p class="wallet-balance" id="credit"><span class="wallet-skel">Loading…</span></p>
+          </div>
+          <p class="meta" style="margin:4px 0 0">Used first on orders. Cannot be withdrawn.</p>
+        </div>
+      </div>
+      <div class="wallet-actions" id="wallet-actions">
+        <button type="button" class="primary" id="btn-deposit">Deposit money</button>
+        <button type="button" id="btn-withdraw">Withdraw</button>
+      </div>
+      <div class="wallet-form" id="deposit-form" hidden>
+        <div class="wallet-note" id="dep-steps">
+          <p>Send <b id="dep-n">the diamonds</b> in Monument Bank to sort code <b>HS-1885</b>.</p>
+          <p class="meta">A head admin checks the payment and adds the diamonds to your wallet shortly.</p>
+        </div>
+        <label style="margin-top:12px">Diamonds to deposit
+          <input id="dep-amount" type="number" min="1" step="1" inputmode="numeric">
+        </label>
+        <button type="button" class="primary" id="dep-go">Request deposit</button>
+      </div>
+      <div class="wallet-form" id="withdraw-form" hidden>
+        <label>Diamonds to withdraw
+          <input id="wd-amount" type="number" min="1" step="1" inputmode="numeric">
+        </label>
+        <label>Your Monument Bank sort code
+          <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
+        </label>
+        <p class="meta" id="wd-hint">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
+        <button type="button" class="primary" id="wd-go">Request withdrawal</button>
+      </div>
+    </div>
+
+    <div class="panel" id="promo-panel" hidden>
+      <h2 style="margin-top:0;font-size:1.1rem">Free diamonds</h2>
+      <p class="meta" id="promo-note" style="margin:0 0 10px">For accounts created from 23 December, through 15 January. Finished tasks pay into this wallet automatically.</p>
+      <p class="meta" style="margin:0 0 10px">Scan task: <a href="../mod/CivShops-1.1.5-1.21.11.jar" download>download CivShops mod 1.1.5</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+      <div id="promo-tasks"></div>
+    </div>
+
+    <div class="panel" id="staff" hidden>
+      <h2 style="margin-top:0;font-size:1.1rem">Waiting for you</h2>
+      <div id="queue"><p class="meta wallet-skel" style="margin:0">Loading…</p></div>
+    </div>
+
+    <div class="panel" id="requests-panel">
+      <h2 style="margin-top:0;font-size:1.1rem">Your requests</h2>
+      <div id="requests"><p class="meta wallet-skel" style="margin:0">Loading…</p></div>
+    </div>
+
+    <div class="panel" id="history-panel">
+      <h2 style="margin-top:0;font-size:1.1rem">History</h2>
+      <div id="history"><p class="meta wallet-skel" style="margin:0">Loading…</p></div>
+    </div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=86"></script>
+<script>
+(function () {
+  const msg = document.getElementById("msg");
+  let me = null;
+  const dia = n => {
+    const img = `<img src="../Minecraft_Items/diamond.png" alt="">`;
+    return `${img}<span>${esc(String(n))}</span>`;
+  };
+  const when = t => new Date(t).toLocaleString(undefined, { hour12: false });
+  const statusLabel = s => ({ pending: "Waiting", credited: "Credited", paid: "Paid", rejected: "Rejected", cancelled: "Cancelled" })[s] || s;
+
+  function historyTitle(h) {
+    const kind = h.kind || "";
+    if (kind === "deposit") return "Deposit";
+    if (kind === "withdraw") return h.direction === "out" ? "Withdrawal" : "Withdrawal returned";
+    if (kind === "test") return "Test funds";
+    if (kind === "escrow") return "Delivery payment";
+    if (kind === "payout") return "Delivery payout";
+    if (kind === "refund") return "Delivery refund";
+    if (kind === "promo") return "Promo credit";
+    return h.memo || "Wallet";
+  }
+
+  function paint(data) {
+    const credit = Number(data.promo_diamonds || 0);
+    const diamonds = data.withdrawable != null ? Number(data.withdrawable) : Math.max(0, Number(data.balance || 0) - credit);
+    const hasCredit = credit > 0;
+    document.getElementById("balance").innerHTML = dia(diamonds);
+    document.getElementById("credit").innerHTML = dia(credit);
+    const creditTotal = document.getElementById("credit-total");
+    if (creditTotal) creditTotal.hidden = !hasCredit;
+    const sub = document.getElementById("wallet-sub");
+    if (sub) sub.textContent = hasCredit
+      ? "Credit pays for orders first and cannot be withdrawn. Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal."
+      : "Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal.";
+    const hint = document.getElementById("wd-hint");
+    if (hint) hint.innerHTML = `You can withdraw up to ${esc(String(diamonds))} diamonds.${hasCredit ? " Credit cannot be withdrawn." : ""} Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
+    const reqs = data.requests || [];
+    document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
+      const pending = r.status === "pending";
+      const extra = r.kind === "withdraw"
+        ? `To sort code <b>${esc(r.payout_sort_code || "")}</b>`
+        : "Monument Bank deposit";
+      const got = r.status === "credited" && r.credited_amount != null ? ` · credited ${esc(String(r.credited_amount))}` : "";
+      const note = r.staff_note ? `<div class="meta">${esc(r.staff_note)}</div>` : "";
+      return `<div class="wallet-row">
+        <div>
+          <div class="wallet-title">${r.kind === "deposit" ? "Deposit" : "Withdrawal"} · ${esc(statusLabel(r.status))}${got}</div>
+          <div class="meta">${extra}</div>
+          <div class="meta">${esc(when(r.created_at))}</div>
+          ${note}
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+          <div class="wallet-amt">${dia(r.amount)}</div>
+          ${pending ? `<button type="button" class="small" data-cancel="${esc(r.id)}">Cancel</button>` : ""}
+        </div>
+      </div>`;
+    }).join("") : `<p class="meta" style="margin:0">No deposit or withdrawal requests yet.</p>`;
+
+    const hist = data.history || [];
+    document.getElementById("history").innerHTML = hist.length ? hist.map(h => {
+      const sign = h.direction === "in" ? "+" : "−";
+      const inner = `<div>
+          <div class="wallet-title">${esc(historyTitle(h))}</div>
+          <div class="meta">${esc(h.memo || "")}</div>
+          <div class="meta">${esc(when(h.created_at))}</div>
+        </div>
+        <div class="wallet-amt ${h.direction}">${sign}${dia(h.amount)}</div>`;
+      if (h.delivery_id) {
+        const href = pageHref("deliveries") + "?job=" + encodeURIComponent(h.delivery_id);
+        return `<a class="wallet-row" href="${href}">${inner}</a>`;
+      }
+      return `<div class="wallet-row">${inner}</div>`;
+    }).join("") : `<p class="meta" style="margin:0">No wallet activity yet.</p>`;
+  }
+
+  function paintQueue(rows) {
+    const box = document.getElementById("queue");
+    if (!rows.length) {
+      box.innerHTML = `<p class="meta" style="margin:0">Nothing waiting.</p>`;
+      return;
+    }
+    box.innerHTML = rows.map(r => {
+      const who = esc(r.username || "player");
+      const mc = r.mc_username ? ` · ${esc(r.mc_username)}` : "";
+      const dc = r.discord_username ? ` · Discord ${esc(r.discord_username)}` : "";
+      const detail = r.kind === "deposit"
+        ? `Deposit ${esc(String(r.amount))}`
+        : `Withdraw ${esc(String(r.amount))} to <b>${esc(r.payout_sort_code || "")}</b>`;
+      const actions = r.kind === "deposit"
+        ? `<label class="meta">Amount received <input type="number" min="0.0001" step="any" value="${esc(String(r.amount))}" data-credit-amt="${esc(r.id)}" style="width:7rem"></label>
+           <button type="button" class="small primary" data-credit="${esc(r.id)}">Credit</button>`
+        : `<button type="button" class="small primary" data-paid="${esc(r.id)}">Mark paid</button>`;
+      return `<div class="wallet-row" style="display:block">
+        <div><b>${who}</b><span class="meta">${mc}${dc}</span></div>
+        <div>${detail}</div>
+        <div class="meta">${esc(when(r.created_at))}</div>
+        <div class="wallet-queue-actions">
+          ${actions}
+          <button type="button" class="small" data-reject="${esc(r.id)}">Reject</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function paintPromo(data) {
+    const panel = document.getElementById("promo-panel");
+    const tasks = (data && data.tasks) || [];
+    if (!data || !data.open || data.eligible === false || !tasks.length) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    const left = tasks.filter(t => !t.paid).length;
+    document.getElementById("promo-note").textContent = left
+      ? "For accounts created from 23 December, through 15 January. Finished tasks add credit to this wallet. Credit is used first on orders and cannot be withdrawn."
+      : "Every promo task is paid. The credit is already in this wallet.";
+    document.getElementById("promo-tasks").innerHTML = tasks.map(t => {
+      const progress = t.goal != null ? ` · ${esc(String(t.progress || 0))}/${esc(String(t.goal))}` : "";
+      const state = t.paid ? "Paid" : (t.done ? "Paying…" : "Not done");
+      return `<div class="wallet-row">
+        <div>
+          <div class="wallet-title">${esc(t.label)}</div>
+          <div class="meta">${state}${progress}</div>
+        </div>
+        <div class="wallet-amt in">+${dia(t.reward)}</div>
+      </div>`;
+    }).join("");
+  }
+
+  async function refresh() {
+    const jobs = [];
+    jobs.push(sb.rpc("promo_status"));
+    if (isLinked(me) || me.is_head || me.is_business || me.is_nation) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
+    if (me && me.is_head) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
+    const results = await Promise.all(jobs);
+    const promo = results.find(r => r && r.data && Array.isArray(r.data.tasks));
+    if (promo && !promo.error) paintPromo(promo.data);
+    const sum = results.find(r => r && r.data && "balance" in (r.data || {}));
+    const queue = results.find(r => r && r.data && Array.isArray(r.data.requests) && !("balance" in r.data));
+    if (sum && sum.ok) {
+      paint(sum.data);
+      const sortInput = document.getElementById("wd-sort");
+      if (sortInput && !sortInput.value && sum.data.mb_sort_code) sortInput.value = sum.data.mb_sort_code;
+    }
+    else if (sum && !sum.ok) setMsg(msg, sum.message, "err");
+    if (queue && queue.ok) paintQueue(queue.data.requests || []);
+    else if (queue && !queue.ok) setMsg(msg, queue.message, "err");
+  }
+
+  document.getElementById("dep-amount").addEventListener("input", () => {
+    const n = Number(document.getElementById("dep-amount").value);
+    document.getElementById("dep-n").textContent = Number.isInteger(n) && n > 0 ? n + " diamonds" : "the diamonds";
+  });
+  document.getElementById("btn-deposit").onclick = () => {
+    document.getElementById("deposit-form").hidden = false;
+    document.getElementById("withdraw-form").hidden = true;
+    document.getElementById("dep-amount").focus();
+  };
+  document.getElementById("btn-withdraw").onclick = () => {
+    document.getElementById("withdraw-form").hidden = false;
+    document.getElementById("deposit-form").hidden = true;
+    document.getElementById("wd-amount").focus();
+  };
+  document.getElementById("dep-go").onclick = async () => {
+    const amount = Number(document.getElementById("dep-amount").value);
+    const r = await callFn("deliveries", { action: "deposit_request", amount });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, "Deposit request saved. Send the diamonds, then wait for a head admin to credit them.", "ok");
+    await refresh();
+  };
+  document.getElementById("wd-go").onclick = async () => {
+    const amount = Number(document.getElementById("wd-amount").value);
+    const sort_code = document.getElementById("wd-sort").value.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort_code)) {
+      setMsg(msg, "Enter your Monument Bank sort code.", "err");
+      document.getElementById("wd-sort").focus();
+      return;
+    }
+    const r = await callFn("deliveries", { action: "withdraw_request", amount, sort_code });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, "Withdrawal requested. The diamonds are held until it is paid.", "ok");
+    document.getElementById("withdraw-form").hidden = true;
+    await refresh();
+  };
+  document.getElementById("requests").addEventListener("click", async e => {
+    const btn = e.target.closest("[data-cancel]");
+    if (!btn) return;
+    btn.disabled = true;
+    const r = await callFn("deliveries", { action: "cancel_wallet_request", request_id: btn.dataset.cancel });
+    if (!r.ok) { setMsg(msg, r.message, "err"); btn.disabled = false; return; }
+    setMsg(msg, "Request cancelled.", "ok");
+    await refresh();
+  });
+  document.getElementById("queue").addEventListener("click", async e => {
+    const credit = e.target.closest("[data-credit]");
+    const paid = e.target.closest("[data-paid]");
+    const reject = e.target.closest("[data-reject]");
+    if (!credit && !paid && !reject) return;
+    const id = (credit && credit.dataset.credit) || (paid && paid.dataset.paid) || (reject && reject.dataset.reject);
+    let payload;
+    if (credit) {
+      const input = document.querySelector(`[data-credit-amt="${id}"]`);
+      payload = { action: "wallet_credit", request_id: id, amount: Number(input && input.value) };
+    } else if (paid) payload = { action: "wallet_mark_paid", request_id: id };
+    else {
+      const note = prompt("Why reject this request? (optional)") || "";
+      payload = { action: "wallet_reject", request_id: id, note };
+    }
+    const r = await callFn("deliveries", payload);
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, "Saved.", "ok");
+    await refresh();
+  });
+
+  async function load() {
+    const ctx = await requireLogin();
+    if (!ctx) return;
+    me = ctx.profile;
+    if (!canUseDeliveries(me)) {
+      document.getElementById("gate").hidden = false;
+      if (typeof pageReady === "function") pageReady();
+      return;
+    }
+    const linked = isLinked(me);
+    const sharedWallet = !!(me.is_business || me.is_nation);
+    if (!linked && !me.is_head && !sharedWallet) {
+      document.getElementById("gate").hidden = false;
+      document.getElementById("gate-text").innerHTML = `Link your Discord and Minecraft accounts to use the wallet. <a href="${pageHref("verify")}">Verify account</a>`;
+      if (typeof pageReady === "function") pageReady();
+      return;
+    }
+    document.getElementById("app").hidden = false;
+    if (!linked && !sharedWallet) {
+      document.getElementById("wallet-main").hidden = true;
+      document.getElementById("requests-panel").hidden = true;
+      document.getElementById("history-panel").hidden = true;
+    }
+    if (me.is_head) document.getElementById("staff").hidden = false;
+    if (typeof pageReady === "function") pageReady();
+    await refresh();
+  }
+  load();
+})();
+</script>
+</body>
+</html>

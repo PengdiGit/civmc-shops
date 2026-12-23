@@ -20,3 +20,4 @@ setup.sql
 market-snapshot.sql
 purge-unverified.sql
 _places_scrape.json
+supabase/.temp/

@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deliveries - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+<style>
+  .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
+  .del-tabs button {
+    border:1px solid var(--line); background:var(--panel); color:var(--text);
+    padding:8px 14px; border-radius:6px; cursor:pointer; font:inherit;
+  }
+  .del-tabs button.active {
+    background:var(--accent); color:#111; border-color:transparent; font-weight:600;
+  }
+  .del-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .del-section-title { margin:18px 0 10px; font-size:1.05rem; }
+  .del-card {
+    border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:0 0 12px;
+    background:var(--panel); transition:border-color .15s, box-shadow .15s;
+    color:inherit;
+  }
+  .del-card:hover, .del-card:focus-within {
+    border-color:color-mix(in srgb, var(--accent) 55%, var(--line));
+    box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .del-card-main {
+    display:grid; grid-template-columns:auto 1fr; gap:12px 16px; align-items:start;
+    color:inherit; text-decoration:none; cursor:pointer;
+  }
+  .del-card-main:visited { color:inherit; }
+  .del-card-main:focus { outline:none; }
+  .del-card-main:focus-visible {
+    outline:2px solid var(--accent); outline-offset:2px; border-radius:6px;
+  }
+  .del-card-pay {
+    min-width:4.5rem; text-align:center;
+    padding:10px 8px; border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .del-card-pay .pay-label { display:block; font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); }
+  .del-card-pay .pay-amt { display:flex; align-items:center; justify-content:center; gap:0.28em; font-size:1.35rem; font-weight:700; line-height:1.2; margin-top:2px; }
+  .del-card-pay .pay-amt .dia-pay { font-size:inherit; }
+  .del-card-pay .pay-amt .dia-ico { width:1.15em; height:1.15em; }
+  .del-card-body h3 { margin:0 0 4px; font-size:1rem; }
+  .del-card-body .meta { margin:0; }
+  .del-card-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .del-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+  .del-form-block { margin:0 0 18px; }
+  .del-form-block h3 { margin:0 0 10px; font-size:1.05rem; }
+  .del-form-row {
+    display:grid; gap:12px 16px;
+    grid-template-columns:1fr 1fr;
+    align-items:end;
+  }
+  @media (max-width:560px) {
+    .del-form-row { grid-template-columns:1fr; }
+  }
+  .del-form-row label { display:flex; flex-direction:column; gap:4px; margin:0; font-size:.92rem; color:var(--dim); }
+  .del-form-row input, .del-form-row select, .del-form-block textarea {
+    width:100%; box-sizing:border-box; font:inherit; color:var(--text);
+  }
+  .del-form-block > label { display:flex; flex-direction:column; gap:4px; font-size:.92rem; color:var(--dim); }
+  .del-quote { margin-top:10px; padding:10px; border-radius:6px; background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .del-detail { border:1px solid var(--line); border-radius:10px; padding:18px 20px; background:var(--panel); }
+  .del-detail-pay {
+    display:inline-flex; align-items:center; gap:6px; margin:8px 0 14px;
+    padding:8px 14px; border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 18%, transparent); font-size:1.25rem; font-weight:700;
+  }
+  .del-detail-pay .dia-ico { width:1.2em; height:1.2em; }
+  .del-detail dl { display:grid; grid-template-columns:140px 1fr; gap:8px 12px; margin:0 0 16px; }
+  .del-detail dt { color:var(--dim); margin:0; }
+  .del-detail dd { margin:0; }
+  .del-detail-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .del-deadline { margin:4px 0 0; font-weight:700; color:#c62828; }
+  [data-theme="dark"] .del-deadline { color:#ff8a80; }
+  #dropoff-custom[hidden], #pickup-custom[hidden],
+  #panel-board[hidden], #panel-apply[hidden], #panel-new[hidden], #panel-mine[hidden],
+  #panel-detail[hidden], #tabs[hidden] { display:none !important; }
+  @media (max-width:560px) {
+    .del-tabs button { min-height:40px; }
+    .del-card { padding:12px; }
+    .del-card-main { grid-template-columns:auto minmax(0,1fr); gap:10px 12px; }
+    .del-card-body { min-width:0; overflow-wrap:anywhere; }
+    .del-card-pay { min-width:3.8rem; }
+    .del-card-actions > * { min-height:40px; }
+    .del-detail { padding:14px; }
+    .del-detail dl { grid-template-columns:minmax(0,1fr); gap:0; }
+    .del-detail dt { margin-top:10px; font-size:.85rem; }
+    .del-detail dd { overflow-wrap:anywhere; }
+    .del-detail-actions > * { min-height:40px; }
+  }
+</style>
+</head>
+<body class="deliveries-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <span class="page-eyebrow">Deliveries</span>
+    <h1>Deliveries</h1>
+    <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
+  </header>
+  <p class="meta" id="wallet-line" hidden></p>
+  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.5-1.21.11.jar" download>Download CivShops mod 1.1.5</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+  <p class="meta" id="courier-rating-line" hidden></p>
+  <p class="msg" id="mod-line" hidden></p>
+  <div class="msg" id="msg"></div>
+  <div id="gate" class="panel" hidden>
+    <p>Log in to use deliveries.</p>
+  </div>
+  <div id="app" hidden>
+    <div class="del-tabs" id="tabs" role="tablist">
+      <button type="button" data-tab="mine" class="active" role="tab" aria-selected="true">My deliveries</button>
+      <button type="button" data-tab="new" role="tab" aria-selected="false">New delivery</button>
+      <button type="button" data-tab="board" id="tab-board" hidden role="tab" aria-selected="false">Courier board</button>
+      <button type="button" data-tab="apply" id="tab-apply" role="tab" aria-selected="false">Apply to be a courier</button>
+    </div>
+
+    <section id="panel-detail" hidden>
+      <p><button type="button" class="small" id="btn-back-list">&larr; Back</button></p>
+      <div id="detail-body"></div>
+    </section>
+
+    <section id="panel-mine">
+      <h2 class="del-section-title" style="margin-top:0">Active</h2>
+      <div id="mine-active"></div>
+      <h2 class="del-section-title">Past</h2>
+      <div id="mine-past"></div>
+    </section>
+
+    <section id="panel-new" hidden>
+      <div class="panel">
+        <h2 style="margin-top:0">New delivery</h2>
+        <datalist id="city-list"></datalist>
+
+        <div class="del-form-block">
+          <h3>Pickup</h3>
+          <div class="del-form-row">
+            <label>City
+              <input id="pickup-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
+            </label>
+            <label>P.O. Box
+              <select id="pickup-po"><option value="">Enter a city first</option></select>
+            </label>
+          </div>
+          <div id="pickup-custom" hidden style="margin-top:10px">
+            <p class="meta">No registered pickup P.O. — enter label and coordinates.</p>
+            <div class="del-grid">
+              <label>Label <input id="pickup-label" type="text" placeholder="Deposit chest"></label>
+              <label>X <input id="pickup-x" type="number"></label>
+              <label>Y <input id="pickup-y" type="number" value="64"></label>
+              <label>Z <input id="pickup-z" type="number"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="del-form-block">
+          <h3>Drop-off</h3>
+          <div class="del-form-row">
+            <label>City
+              <input id="drop-city" type="text" list="city-list" placeholder="Brunsvik" autocomplete="off">
+            </label>
+            <label>P.O. Box
+              <select id="drop-po"><option value="">Enter a city first</option></select>
+            </label>
+          </div>
+          <div id="dropoff-custom" hidden style="margin-top:10px">
+            <p class="meta">No registered drop-off P.O. — enter label and coordinates.</p>
+            <div class="del-grid">
+              <label>Label <input id="drop-label" type="text" placeholder="Mailbox"></label>
+              <label>X <input id="drop-x" type="number"></label>
+              <label>Y <input id="drop-y" type="number" value="64"></label>
+              <label>Z <input id="drop-z" type="number"></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="del-form-block">
+          <label>Items summary
+            <textarea id="items-summary" rows="3" placeholder="64 diamonds, 1 enchanted book…"></textarea>
+          </label>
+        </div>
+
+        <div class="del-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="primary" id="btn-create">Create</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-board" hidden>
+      <h2 class="del-section-title" style="margin-top:0">My active jobs</h2>
+      <div id="board-mine"></div>
+      <h2 class="del-section-title">Open for claim</h2>
+      <div id="board-open"></div>
+    </section>
+
+    <section id="panel-apply" hidden>
+      <div class="panel">
+        <h2 style="margin-top:0">Apply to be a courier</h2>
+        <div class="del-form-block">
+          <label>Why do you want to be a courier?
+            <textarea id="apply-reason" rows="3" placeholder=""></textarea>
+          </label>
+        </div>
+        <div class="del-form-block">
+          <label>Where do you primarily reside?
+            <input id="apply-residence" type="text" placeholder="" autocomplete="off" style="width:100%">
+          </label>
+        </div>
+        <div class="del-form-block">
+          <label>Any other information we should know?
+            <textarea id="apply-other" rows="3" placeholder=""></textarea>
+          </label>
+        </div>
+        <div class="del-actions" style="display:flex;gap:8px;margin-top:4px">
+          <button type="button" class="primary" id="btn-apply">Submit application</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../places.js"></script>
+<script src="../app.js?v=86"></script>
+<script>
+const msg = document.getElementById("msg");
+let me = null;
+let pickupPos = [];
+let dropPos = [];
+let currentTab = "mine";
+let viewingJobId = null;
+let liveRefreshTimer = null;
+let deadlineTickTimer = null;
+const ACTIVE_STATUSES = ["PENDING_DROP", "OPEN_FOR_CLAIM", "CLAIMED", "IN_TRANSIT"];
+
+function stopLiveRefresh() {
+  if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+  if (deadlineTickTimer) { clearInterval(deadlineTickTimer); deadlineTickTimer = null; }
+}
+
+function diaPay(amount) {
+  if (typeof diamondPayHtml === "function") return diamondPayHtml(amount);
+  const n = Number(amount);
+  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  return `<span class="itemline">${typeof itemIcon === "function" ? itemIcon("diamond", false) : ""}${esc(s)}d</span>`;
+}
+
+function showTab(name) {
+  currentTab = name;
+  viewingJobId = null;
+  stopLiveRefresh();
+  document.getElementById("tabs").hidden = false;
+  document.getElementById("panel-detail").hidden = true;
+  document.querySelectorAll(".del-tabs button").forEach(b => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  ["mine", "new", "board", "apply"].forEach(t => {
+    const el = document.getElementById("panel-" + t);
+    if (el) el.hidden = t !== name;
+  });
+  if (name === "mine") loadMine();
+  if (name === "board") loadBoard();
+  if (name === "new") {
+    refreshPickupOptions();
+    refreshDropoffOptions();
+  }
+  const url = new URL(location.href);
+  if (url.searchParams.has("job")) {
+    url.searchParams.delete("job");
+    history.replaceState({}, "", url.pathname + url.search + url.hash);
+  }
+}
+
+document.getElementById("tabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-tab]");
+  if (!btn || btn.hidden) return;
+  e.preventDefault();
+  showTab(btn.dataset.tab);
+});
+
+document.getElementById("btn-back-list").onclick = () => {
+  showTab(currentTab || "mine");
+};
+
+function cityOptions() {
+  const list = document.getElementById("city-list");
+  const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+  list.innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
+}
+
+let _pickupCityTimer = null;
+let _dropCityTimer = null;
+
+async function refreshPickupOptions() {
+  const city = document.getElementById("pickup-city").value.trim();
+  const sel = document.getElementById("pickup-po");
+  const custom = document.getElementById("pickup-custom");
+  if (!city) {
+    sel.innerHTML = `<option value="">Enter a city first</option>`;
+    custom.hidden = true;
+    pickupPos = [];
+    return;
+  }
+  sel.innerHTML = `<option value="">Loading…</option>`;
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP", city });
+  // Ignore stale responses if the user kept typing
+  if (document.getElementById("pickup-city").value.trim() !== city) return;
+  if (!r.ok) { setMsg(msg, r.message, "err"); sel.innerHTML = `<option value="">Couldn’t load P.O. boxes</option>`; return; }
+  pickupPos = r.data.po_boxes || [];
+  if (!pickupPos.length) {
+    sel.innerHTML = `<option value="__custom__">No registered P.O. — use custom coords</option>`;
+    custom.hidden = false;
+    return;
+  }
+  custom.hidden = true;
+  sel.innerHTML = pickupPos.map(p =>
+    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+  ).join("") + `<option value="__custom__">Other / custom pickup coords…</option>`;
+}
+
+async function refreshDropoffOptions() {
+  const city = document.getElementById("drop-city").value.trim();
+  const sel = document.getElementById("drop-po");
+  const custom = document.getElementById("dropoff-custom");
+  if (!city) {
+    sel.innerHTML = `<option value="">Enter a city first</option>`;
+    custom.hidden = true;
+    return;
+  }
+  sel.innerHTML = `<option value="">Loading…</option>`;
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
+  if (document.getElementById("drop-city").value.trim() !== city) return;
+  if (!r.ok) { setMsg(msg, r.message, "err"); sel.innerHTML = `<option value="">Couldn’t load P.O. boxes</option>`; return; }
+  dropPos = r.data.po_boxes || [];
+  if (!dropPos.length) {
+    sel.innerHTML = `<option value="__custom__">No registered P.O. — use custom coords</option>`;
+    custom.hidden = false;
+    return;
+  }
+  custom.hidden = true;
+  sel.innerHTML = dropPos.map(p =>
+    `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}] NL:${esc(p.namelayer_group)}</option>`
+  ).join("") + `<option value="__custom__">Other / custom mailbox coords…</option>`;
+}
+
+function schedulePickupRefresh() {
+  clearTimeout(_pickupCityTimer);
+  _pickupCityTimer = setTimeout(refreshPickupOptions, 150);
+}
+function scheduleDropoffRefresh() {
+  clearTimeout(_dropCityTimer);
+  _dropCityTimer = setTimeout(refreshDropoffOptions, 150);
+}
+
+["input", "change", "blur"].forEach(ev => {
+  document.getElementById("pickup-city").addEventListener(ev, schedulePickupRefresh);
+  document.getElementById("drop-city").addEventListener(ev, scheduleDropoffRefresh);
+});
+document.getElementById("pickup-po").addEventListener("change", () => {
+  document.getElementById("pickup-custom").hidden = document.getElementById("pickup-po").value !== "__custom__";
+});
+document.getElementById("drop-po").addEventListener("change", () => {
+  document.getElementById("dropoff-custom").hidden = document.getElementById("drop-po").value !== "__custom__";
+});
+
+function pickupPayload() {
+  const city = document.getElementById("pickup-city").value.trim();
+  const po = document.getElementById("pickup-po").value;
+  if (po && po !== "__custom__") return { pickup_city: city, pickup_po_box_id: po };
+  return {
+    pickup_city: city,
+    pickup_label: document.getElementById("pickup-label").value.trim(),
+    pickup_x: Number(document.getElementById("pickup-x").value),
+    pickup_y: Number(document.getElementById("pickup-y").value),
+    pickup_z: Number(document.getElementById("pickup-z").value)
+  };
+}
+
+function dropoffPayload() {
+  const city = document.getElementById("drop-city").value.trim();
+  const po = document.getElementById("drop-po").value;
+  if (po && po !== "__custom__") return { dropoff_city: city, dropoff_po_box_id: po };
+  return {
+    dropoff_city: city,
+    dropoff_label: document.getElementById("drop-label").value.trim(),
+    dropoff_x: Number(document.getElementById("drop-x").value),
+    dropoff_y: Number(document.getElementById("drop-y").value),
+    dropoff_z: Number(document.getElementById("drop-z").value)
+  };
+}
+
+function isStoreDelivery(d) {
+  return !!(d && (d.type === "STORE_BUY" || d.type === "STORE_DROP" || d.self_delivery));
+}
+function iAmCourierOn(d) {
+  return !!(d && me && d.courier_id === me.id);
+}
+/** Buyer or the person who placed the order. The assigned courier keeps the courier view. */
+function iAmReceiverOn(d) {
+  if (!d || !me || iAmCourierOn(d)) return false;
+  return d.sender_id === me.id || d.receiver_id === me.id;
+}
+function jobTypeLabel(d) {
+  if (!d) return "Delivery";
+  if (d.self_delivery) return "Shop delivery";
+  if (d.type === "STORE_BUY") return "Store order";
+  if (d.type === "STORE_DROP") return "Store drop-off";
+  if (d.type === "P2P" || d.type === "PLAYER") return "Player delivery";
+  return d.type || "Delivery";
+}
+function statusLabel(status) {
+  return ({
+    PENDING_DROP: "Waiting to be marked ready",
+    OPEN_FOR_CLAIM: "Waiting for a courier",
+    CLAIMED: "Courier assigned",
+    IN_TRANSIT: "On the way",
+    DELIVERED: "Delivered",
+    COMPLETED: "Delivered",
+    CANCELLED: "Cancelled",
+    EXPIRED: "Expired",
+    REFUNDED: "Refunded"
+  })[status] || status || "";
+}
+/** What the courier (or shop-owner courier) takes home — Pay hero amount. */
+function courierTakeHome(d) {
+  const payout = Number(d?.courier_payout) || 0;
+  const item = Number(d?.item_cost) || 0;
+  // Seller delivering their own stock: item_cost is paid separately from courier_payout
+  // (self-delivery quotes and STORE_DROP). Network STORE_BUY already folds item into payout.
+  if (
+    me &&
+    d &&
+    d.seller_id === me.id &&
+    item > 0 &&
+    (d.self_delivery || d.type === "STORE_DROP")
+  ) {
+    return payout + item - (Number(d.pfa_order_cut) || 0);
+  }
+  return payout;
+}
+/** Buyer-facing all-in delivery charge (courier share + PFA), excluding item cost. */
+function deliveryAllIn(d) {
+  const payout = Number(d?.courier_payout) || 0;
+  const pfa = Number(d?.pfa_fee) || 0;
+  const item = Number(d?.item_cost) || 0;
+  // Network STORE_BUY: courier_payout includes item reimbursement.
+  if (d && d.type === "STORE_BUY" && !d.self_delivery) {
+    return Math.max(0, payout - item + (Number(d.pfa_order_cut) || 0)) + pfa;
+  }
+  return payout + pfa;
+}
+const MOD_ONLINE_MS = 3 * 60 * 1000;
+function modOnline() {
+  if (!me || !me.last_mod_heartbeat_at) return false;
+  const t = new Date(me.last_mod_heartbeat_at).getTime();
+  return Number.isFinite(t) && Date.now() - t <= MOD_ONLINE_MS;
+}
+function mustUseMod() {
+  return !!(me && (me.is_courier || me.self_delivery_enabled));
+}
+/** Stage 3: pickup AND drop-off visited in game, with the mod running. */
+function canFinishNow(d) {
+  if (!d) return false;
+  if (me && me.is_head && !iAmCourierOn(d) && !iAmReceiverOn(d) && d.seller_id !== me.id) return true;
+  if (!(d.pickup_arrived_at && d.dropoff_arrived_at)) return false;
+  if (iAmCourierOn(d) && !modOnline()) return false;
+  return true;
+}
+function canClaimJob(d) {
+  if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
+  // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
+  if (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id) return false;
+  return !!(me.is_courier || me.is_head);
+}
+function jobActionsHtml(d, opts) {
+  const o = opts || {};
+  let actions = "";
+  if (o.board && canClaimJob(d)) {
+    if (!me.is_head && !modOnline()) {
+      actions += `<button type="button" class="primary small" disabled title="Open CivMC with the CivShops mod running to claim">Claim locked · mod offline</button>`;
+    } else {
+      actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
+    }
+  }
+  const staffFinish = me.is_head && !iAmReceiverOn(d) && d.seller_id !== me.id;
+  if (iAmCourierOn(d) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+    actions += `<button type="button" class="small" data-act="courier-cancel" data-id="${d.id}">Cancel</button>`;
+  }
+  if ((iAmCourierOn(d) || staffFinish) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+    const ready = canFinishNow(d);
+    if (ready) {
+      actions += `<button type="button" class="primary small" data-act="finish" data-id="${d.id}">Finish / delivered</button>`;
+      if (Number(d.item_cost) > 0) {
+        actions += `<button type="button" class="small" data-act="finish-partial" data-id="${d.id}" title="Store had less stock than ordered">Short stock…</button>`;
+      }
+    } else {
+      const need = !d.pickup_arrived_at ? "pickup" : (!d.dropoff_arrived_at ? "drop-off" : "mod");
+      const why = need === "mod"
+        ? "Open CivMC with the CivShops mod running to unlock Finish"
+        : `Reach the ${need} in game (within 150 blocks, CivShops mod running) to unlock Finish`;
+      actions += `<button type="button" class="primary small" disabled title="${why}">Finish locked · ${need === "mod" ? "mod offline" : "reach " + need}</button>`;
+    }
+  }
+  if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
+    actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
+  }
+  // Store deliveries are not cancellable/refundable.
+  if (
+    !isStoreDelivery(d) &&
+    (d.sender_id === me.id || me.is_head) &&
+    (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")
+  ) {
+    actions += `<button type="button" class="small" data-act="cancel" data-id="${d.id}">Cancel / refund</button>`;
+  }
+  return actions;
+}
+
+function paintJobCard(d, opts) {
+  const o = opts || {};
+  // Courier (incl. shop owner delivering) sees Pay; buyers see Cost.
+  const courierView = o.courierView != null ? !!o.courierView : iAmCourierOn(d);
+  const pay = courierView ? courierTakeHome(d) : d.total_charged;
+  const payLabel = courierView ? "Pay" : "Cost";
+  const actions = jobActionsHtml(d, o);
+  const href = `?job=${encodeURIComponent(d.id)}`;
+  // Plain text in the card link (no nested <a>); shop link lives outside.
+  const pickupText = placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z);
+  const shopLink = (d.shop_id && !d.pickup_po_box_id && d.pickup_label)
+    ? `<a class="small" href="${esc(shopPath({ id: d.shop_id, name: d.pickup_label }))}">Open store</a>`
+    : "";
+  const routeLine = courierView
+    ? `Drop-off ${esc(d.dropoff_city || "—")} · ${d.blocks_distance} blocks`
+    : `To ${esc(d.dropoff_label || d.dropoff_city || "your mailbox")}${d.dropoff_city && d.dropoff_label ? " · " + esc(d.dropoff_city) : ""}`;
+  // Actions stay outside the job <a> so Finish/Claim don't navigate to the job page.
+  return `<article class="del-card" id="job-${d.id}">
+    <a class="del-card-main" href="${href}" data-open-job="${d.id}" aria-label="Open ${esc(jobTypeLabel(d))}">
+      <div class="del-card-pay">
+        <span class="pay-label">${payLabel}</span>
+        <span class="pay-amt">${diaPay(pay)}</span>
+      </div>
+      <div class="del-card-body">
+        <h3>${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h3>
+        <p class="meta">${routeLine}</p>
+        ${courierView ? `<p class="meta">Pickup ${pickupText}</p>` : ""}
+        ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
+        ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>` : ""}
+      </div>
+    </a>
+    <div class="del-card-actions">${shopLink}${actions || ""}</div>
+  </article>`;
+}
+
+function jobStageInfo(d, courierView) {
+  if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
+    return { label: esc(statusLabel(d.status)), deadline: null, hint: "" };
+  }
+  const forCourier = courierView !== false && (iAmCourierOn(d) || (me && me.is_head && !iAmReceiverOn(d)));
+  if (!d.pickup_arrived_at) {
+    const hours = Number(d.sla_hours) || 48;
+    if (!forCourier) {
+      return {
+        label: "Waiting for pickup",
+        deadline: d.self_delivery ? d.sla_finish_deadline : d.sla_start_deadline,
+        hint: d.self_delivery
+          ? "The shop owner still needs to collect this order."
+          : "The courier still needs to collect this order."
+      };
+    }
+    return {
+      label: "Stage 1 — Reach pickup",
+      deadline: d.self_delivery ? d.sla_finish_deadline : d.sla_start_deadline,
+      hint: d.self_delivery
+        ? `Be within 150 blocks of pickup with the CivShops mod running. Finish within ${hours} hours or the buyer is refunded.`
+        : "Be within 150 blocks of pickup within 30 minutes or the job is unclaimed."
+    };
+  }
+  if (!d.dropoff_arrived_at) {
+    if (!forCourier) {
+      return {
+        label: "On the way",
+        deadline: d.sla_finish_deadline,
+        hint: "The order has been picked up and is heading to the drop-off."
+      };
+    }
+    return {
+      label: "Stage 2 — Reach drop-off",
+      deadline: d.sla_finish_deadline,
+      hint: d.self_delivery
+        ? "Be within 150 blocks of the drop-off with the CivShops mod running, then press Finish."
+        : "Finish within the remaining window (3 hours total from claim)."
+    };
+  }
+  if (!forCourier) {
+    return {
+      label: "Arrived at drop-off",
+      deadline: d.sla_finish_deadline,
+      hint: "The courier reached the drop-off. Waiting for them to mark it delivered."
+    };
+  }
+  return {
+    label: "Stage 3 — Finish",
+    deadline: d.sla_finish_deadline,
+    hint: modOnline()
+      ? "Press Finish when the delivery is complete."
+      : "Open CivMC with the CivShops mod running, then press Finish."
+  };
+}
+
+function formatDeadline(iso) {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return esc(String(iso));
+  const ms = t - Date.now();
+  const abs = Math.abs(ms);
+  const m = Math.floor(abs / 60000);
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  const clock = new Date(iso).toLocaleString();
+  if (ms < 0) return `overdue (${h ? h + "h " : ""}${rem}m) · ${esc(clock)}`;
+  return `${h ? h + "h " : ""}${rem}m left · ${esc(clock)}`;
+}
+
+function placeLine(city, label, x, y, z, opts) {
+  const o = opts || {};
+  const bits = [];
+  if (city) bits.push(esc(city));
+  if (label) {
+    if (o.shopId) {
+      const href = shopPath({ id: o.shopId, name: label });
+      bits.push(`<a href="${esc(href)}">${esc(label)}</a>`);
+    } else {
+      bits.push(esc(label));
+    }
+  }
+  if (x != null && z != null) bits.push(`(${x}, ${y ?? "?"}, ${z})`);
+  return bits.length ? bits.join(" · ") : "—";
+}
+
+function paintDetail(d) {
+  const mapUrl = `https://map.civinfo.net/#/${d.dropoff_x}/64/${d.dropoff_z}/-1/CivMC/0`;
+  const courierView = iAmCourierOn(d);
+  const receiverView = iAmReceiverOn(d);
+  const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" && canClaimJob(d) });
+  const showCourierPay = courierView || (me.is_head && !receiverView);
+  const showBilling =
+    me.is_head ||
+    d.sender_id === me.id ||
+    d.receiver_id === me.id ||
+    d.seller_id === me.id;
+  const itemCost = Number(d.item_cost) || 0;
+  // Courier sees Pay. Buyer/receiver sees Cost. A seller who is not delivering sees the order total.
+  const payHero = courierView
+    ? { label: "Pay", amt: courierTakeHome(d) }
+    : receiverView
+      ? { label: "Cost", amt: d.total_charged }
+      : (d.seller_id === me.id)
+        ? { label: "Order", amt: d.total_charged }
+        : { label: "Pay", amt: courierTakeHome(d) };
+  const stage = jobStageInfo(d, courierView || (me.is_head && !receiverView));
+  const showLive =
+    showCourierPay ||
+    d.sender_id === me.id ||
+    d.receiver_id === me.id ||
+    me.is_head;
+  const liveCoords =
+    d.last_courier_x != null
+      ? `(${d.last_courier_x}, ${d.last_courier_y ?? "?"}, ${d.last_courier_z})`
+      : null;
+  const live = ["CLAIMED", "IN_TRANSIT"].includes(d.status);
+  const routeBlock = receiverView
+    ? `<dt>From</dt><dd>${esc(d.pickup_label || d.pickup_city || "the shop")}${d.pickup_city && d.pickup_label ? " · " + esc(d.pickup_city) : ""}</dd>
+      <dt>Deliver to</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)} · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>`
+    : `<dt>Route</dt><dd>(${d.pickup_x},${d.pickup_y},${d.pickup_z}) → (${d.dropoff_x},${d.dropoff_y},${d.dropoff_z}) · <a href="${mapUrl}" target="_blank" rel="noopener">map</a></dd>
+      <dt>Pickup</dt><dd>${placeLine(d.pickup_city, d.pickup_label, d.pickup_x, d.pickup_y, d.pickup_z, { shopId: d.shop_id && !d.pickup_po_box_id ? d.shop_id : null })}</dd>
+      <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
+      <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>`;
+  return `<div class="del-detail" id="job-${d.id}" data-deadline="${esc(stage.deadline || "")}">
+    <p class="meta">Job · <code>${esc(d.id)}</code></p>
+    <h2 style="margin:4px 0 0">${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h2>
+    <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
+    ${live ? `
+      <div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
+        <p style="margin:0;font-weight:600" id="job-stage-label">${stage.label}</p>
+        <p class="del-deadline" id="job-deadline">Deadline: ${formatDeadline(stage.deadline)}</p>
+        <p class="meta" style="margin:4px 0 0">${esc(stage.hint)}</p>
+        ${!receiverView && d.pickup_arrived_at ? `<p class="meta" style="margin:4px 0 0">Pickup reached · ${esc(new Date(d.pickup_arrived_at).toLocaleString())}</p>` : ""}
+        ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">${receiverView ? "Reached your mailbox" : "Drop-off reached"} · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
+      </div>` : ""}
+    <dl>
+      ${routeBlock}
+      ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
+      <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
+      ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
+      ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
+      ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
+      ${showLive ? `<dt>${receiverView ? "Courier location" : "Courier coords"}</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : `<span class="meta">${receiverView ? "Waiting for the courier to check in…" : "Waiting for tracking…"}</span>`}</dd>` : ""}
+      ${showLive && live && !receiverView ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}
+    </dl>
+    <div class="del-detail-actions">${actions}</div>
+  </div>`;
+}
+
+function startLiveRefresh(id) {
+  stopLiveRefresh();
+  deadlineTickTimer = setInterval(() => {
+    const el = document.getElementById("job-deadline");
+    const root = document.querySelector(".del-detail[data-deadline]");
+    if (!el || !root) return;
+    const iso = root.getAttribute("data-deadline");
+    if (iso) el.innerHTML = `Deadline: ${formatDeadline(iso)}`;
+  }, 1000);
+  liveRefreshTimer = setInterval(async () => {
+    if (viewingJobId !== id) { stopLiveRefresh(); return; }
+    await refreshModPresence();
+    const r = await callFn("deliveries", { action: "get", delivery_id: id });
+    if (!r.ok || viewingJobId !== id) return;
+    const trackEl = document.getElementById("track-" + id);
+    const trackOpen = trackEl && !trackEl.hidden;
+    const trackText = trackOpen ? trackEl.textContent : null;
+    document.getElementById("detail-body").innerHTML = paintDetail(r.data.delivery);
+    if (trackText != null) {
+      const pre = document.getElementById("track-" + id);
+      if (pre) { pre.hidden = false; pre.textContent = trackText; }
+    }
+    if (!ACTIVE_STATUSES.includes(r.data.delivery.status) ||
+        !["CLAIMED", "IN_TRANSIT"].includes(r.data.delivery.status)) {
+      // Keep deadline ticker; stop polling once job is no longer in progress
+      if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+    }
+  }, 4000);
+}
+
+async function openJobDetail(id, { push = true } = {}) {
+  viewingJobId = id;
+  stopLiveRefresh();
+  document.getElementById("tabs").hidden = true;
+  ["mine", "new", "board", "apply"].forEach(t => {
+    const el = document.getElementById("panel-" + t);
+    if (el) el.hidden = true;
+  });
+  const panel = document.getElementById("panel-detail");
+  const body = document.getElementById("detail-body");
+  panel.hidden = false;
+  body.innerHTML = `<p class="meta">Loading…</p>`;
+  const r = await callFn("deliveries", { action: "get", delivery_id: id });
+  if (!r.ok) {
+    body.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
+    return;
+  }
+  body.innerHTML = paintDetail(r.data.delivery);
+  if (["CLAIMED", "IN_TRANSIT"].includes(r.data.delivery.status)) {
+    startLiveRefresh(id);
+  }
+  if (push) {
+    const url = new URL(location.href);
+    url.searchParams.set("job", id);
+    history.pushState({ job: id }, "", url.pathname + url.search + url.hash);
+  }
+}
+
+async function loadMine() {
+  const activeEl = document.getElementById("mine-active");
+  const pastEl = document.getElementById("mine-past");
+  const r = await callFn("deliveries", { action: "list", scope: "mine" });
+  if (!r.ok) {
+    activeEl.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
+    pastEl.innerHTML = "";
+    return;
+  }
+  const rows = r.data.deliveries || [];
+  const active = rows.filter(d => ACTIVE_STATUSES.includes(d.status));
+  const past = rows.filter(d => !ACTIVE_STATUSES.includes(d.status));
+  const card = d => paintJobCard(d, { courierView: iAmCourierOn(d) });
+  activeEl.innerHTML = active.length
+    ? active.map(card).join("")
+    : `<p class="meta">No active deliveries.</p>`;
+  pastEl.innerHTML = past.length
+    ? past.map(card).join("")
+    : `<p class="meta">No past deliveries.</p>`;
+}
+
+async function loadBoard() {
+  const [openR, mineR] = await Promise.all([
+    callFn("deliveries", { action: "list", scope: "board" }),
+    callFn("deliveries", { action: "list", scope: "courier" })
+  ]);
+  const openEl = document.getElementById("board-open");
+  const mineEl = document.getElementById("board-mine");
+  if (!openR.ok) {
+    openEl.innerHTML = `<p class="msg err">${esc(openR.message)}</p>`;
+  } else {
+    const rows = openR.data.deliveries || [];
+    openEl.innerHTML = rows.length
+      ? rows.map(d => paintJobCard(d, { board: true, courierView: true })).join("")
+      : `<p class="meta">No open jobs right now.</p>`;
+  }
+  if (!mineR.ok) {
+    mineEl.innerHTML = `<p class="msg err">${esc(mineR.message)}</p>`;
+  } else {
+    const active = (mineR.data.deliveries || []).filter(d =>
+      ["CLAIMED", "IN_TRANSIT"].includes(d.status)
+    );
+    mineEl.innerHTML = active.length
+      ? active.map(d => paintJobCard(d, { courierView: true })).join("")
+      : `<p class="meta">No active jobs. Claim one above — it stays here until you finish.</p>`;
+  }
+}
+
+document.getElementById("app").addEventListener("click", async (e) => {
+  const actBtn = e.target.closest("[data-act]");
+  if (actBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = actBtn.dataset.id;
+    const act = actBtn.dataset.act;
+    if (act === "track") {
+      const pre = document.getElementById("track-" + id);
+      const r = await callFn("deliveries", { action: "track", delivery_id: id });
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      const rows = r.data.pings || [];
+      pre.hidden = false;
+      pre.textContent = rows.length
+        ? rows.map(p => `${p.created_at}  ${p.x},${p.y},${p.z}`).join("\n")
+        : "(no pings yet — courier mod heartbeat)";
+      return;
+    }
+    if (act === "courier-cancel") {
+      const choice = await courierCancelModal();
+      if (!choice) return;
+      actBtn.disabled = true;
+      const r = await callFn("deliveries", {
+        action: "courier_cancel",
+        delivery_id: id,
+        reason: choice.reason,
+        note: choice.note
+      });
+      actBtn.disabled = false;
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      setMsg(msg, "Job cancelled. Another courier can claim it. You can’t reclaim this job.", "ok");
+      if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+      else if (currentTab === "board") loadBoard();
+      else loadMine();
+      return;
+    }
+    if (act === "finish-partial") {
+      actBtn.disabled = true;
+      const jobR = await callFn("deliveries", { action: "get", delivery_id: id });
+      const d = jobR.ok && jobR.data && jobR.data.delivery;
+      if (!d) {
+        actBtn.disabled = false;
+        setMsg(msg, jobR.message || "Could not load job.", "err");
+        return;
+      }
+      const itemCost = Number(d.item_cost) || 0;
+      const orderQty = d.order_quantity != null ? Math.floor(Number(d.order_quantity)) : null;
+      let body = { action: "finish", delivery_id: id };
+      if (orderQty != null && orderQty > 0) {
+        const raw = await promptModal({
+          title: "Short stock",
+          body: `Ordered ${orderQty} pack${orderQty === 1 ? "" : "s"} (${itemCost}◆ goods). How many packs could you actually buy/deliver?`,
+          defaultValue: String(Math.max(1, orderQty - 1)),
+          confirmLabel: "Finish with refund"
+        });
+        actBtn.disabled = false;
+        if (raw == null) return;
+        const fq = Math.floor(Number(raw) || 0);
+        if (!(fq > 0) || fq > orderQty) {
+          setMsg(msg, `Enter a pack count between 1 and ${orderQty}.`, "err");
+          return;
+        }
+        if (fq === orderQty) {
+          body = { action: "finish", delivery_id: id };
+        } else {
+          body.fulfilled_quantity = fq;
+        }
+      } else {
+        const raw = await promptModal({
+          title: "Short stock",
+          body: `Ordered goods cost ${itemCost}◆. How many diamonds of goods could you actually buy/deliver?`,
+          defaultValue: String(Math.max(0, itemCost - 1)),
+          confirmLabel: "Finish with refund"
+        });
+        actBtn.disabled = false;
+        if (raw == null) return;
+        const f = Number(raw);
+        if (!Number.isFinite(f) || f <= 0 || f > itemCost) {
+          setMsg(msg, `Enter a goods amount between 0 and ${itemCost}.`, "err");
+          return;
+        }
+        body.fulfilled_item_cost = f;
+      }
+      actBtn.disabled = true;
+      const r = await callFn("deliveries", body);
+      actBtn.disabled = false;
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      const refund = r.data && r.data.item_refund;
+      setMsg(msg, refund > 0 ? `Delivered with short stock — refunded ${refund}◆ to buyer.` : "Updated.", "ok");
+      if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+      else if (currentTab === "board") loadBoard();
+      else loadMine();
+      return;
+    }
+    const map = { claim: "claim", finish: "finish", ready: "mark_ready", cancel: "cancel" };
+    if (!map[act]) return;
+    actBtn.disabled = true;
+    const r = await callFn("deliveries", { action: map[act], delivery_id: id });
+    actBtn.disabled = false;
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    if (act === "claim") {
+      setMsg(msg, "Job claimed — it’s under My active jobs. Opening details…", "ok");
+      currentTab = "board";
+      await openJobDetail(id);
+      return;
+    }
+    setMsg(msg, "Updated.", "ok");
+    if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+    else if (currentTab === "board") loadBoard();
+    else loadMine();
+    return;
+  }
+
+  const card = e.target.closest("a[data-open-job]");
+  if (card) {
+    e.preventDefault();
+    openJobDetail(card.dataset.openJob);
+  }
+});
+
+window.addEventListener("popstate", () => {
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) openJobDetail(job, { push: false });
+  else showTab(currentTab || "mine");
+});
+
+function courierCancelModal() {
+  closeUiModal();
+  return new Promise(resolve => {
+    const root = document.createElement("div");
+    root.id = "ui-modal-root";
+    root.className = "modal-overlay ui-modal-overlay";
+    root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="courier-cancel-title">
+      <h2 id="courier-cancel-title">Cancel this job</h2>
+      <p class="ui-modal-body">You stop doing this job and another courier can claim it. You can’t reclaim it.</p>
+      <label class="ui-prompt-label">Reason
+        <select id="courier-cancel-reason" style="width:100%;margin-top:6px">
+          <option value="">Choose a reason</option>
+          <option value="no_items">No items at pickup</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label class="ui-prompt-label" id="courier-cancel-note-wrap" hidden style="margin-top:10px">What happened?
+        <input id="courier-cancel-note" maxlength="500" style="width:100%;margin-top:6px">
+      </label>
+      <p class="msg err" id="courier-cancel-err" hidden></p>
+      <div class="ui-modal-actions row">
+        <button type="button" class="small" data-ui-cancel>Keep job</button>
+        <button type="button" class="small danger" data-ui-ok>Cancel job</button>
+      </div>
+    </div>`;
+    document.body.appendChild(root);
+    document.body.classList.add("ui-modal-open");
+    const reason = root.querySelector("#courier-cancel-reason");
+    const noteWrap = root.querySelector("#courier-cancel-note-wrap");
+    const note = root.querySelector("#courier-cancel-note");
+    const err = root.querySelector("#courier-cancel-err");
+    const done = v => { closeUiModal(); resolve(v); };
+    reason.onchange = () => { noteWrap.hidden = reason.value !== "other"; };
+    root.querySelector("[data-ui-cancel]").onclick = () => done(null);
+    root.querySelector("[data-ui-ok]").onclick = () => {
+      if (reason.value !== "no_items" && reason.value !== "other") {
+        err.hidden = false;
+        err.textContent = "Choose a reason.";
+        return;
+      }
+      const text = String(note.value || "").trim();
+      if (reason.value === "other" && text.length < 3) {
+        err.hidden = false;
+        err.textContent = "Say why you are cancelling.";
+        return;
+      }
+      done({ reason: reason.value, note: text });
+    };
+    root.addEventListener("click", e => { if (e.target === root) done(null); });
+    reason.focus();
+  });
+}
+
+function quoteBreakdownHtml(q) {
+  return `<div style="padding:4px 0 2px">
+    <p style="margin:0 0 10px;color:var(--dim)">Review the price, then place your order. Escrow is charged when you confirm.</p>
+    <p class="meta" style="margin:0">Distance: ${esc(String(q.blocks))} blocks</p>
+    ${q.item_cost ? `<p class="meta" style="margin:4px 0 0">Item cost: ${diaPay(q.item_cost)}</p>` : ""}
+    <p class="meta" style="margin:4px 0 0">Delivery: ${diaPay(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA · max 25◆)</span></p>
+    <p style="margin:12px 0 0;font-size:1.15rem"><strong>Total: ${diaPay(q.total_charged)}</strong></p>
+  </div>`;
+}
+
+document.getElementById("btn-create").onclick = async () => {
+  const pickup = pickupPayload();
+  const drop = dropoffPayload();
+  if (!pickup.pickup_city) { setMsg(msg, "Enter a pickup city.", "err"); return; }
+  if (!pickup.pickup_po_box_id) {
+    const okCoords = [pickup.pickup_x, pickup.pickup_y, pickup.pickup_z].every(Number.isFinite);
+    if (!okCoords) { setMsg(msg, "Pick a pickup P.O. or enter X/Y/Z.", "err"); return; }
+  }
+  if (!drop.dropoff_city) { setMsg(msg, "Enter a drop-off city.", "err"); return; }
+  const btn = document.getElementById("btn-create");
+  btn.disabled = true;
+  setMsg(msg, "");
+  const qr = await callFn("deliveries", {
+    action: "quote",
+    ...pickup,
+    ...drop
+  });
+  btn.disabled = false;
+  if (!qr.ok) { setMsg(msg, qr.message, "err"); return; }
+  const q = qr.data.quote;
+  const ok = await confirmModal({
+    title: "Your quote",
+    html: true,
+    body: quoteBreakdownHtml(q),
+    confirmLabel: "Order",
+    cancelLabel: "Cancel"
+  });
+  if (!ok) return;
+  btn.disabled = true;
+  setMsg(msg, "Placing order…");
+  const r = await callFn("deliveries", {
+    action: "create_p2p",
+    items_summary: document.getElementById("items-summary").value.trim(),
+    ...pickup,
+    ...drop
+  });
+  btn.disabled = false;
+  if (!r.ok) {
+    if (isWalletShortfall(r.message)) {
+      setMsg(msg, "");
+      await walletShortfallModal(r.message);
+    } else setMsg(msg, r.message, "err");
+    return;
+  }
+  const id = r.data.delivery && r.data.delivery.id;
+  const openNow = await confirmModal({
+    title: "Order placed",
+    body: "Couriers are pinged on Discord only after the job is open for claim. Have you deposited the items at pickup? Mark ready to ping couriers now.",
+    confirmLabel: "Mark ready & ping couriers",
+    cancelLabel: "I’ll mark ready later"
+  });
+  if (openNow && id) {
+    const ready = await callFn("deliveries", { action: "mark_ready", delivery_id: id });
+    if (!ready.ok) setMsg(msg, ready.message, "err");
+    else setMsg(msg, "Open for claim — couriers pinged on Discord.", "ok");
+  } else {
+    setMsg(msg, "Order placed. Use Mark ready after you deposit items (that’s when couriers get pinged).", "ok");
+  }
+  if (id) {
+    currentTab = "mine";
+    await openJobDetail(id);
+  } else showTab("mine");
+};
+
+document.getElementById("btn-apply").onclick = async () => {
+  const reason = document.getElementById("apply-reason").value.trim();
+  const residence = document.getElementById("apply-residence").value.trim();
+  const other_info = document.getElementById("apply-other").value.trim();
+  if (!reason) { setMsg(msg, "Tell us why you want to be a courier.", "err"); return; }
+  if (!residence) { setMsg(msg, "Where do you primarily reside?", "err"); return; }
+  const r = await callFn("deliveries", {
+    action: "apply_courier",
+    reason,
+    residence,
+    other_info
+  });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  setMsg(msg, "Application submitted.", "ok");
+  document.getElementById("apply-reason").value = "";
+  document.getElementById("apply-residence").value = "";
+  document.getElementById("apply-other").value = "";
+};
+
+async function refreshModPresence() {
+  if (!me) return;
+  const { data } = await sb.from("profiles").select("last_mod_heartbeat_at").eq("id", me.id).maybeSingle();
+  if (data) me.last_mod_heartbeat_at = data.last_mod_heartbeat_at;
+  paintModLine();
+}
+
+function paintModLine() {
+  const line = document.getElementById("mod-line");
+  if (!line) return;
+  if (!mustUseMod()) {
+    line.hidden = true;
+    return;
+  }
+  line.hidden = false;
+  if (modOnline()) {
+    line.className = "msg ok";
+    line.textContent = "CivShops mod is running. Pickup and drop-off unlock Finish.";
+  } else {
+    line.className = "msg err";
+    line.textContent = "Open CivMC with the CivShops mod running. Claiming and Finish stay locked until the mod checks in.";
+  }
+}
+
+async function load() {
+  const ctx = await requireLogin();
+  if (!ctx) return;
+  me = ctx.profile;
+  const ratingLine = document.getElementById("courier-rating-line");
+  if (ratingLine && me.is_courier && me.courier_rating != null) {
+    ratingLine.hidden = false;
+    ratingLine.textContent = `Courier rating: ${Number(me.courier_rating)} / 5`;
+  }
+  cityOptions();
+  if (!canUseDeliveries(me)) {
+    document.getElementById("gate").hidden = false;
+    return;
+  }
+  document.getElementById("app").hidden = false;
+  if (!canUsePostOffices(me)) document.querySelector('[data-tab="new"]').hidden = true;
+  const line = document.getElementById("wallet-line");
+  if (isLinked(me) && line) {
+    line.hidden = false;
+    line.innerHTML = `Wallet: <a href="${pageHref("wallet")}">open wallet</a>`;
+    callFn("deliveries", { action: "wallet_summary" }).then(w => {
+      if (w.ok) line.innerHTML = `Wallet: ${diamondPayHtml(w.data.balance)}. <a href="${pageHref("wallet")}">Deposit money</a>`;
+    });
+  }
+  if (me.is_courier || me.is_head || me.self_delivery_enabled) {
+    document.getElementById("tab-board").hidden = false;
+  }
+  paintModLine();
+  if (mustUseMod()) setInterval(refreshModPresence, 15000);
+  if (me.is_courier) document.getElementById("tab-apply").hidden = true;
+  if (me.default_dropoff_city) {
+    document.getElementById("drop-city").value = me.default_dropoff_city;
+    await refreshDropoffOptions();
+    if (me.default_dropoff_po_box_id) document.getElementById("drop-po").value = me.default_dropoff_po_box_id;
+    else if (me.default_dropoff_x != null) {
+      document.getElementById("drop-po").value = "__custom__";
+      document.getElementById("dropoff-custom").hidden = false;
+      document.getElementById("drop-label").value = me.default_dropoff_label || "";
+      document.getElementById("drop-x").value = me.default_dropoff_x;
+      document.getElementById("drop-y").value = me.default_dropoff_y ?? 64;
+      document.getElementById("drop-z").value = me.default_dropoff_z;
+    }
+  }
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) {
+    currentTab = "mine";
+    await openJobDetail(job, { push: false });
+  } else {
+    showTab("mine");
+  }
+}
+load();
+</script>
+</body>
+</html>

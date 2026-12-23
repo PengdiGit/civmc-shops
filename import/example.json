@@ -1,0 +1,169 @@
+{
+  "civshops_import": 1,
+  "shop": {
+    "name": "Tools n' Shi",
+    "styled_name": "&6&lTools n' Shi",
+    "city": "Brunsvik",
+    "nation": "Salerno",
+    "x": -7210,
+    "z": 4665,
+    "description": "Reliable, well priced, well stocked tools n shi.",
+    "find_note": "Underground floor of the PFA Exchange. Down the lodestone by the door, not the one in the middle.",
+    "icon_item": "diamond pickaxe"
+  },
+  "groups": [
+    {
+      "name": "Debris Picks",
+      "icon_item": "diamond pickaxe"
+    },
+    {
+      "name": "God Picks",
+      "icon_item": "diamond pickaxe"
+    },
+    {
+      "name": "God Axes",
+      "icon_item": "diamond axe"
+    },
+    {
+      "name": "God Shovels",
+      "icon_item": "diamond shovel"
+    }
+  ],
+  "listings": [
+    {
+      "sell": {
+        "item": "diamond pickaxe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 6,
+        "unit": ""
+      },
+      "enchants": "Efficiency III, Unbreaking III",
+      "group": "Debris Picks",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond pickaxe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 11,
+        "unit": ""
+      },
+      "enchants": "Efficiency III, Fortune II, Unbreaking III",
+      "group": "Debris Picks",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond pickaxe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 11,
+        "unit": ""
+      },
+      "enchants": "Efficiency III, Silk Touch, Unbreaking III",
+      "group": "Debris Picks",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond pickaxe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 25,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Fortune III, Unbreaking III",
+      "group": "God Picks",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond pickaxe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 27,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Silk Touch, Unbreaking III",
+      "group": "God Picks",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond axe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 25,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Fortune III, Unbreaking III",
+      "group": "God Axes",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond axe",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 27,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Silk Touch, Unbreaking III",
+      "group": "God Axes",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond shovel",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 19,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Fortune III, Unbreaking III",
+      "group": "God Shovels",
+      "stock": null
+    },
+    {
+      "sell": {
+        "item": "diamond shovel",
+        "amount": 1,
+        "unit": ""
+      },
+      "price": {
+        "item": "diamond",
+        "amount": 21,
+        "unit": ""
+      },
+      "enchants": "Efficiency V, Silk Touch, Unbreaking III",
+      "group": "God Shovels",
+      "stock": null
+    }
+  ]
+}

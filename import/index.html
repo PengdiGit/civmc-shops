@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import a shop - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+<style>
+  .imp-step { margin-top:18px; }
+  .imp-step h2 { display:flex; align-items:center; gap:10px; font-size:1.1rem; margin:0 0 8px; }
+  .imp-num { display:inline-flex; width:26px; height:26px; border-radius:50%; align-items:center; justify-content:center; background:var(--accent); color:var(--btn-on-accent,#12150f); font-weight:700; font-size:.85rem; flex-shrink:0; }
+  .imp-box { width:100%; box-sizing:border-box; font:inherit; font-size:.8rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; min-height:180px; }
+  .imp-drop { border:2px dashed var(--line); border-radius:10px; padding:18px; text-align:center; background:var(--panel); }
+  .imp-drop.over { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  .imp-issues { margin:12px 0; padding:0; list-style:none; }
+  .imp-issues li { padding:6px 10px; border-radius:6px; margin-bottom:4px; font-size:.9rem; overflow-wrap:anywhere; }
+  .imp-issues li.err { background:color-mix(in srgb, var(--bad) 16%, transparent); border:1px solid var(--bad); }
+  .imp-issues li.warn { background:color-mix(in srgb, var(--warn) 12%, transparent); border:1px solid var(--warn); }
+  .imp-table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  .imp-table th, .imp-table td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .imp-table th { color:var(--dim); font-weight:500; font-size:.76rem; text-transform:uppercase; letter-spacing:.05em; }
+  .imp-table .grp td { background:color-mix(in srgb, var(--accent) 8%, transparent); font-weight:600; }
+  .imp-scroll { overflow-x:auto; }
+  .imp-shop-card { border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--panel); margin:10px 0; }
+</style>
+</head>
+<body>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <span class="page-eyebrow">Shop owners</span>
+    <h1>Import a shop</h1>
+    <p class="sub">Paste your shop info into our Gemini skill, save the file it gives you, and upload it here. Your shop and all its listings are created in one go instead of typing each one.</p>
+  </header>
+
+  <div class="msg" id="msg"></div>
+  <div id="gate" class="banner" hidden>
+    <b>Connect Discord + Minecraft first.</b> You can't create shops until your account is linked. <a href="../verify/">Verify here</a>.
+  </div>
+
+  <section class="imp-step">
+    <h2><span class="imp-num">1</span> Open the CivShops Store Importer skill</h2>
+    <p class="meta">It's already made for you. Open it in Gemini (you need a Google account) and add it to your skills.</p>
+    <div class="row" style="gap:8px;margin:8px 0">
+      <a class="small primary" id="skill-link" href="https://gemini.google.com/customize/skills/d/1-X03r_hqs-L79W38kqcGQIEWFJQb_4jt?usp=sharing" target="_blank" rel="noopener" data-no-prefetch>Open the Gemini skill</a>
+    </div>
+    <details style="margin-top:10px">
+      <summary class="meta" style="cursor:pointer">Want to make your own copy of the skill? (optional)</summary>
+      <p class="meta" style="margin:8px 0">In Gemini, create a new skill (Customize &rarr; Skills) named "CivShops Store Importer" and paste these instructions into it.</p>
+      <div class="row" style="gap:8px;margin:8px 0">
+        <button type="button" class="small" id="copy-gem">Copy instructions</button>
+        <a class="small" href="gem-instructions.txt" download="civshops-skill-instructions.txt">Download .txt</a>
+      </div>
+      <textarea class="imp-box" id="gem-text" aria-label="Skill instructions to copy" readonly></textarea>
+    </details>
+  </section>
+
+  <section class="imp-step">
+    <h2><span class="imp-num">2</span> Give the skill your store info</h2>
+    <p>Chat with the skill and paste everything: your Discord ad, price list, coordinates, directions. It replies with a JSON block. Copy it into a file called <code>shop.json</code> (or just paste it in step 3). Want to see the format first?
+      <a href="example.json" download="civshops-example-shop.json">Download an example file</a>.</p>
+  </section>
+
+  <section class="imp-step">
+    <h2><span class="imp-num">3</span> Upload it</h2>
+    <div class="imp-drop" id="drop">
+      <p style="margin:0 0 8px">Drop your <b>.json</b> file here, or</p>
+      <input type="file" id="file" aria-label="Import file" accept=".json,.txt,application/json,text/plain">
+    </div>
+    <details style="margin-top:10px">
+      <summary class="meta" style="cursor:pointer">...or paste the JSON instead</summary>
+      <textarea class="imp-box" id="paste" aria-label="Pasted import JSON" placeholder='{ "civshops_import": 1, "shop": { ... }, "listings": [ ... ] }' style="margin-top:8px"></textarea>
+      <div style="margin-top:8px"><button type="button" class="small" id="check-paste">Check pasted JSON</button></div>
+    </details>
+  </section>
+
+  <section class="imp-step" id="review" hidden>
+    <h2><span class="imp-num">4</span> Review &amp; create</h2>
+    <ul class="imp-issues" id="issues"></ul>
+    <div id="preview"></div>
+    <div class="row" style="gap:10px;margin-top:12px">
+      <button type="button" class="primary" id="create" disabled>Create shop</button>
+      <span class="meta" id="create-note"></span>
+    </div>
+  </section>
+
+  <div id="done" class="banner" hidden></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../items.js"></script>
+<script src="../app.js?v=86"></script>
+<script src="../shop-import.js?v=3"></script>
+<script>
+(function () {
+  const msg = document.getElementById("msg");
+  let me = null;
+  let parsed = null;
+
+  fetch("gem-instructions.txt").then(r => r.text()).then(t => { document.getElementById("gem-text").value = t; })
+    .catch(() => { document.getElementById("gem-text").value = "Couldn't load the instructions. Use the download link."; });
+  document.getElementById("copy-gem").onclick = async () => {
+    const ok = await copyText(document.getElementById("gem-text").value);
+    setMsg(msg, ok ? "Instructions copied. Paste them into your new skill." : "Couldn't copy - select the text and copy it manually.", ok ? "ok" : "err");
+  };
+
+  const unitLabel = u => u ? " " + u.toUpperCase() : "";
+  const side = s => `${s.amount}${unitLabel(s.unit)} ${esc(s.item)}`;
+
+  function render(p) {
+    parsed = p;
+    document.getElementById("review").hidden = false;
+    const issues = document.getElementById("issues");
+    issues.innerHTML =
+      p.errors.map(e => `<li class="err"><b>Fix this:</b> ${esc(e)}</li>`).join("") +
+      p.warnings.map(w => `<li class="warn">${esc(w)}</li>`).join("");
+    const box = document.getElementById("preview");
+    if (!p.shop || p.errors.length) {
+      box.innerHTML = p.errors.length ? `<p class="meta">Fix the problems above (ask the skill to correct them), then upload again.</p>` : "";
+      document.getElementById("create").disabled = true;
+      document.getElementById("create-note").textContent = "";
+      return;
+    }
+    const sh = p.shop;
+    const loc = [sh.city, sh.nation].filter(Boolean).join(", ");
+    const coords = sh.x != null ? ` · ${sh.x}, ${sh.z}` : "";
+    let rows = "", lastGroup = null;
+    const order = p.groups.map(g => g.name);
+    const sorted = p.listings.map((l, i) => ({ l, i })).sort((a, b) => {
+      const ga = a.l.group ? order.indexOf(a.l.group) : 999, gb = b.l.group ? order.indexOf(b.l.group) : 999;
+      return ga - gb || a.i - b.i;
+    });
+    for (const { l } of sorted) {
+      if ((l.group || "") !== lastGroup) {
+        lastGroup = l.group || "";
+        if (lastGroup) rows += `<tr class="grp"><td colspan="4">${esc(lastGroup)}</td></tr>`;
+      }
+      const alt = l.alts && l.alts.length ? ` <span class="meta">(or ${l.alts.map(side).join(" / ")})</span>` : "";
+      rows += `<tr><td>${side(l.sell)}</td><td>${side(l.price)}${alt}</td><td>${esc(l.enchants || "")}</td>
+        <td>${l.stock == null ? '<span class="meta">uncounted</span>' : l.stock}</td></tr>`;
+    }
+    box.innerHTML = `<div class="imp-shop-card">
+        <b style="font-size:1.1rem">${esc(sh.name)}</b>
+        <div class="meta">${esc(loc || "No city/nation")}${esc(coords)}</div>
+        ${sh.description ? `<p style="margin:6px 0 0">${esc(sh.description)}</p>` : ""}
+        ${sh.find_note ? `<p class="meta" style="margin:6px 0 0">Finding it: ${esc(sh.find_note)}</p>` : ""}
+      </div>
+      <div class="imp-scroll"><table class="imp-table"><thead><tr><th>Shop gives</th><th>Costs</th><th>Enchants</th><th>Stock</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    document.getElementById("create").disabled = !hasAccountAccess(me.profile);
+    document.getElementById("create-note").textContent =
+      `${p.listings.length} listing${p.listings.length === 1 ? "" : "s"} in ${p.groups.length || "no"} group${p.groups.length === 1 ? "" : "s"}. A new shop will be added to your account.`;
+    document.getElementById("review").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function check(text) {
+    setMsg(msg, "");
+    document.getElementById("done").hidden = true;
+    render(ShopImport.parse(text));
+  }
+
+  const file = document.getElementById("file");
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    if (!f) return;
+    if (f.size > 1024 * 1024) { setMsg(msg, "That file is too big for a shop import (max 1 MB).", "err"); return; }
+    check(await f.text());
+  });
+  document.getElementById("check-paste").onclick = () => {
+    const t = document.getElementById("paste").value.trim();
+    if (!t) { setMsg(msg, "Paste the JSON first.", "err"); return; }
+    check(t);
+  };
+  const drop = document.getElementById("drop");
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", async e => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    if (f.size > 1024 * 1024) { setMsg(msg, "That file is too big for a shop import (max 1 MB).", "err"); return; }
+    check(await f.text());
+  });
+
+  document.getElementById("create").onclick = async () => {
+    if (!parsed || parsed.errors.length || !parsed.shop) return;
+    const btn = document.getElementById("create");
+    btn.disabled = true;
+    setMsg(msg, "Creating your shop…");
+    const r = await ShopImport.create(parsed, me.session.user.id);
+    if (r.error) { setMsg(msg, r.error, "err"); btn.disabled = false; return; }
+    setMsg(msg, "");
+    document.getElementById("review").hidden = true;
+    const done = document.getElementById("done");
+    done.hidden = false;
+    const href = shopPath({ id: r.shopId, name: parsed.shop.name });
+    done.innerHTML = `<b>Shop created with ${r.listings} listing${r.listings === 1 ? "" : "s"}.</b>
+      <a href="${esc(href)}">Open your shop</a> · <a href="${esc(pageHref("dashboard"))}">Manage it in My shops</a>
+      <span class="meta"> (set stock counts and a picture there)</span>`;
+    done.scrollIntoView({ behavior: "smooth", block: "start" });
+    parsed = null;
+    file.value = "";
+  };
+
+  (async function init() {
+    const ctx = await requireLogin();
+    if (!ctx) return;
+    me = ctx;
+    if (!hasAccountAccess(me.profile)) document.getElementById("gate").hidden = false;
+  })();
+})();
+</script>
+</body>
+</html>

@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin - CivShops</title>
-<link rel="stylesheet" href="../style.css?v=38">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=64">
 </head>
 <body class="admin-page">
-<nav id="nav"></nav>
-<main>
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main class="is-loading">
   <header class="mod-hero">
     <div class="mod-hero-copy">
       <span class="mod-eyebrow">Control room</span>
@@ -18,7 +21,9 @@
     </div>
   </header>
 
-  <div id="pending-wrap" style="display:none">
+  <div class="admin-nav" id="admin-nav" hidden></div>
+
+  <div id="pending-wrap" data-admin-page="review" style="display:none">
     <section class="mod-section mod-section--pending collapse-section admin-collapse" data-collapse="awaiting" aria-labelledby="admin-awaiting-h">
       <div class="mod-section-head">
         <h2 id="admin-awaiting-h">
@@ -51,6 +56,23 @@
         <div class="mod-stack" id="ready"></div>
       </div>
     </section>
+    <section class="mod-section mod-section--pending collapse-section admin-collapse" data-collapse="deletion" aria-labelledby="admin-deletion-h">
+      <div class="mod-section-head">
+        <h2 id="admin-deletion-h">
+          <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-deletion">
+            <span class="collapse-chevron" aria-hidden="true"></span>
+            <span class="mod-section-head-text">
+              <span class="mod-section-title">Deletion requests</span>
+              <span class="meta">Users who asked to remove their account and data from Settings. Accept deletes everything; Deny leaves the account and lets them request again.</span>
+            </span>
+          </button>
+        </h2>
+      </div>
+      <div class="collapse-body" id="collapse-deletion">
+        <div class="msg" id="deletionmsg"></div>
+        <div class="mod-stack" id="deletion-requests"></div>
+      </div>
+    </section>
   </div>
 
   <div class="mod-tools">
@@ -59,7 +81,7 @@
       <input type="search" id="filter" placeholder="Filter accounts, shops, listings, unknowns by name or item">
     </div>
 
-    <section class="mod-section mod-section--list collapse-section" data-collapse="accounts" aria-labelledby="admin-users-h">
+    <section class="mod-section mod-section--list collapse-section" data-admin-page="accounts" data-collapse="accounts" aria-labelledby="admin-users-h">
       <div class="mod-section-head">
         <h2 id="admin-users-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-accounts">
@@ -75,7 +97,7 @@
       </div>
     </section>
 
-    <section class="mod-section mod-section--list collapse-section" data-collapse="shops" aria-labelledby="admin-shops-h">
+    <section class="mod-section mod-section--list collapse-section" data-admin-page="shops" data-collapse="shops" aria-labelledby="admin-shops-h">
       <div class="mod-section-head">
         <h2 id="admin-shops-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-shops">
@@ -89,7 +111,7 @@
       </div>
     </section>
 
-    <section class="mod-section mod-section--list collapse-section" data-collapse="listings" aria-labelledby="admin-listings-h">
+    <section class="mod-section mod-section--list collapse-section" data-admin-page="listings" data-collapse="listings" aria-labelledby="admin-listings-h">
       <div class="mod-section-head">
         <h2 id="admin-listings-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-listings">
@@ -104,7 +126,7 @@
     </section>
   </div>
 
-  <section class="mod-section mod-section--create collapse-section admin-collapse" data-collapse="create" aria-labelledby="admin-create-h">
+  <section class="mod-section mod-section--create collapse-section admin-collapse" data-admin-page="create" data-collapse="create" aria-labelledby="admin-create-h">
     <div class="mod-section-head">
       <h2 id="admin-create-h">
         <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-create">
@@ -132,7 +154,7 @@
         <label for="un">Login username</label>
         <input id="un" type="text" required placeholder="3-20 letters, numbers or _">
         <label for="pw" id="pw-label">Temporary password</label>
-        <input id="pw" type="text" required minlength="8" maxlength="72">
+        <input id="pw" type="text" aria-label="Password" required minlength="8" maxlength="72">
         <label for="role">Account type</label>
         <select id="role"><option value="user">User</option></select>
         <div class="msg" id="msg"></div>
@@ -141,7 +163,7 @@
     </div>
   </section>
 
-  <section class="mod-section mod-section--alias collapse-section admin-collapse" data-collapse="alias" aria-labelledby="admin-alias-h">
+  <section class="mod-section mod-section--alias collapse-section admin-collapse" data-admin-page="alias" data-collapse="alias" aria-labelledby="admin-alias-h">
     <div class="mod-section-head">
       <h2 id="admin-alias-h">
         <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-alias">
@@ -176,7 +198,62 @@
     </div>
   </section>
 
-  <div id="sales-wrap" style="display:none">
+  <div id="deliveries-wrap" data-admin-page="deliveries" style="display:none">
+    <section class="mod-section collapse-section admin-collapse" data-collapse="deliveries" aria-labelledby="admin-del-h">
+      <div class="mod-section-head">
+        <h2 id="admin-del-h">
+          <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-deliveries">
+            <span class="collapse-chevron" aria-hidden="true"></span>
+            <span class="mod-section-head-text">
+              <span class="mod-section-title">Deliveries (beta)</span>
+              <span class="meta">PO boxes, courier applications, seed test accounts, warnings. Pickup POs share one NameLayer; drop-off POs use the receiver’s personal NameLayer.</span>
+            </span>
+          </button>
+        </h2>
+      </div>
+      <div class="collapse-body" id="collapse-deliveries">
+        <div class="msg" id="delmsg"></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="primary small" id="del-seed">Seed beta accounts + sample POs</button>
+          <button type="button" class="small" id="del-tick">Run SLA tick</button>
+          <button type="button" class="small" id="del-refresh">Refresh</button>
+        </div>
+        <h3>Register P.O. Box</h3>
+        <div class="stack" style="max-width:520px">
+          <label>Kind
+            <select id="po-kind"><option value="PICKUP">PICKUP (shared courier NL)</option><option value="DROPOFF">DROPOFF (personal NL)</option></select>
+          </label>
+          <label>Code <input id="po-code" type="text" placeholder="PFAPO3"></label>
+          <label>Name <input id="po-name" type="text"></label>
+          <label>City <input id="po-city" type="text" list="po-city-list"></label>
+          <datalist id="po-city-list"></datalist>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <label>X <input id="po-x" type="number"></label>
+            <label>Y <input id="po-y" type="number" value="64"></label>
+            <label>Z <input id="po-z" type="number"></label>
+          </div>
+          <label>NameLayer group <input id="po-nl" type="text" placeholder="PFA-Couriers or player NL"></label>
+          <label>Owner username (DROPOFF optional) <input id="po-owner" type="text" placeholder="receiver1"></label>
+          <button type="button" class="primary small" id="po-save">Save P.O. Box</button>
+        </div>
+        <div id="po-list" class="mod-stack" style="margin-top:12px"></div>
+        <h3 style="margin-top:18px">Courier applications</h3>
+        <div id="courier-apps" class="mod-stack"></div>
+        <h3 style="margin-top:18px">Make / revoke courier</h3>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <input id="courier-user" aria-label="Courier username" type="text" placeholder="username">
+          <button type="button" class="small primary" id="courier-make">Make courier</button>
+          <button type="button" class="small" id="courier-revoke">Revoke</button>
+        </div>
+        <h3 style="margin-top:18px">Open warnings</h3>
+        <div id="del-warnings" class="mod-stack"></div>
+        <h3 style="margin-top:18px">Recent deliveries</h3>
+        <div id="del-list" class="mod-stack"></div>
+      </div>
+    </section>
+  </div>
+
+  <div id="sales-wrap" data-admin-page="sales" style="display:none">
     <section class="mod-section mod-section--sales collapse-section admin-collapse" data-collapse="sales" aria-labelledby="admin-sales-h">
       <div class="mod-section-head">
         <h2 id="admin-sales-h">
@@ -215,7 +292,7 @@
     </section>
   </div>
 
-  <div id="ads-wrap" class="admin-ads-panel ads-visible">
+  <div id="ads-wrap" class="admin-ads-panel ads-visible" data-admin-page="ads">
     <section class="mod-section mod-section--ads collapse-section admin-collapse" id="directory-ads" data-collapse="directory-ads" aria-labelledby="admin-ads-h">
       <div class="mod-section-head">
         <h2 id="admin-ads-h"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-directory-ads"><span class="collapse-chevron" aria-hidden="true"></span><span class="mod-section-head-text"><span class="mod-section-title">Directory ads</span><span class="meta">Head admin. Promotions in the Find Directory board (web + in-game).</span></span></button></h2>
@@ -237,7 +314,7 @@
     </section>
   </div>
 
-  <div id="unknowns-wrap" style="display:none">
+  <div id="unknowns-wrap" data-admin-page="unknowns" style="display:none">
     <section class="mod-section mod-section--list collapse-section admin-collapse" data-collapse="unknowns" aria-labelledby="admin-unknowns-h">
       <div class="mod-section-head">
         <h2 id="admin-unknowns-h">
@@ -257,7 +334,7 @@
     </section>
   </div>
 
-  <section class="mod-section mod-section--stale collapse-section admin-collapse" data-collapse="stale" aria-labelledby="admin-stale-h">
+  <section class="mod-section mod-section--stale collapse-section admin-collapse" data-admin-page="stale" data-collapse="stale" aria-labelledby="admin-stale-h">
     <div class="mod-section-head">
       <h2 id="admin-stale-h">
         <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-stale">
@@ -274,7 +351,7 @@
     </div>
   </section>
 
-  <div id="scan-players-wrap" style="display:none">
+  <div id="scan-players-wrap" data-admin-page="scans" style="display:none">
     <section class="mod-section mod-section--list collapse-section admin-collapse" data-collapse="scan-players" aria-labelledby="admin-scan-players-h">
       <div class="mod-section-head">
         <h2 id="admin-scan-players-h">
@@ -306,13 +383,67 @@
       </div>
     </section>
   </div>
+
+  <section class="mod-section" id="money-wrap" data-admin-page="money" hidden>
+    <div class="mod-section-head">
+      <h2>Money</h2>
+    </div>
+    <p class="meta">Every wallet movement, plus what each order charged and who received it. PFA’s 15% delivery cut and 5% order cut go to the PFA wallet.</p>
+    <div class="msg" id="moneymsg"></div>
+    <div class="admin-money-grid" id="money-summary"></div>
+    <h3>Orders</h3>
+    <div class="bulk-table-wrap">
+      <table class="admin-money-table">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>Status</th>
+            <th>Buyer</th>
+            <th>Seller</th>
+            <th>Courier</th>
+            <th>Spent</th>
+            <th>Courier received</th>
+            <th>Seller received</th>
+            <th>PFA delivery</th>
+            <th>PFA order</th>
+            <th>PFA received</th>
+            <th>Refunded</th>
+          </tr>
+        </thead>
+        <tbody id="money-orders"></tbody>
+      </table>
+    </div>
+    <h3>Transactions</h3>
+    <div class="bulk-table-wrap">
+      <table class="admin-money-table">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>From</th>
+            <th>To</th>
+            <th>Amount</th>
+            <th>Kind</th>
+            <th>Memo</th>
+          </tr>
+        </thead>
+        <tbody id="money-txs"></tbody>
+      </table>
+    </div>
+    <h3>Balances</h3>
+    <div class="bulk-table-wrap">
+      <table class="admin-money-table">
+        <thead><tr><th>Account</th><th>Balance</th></tr></thead>
+        <tbody id="money-balances"></tbody>
+      </table>
+    </div>
+  </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=45"></script>
+<script src="../app.js?v=86"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -325,6 +456,7 @@ let viewUsers = [];
 let shopRows = [];
 let listingRows = [];
 let unknownRows = [];
+let deletionRows = [];
 let scanPlayerRows = [];
 let scanPlayerTotal = 0;
 let aliasPreviewRows = [];
@@ -355,9 +487,14 @@ function showHeadAdminPanels() {
   if (typeof bindPlaceFieldsIn === "function") bindPlaceFieldsIn(document.getElementById("form"));
   document.getElementById("pending-wrap").style.display = "block";
   document.getElementById("sales-wrap").style.display = "block";
+  const delWrap = document.getElementById("deliveries-wrap");
+  if (delWrap) delWrap.style.display = "block";
   document.getElementById("unknowns-wrap").style.display = "block";
   document.getElementById("scan-players-wrap").style.display = "block";
+  const money = document.getElementById("money-wrap");
+  if (money) money.hidden = false;
   setupSalesUi();
+  setupDeliveriesAdmin();
   showDirectoryAdsPanel();
 }
 
@@ -397,6 +534,7 @@ async function load() {
     adsWrap.classList.remove("ads-visible");
   }
   updateAdsDebugNote(me, head, adsOk || head);
+  setupAdminPages();
   const dl = document.getElementById("alias-from-list");
   if (dl) dl.innerHTML = Object.keys(PLACE_ALIASES).map(k => `<option value="${esc(k)}">`).join("");
   document.getElementById("alias-from").addEventListener("change", () => {
@@ -683,11 +821,39 @@ function paintUnknowns(hitFn) {
   }).join("");
 }
 
+function paintDeletionRequests() {
+  const box = document.getElementById("deletion-requests");
+  const deletionmsg = document.getElementById("deletionmsg");
+  if (!box || !me || !me.is_head) return;
+  if (!deletionRows.length) {
+    box.innerHTML = '<p class="meta">No pending deletion requests.</p>';
+    return;
+  }
+  box.innerHTML = deletionRows.map(row => {
+    const p = row.profiles || {};
+    const name = userName(p) || row.username || "unknown";
+    const mc = p.mc_username || row.mc_username || "-";
+    const dc = p.discord_username || "-";
+    return `<div class="card admin-card">
+      <div class="top">
+        <div><b>${esc(name)}</b>
+          <span class="meta">MC ${esc(mc)} \u00b7 Discord: ${esc(dc)} \u00b7 requested ${fmtDate(row.created_at)}</span></div>
+        <div class="inline-actions">
+          <button class="small primary" data-act="deletion-accept" data-id="${row.id}">Accept</button>
+          <button class="small btn-report" data-act="deletion-deny" data-id="${row.id}">Deny</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+  if (deletionmsg) setMsg(deletionmsg, "");
+}
+
 async function render() {
   if (me.is_head) {
-    const [r, unk] = await Promise.all([
+    const [r, unk, del] = await Promise.all([
       callFn("review-signup", { action: "list" }),
-      callFn("manage-unknown", { action: "list" })
+      callFn("manage-unknown", { action: "list" }),
+      callFn("account-deletion", { action: "list" })
     ]);
     if (!r.ok) { setMsg(usermsg, r.message, "err"); }
     else {
@@ -701,6 +867,14 @@ async function render() {
       setMsg(unknownmsg, "");
       unknownRows = unk.data.unknowns || [];
     }
+    const deletionmsg = document.getElementById("deletionmsg");
+    if (!del.ok) {
+      setMsg(deletionmsg, del.message, "err");
+      deletionRows = [];
+    } else {
+      setMsg(deletionmsg, "");
+      deletionRows = del.data.requests || [];
+    }
 
     const awaiting = (r.ok && r.data.awaiting_links) || accounts.filter(a =>
       !a.verified_at && !a.is_admin && !a.is_mod && !a.is_head && !a.is_business && !a.is_nation && !(a.discord_id && a.mc_uuid));
@@ -710,7 +884,9 @@ async function render() {
     function queueCard(a, opts) {
       const dc = a.discord_username || (a.discord_id ? "linked" : "-");
       const mc = a.mc_username || (a.mc_uuid ? "linked" : "-");
-      const civ = a.civinfo_known === true ? " · CivInfo: yes" : a.civinfo_known === false ? " · CivInfo: no" : "";
+      const sameName = a.mc_username && accounts.some(o => o.id !== a.id && o.mc_username && o.mc_username.toLowerCase() === a.mc_username.toLowerCase());
+      const civ = (a.civinfo_known === true ? " · CivInfo: yes" : a.civinfo_known === false ? " · CivInfo: no" : "")
+        + (sameName ? " · same Minecraft name on another account" : "");
       const actions = opts.accept
         ? `<button class="small primary" data-act="accept" data-id="${a.id}">Accept</button>
            <button class="small btn-report" data-act="deny" data-id="${a.id}">Deny</button>`
@@ -727,6 +903,7 @@ async function render() {
       || '<p class="meta">No accounts waiting to link.</p>';
     document.getElementById("ready").innerHTML = ready.map(a => queueCard(a, { accept: true })).join("")
       || '<p class="meta">No linked accounts waiting for the verified badge.</p>';
+    paintDeletionRequests();
   } else {
     const { data: users } = await sb.from("profiles").select("*").order("username");
     viewUsers = users || [];
@@ -1000,6 +1177,32 @@ document.querySelector("main").addEventListener("click", async e => {
     location.href = "../home/";
     return;
   }
+  if (act === "deletion-accept" || act === "deletion-deny") {
+    const row = deletionRows.find(x => String(x.id) === String(btn.dataset.id));
+    const p = row && row.profiles;
+    const name = (p && userName(p)) || (row && row.username) || "this account";
+    const deletionmsg = document.getElementById("deletionmsg");
+    if (act === "deletion-accept") {
+      if (!await confirmModal({
+        title: "Accept deletion request",
+        body: "Permanently delete " + name + " and EVERYTHING they made (shops, listings, comments, reviews, uploads)? This can't be undone.",
+        confirmLabel: "Delete account",
+        danger: true
+      })) return;
+      r = await callFn("account-deletion", { action: "accept", request_id: btn.dataset.id });
+    } else {
+      if (!await confirmModal({
+        title: "Deny deletion request",
+        body: "Deny " + name + "'s deletion request? Their account stays. They can submit another request later.",
+        confirmLabel: "Deny request"
+      })) return;
+      r = await callFn("account-deletion", { action: "deny", request_id: btn.dataset.id });
+    }
+    if (!r.ok) { setMsg(deletionmsg, r.message, "err"); return; }
+    setMsg(deletionmsg, act === "deletion-accept" ? "Account deleted." : "Request denied.", "ok");
+    render();
+    return;
+  }
   if (act === "delete-account") {
     const a = accounts.find(x => x.id === btn.dataset.id);
     if (!await confirmModal({
@@ -1030,6 +1233,138 @@ document.querySelector("main").addEventListener("click", async e => {
   render();
 });
 
+async function setupDeliveriesAdmin() {
+  const delmsg = document.getElementById("delmsg");
+  if (!delmsg) return;
+  const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+  const dl = document.getElementById("po-city-list");
+  if (dl) dl.innerHTML = cities.map(c => `<option value="${esc(c)}">`).join("");
+
+  async function refreshDelAdmin() {
+    const [pos, apps, warns, jobs] = await Promise.all([
+      callFn("deliveries", { action: "list_po_boxes" }),
+      callFn("deliveries", { action: "list_applications" }),
+      callFn("deliveries", { action: "admin_warnings" }),
+      callFn("deliveries", { action: "list", scope: "admin" })
+    ]);
+    const poList = document.getElementById("po-list");
+    if (pos.ok) {
+      const boxes = pos.data.po_boxes || [];
+      poList.innerHTML = boxes.length
+        ? boxes.map(p => `<div class="card admin-card"><strong>${esc(p.kind)}</strong> ${esc(p.code)} — ${esc(p.name)} · ${esc(p.city)} · (${p.x},${p.y},${p.z}) · NL ${esc(p.namelayer_group)}</div>`).join("")
+        : '<p class="meta">No P.O. boxes yet.</p>';
+    } else poList.innerHTML = `<p class="msg err">${esc(pos.message)}</p>`;
+
+    const appsEl = document.getElementById("courier-apps");
+    if (apps.ok) {
+      const rows = apps.data.applications || [];
+      appsEl.innerHTML = rows.length ? rows.map(a => {
+        const u = a.profiles || {};
+        const body = (a.reason || a.residence || a.other_info)
+          ? `<div class="meta"><strong>Why:</strong> ${esc(a.reason || "—")}</div>
+             <div class="meta"><strong>Reside:</strong> ${esc(a.residence || "—")}</div>
+             ${a.other_info ? `<div class="meta"><strong>Other:</strong> ${esc(a.other_info)}</div>` : ""}`
+          : `<div class="meta">${esc(a.statement || "")}</div>`;
+        return `<div class="card admin-card">
+          <div><strong>${esc(u.username || a.applicant_id)}</strong> · ${esc(a.status)}
+          ${body}</div>
+          ${a.status === "pending" ? `<div class="inline-actions" style="margin-top:8px">
+            <button type="button" class="small primary" data-del-act="accept-app" data-id="${a.id}">Accept</button>
+            <button type="button" class="small" data-del-act="deny-app" data-id="${a.id}">Deny</button>
+          </div>` : ""}
+        </div>`;
+      }).join("") : '<p class="meta">No applications.</p>';
+    } else appsEl.innerHTML = `<p class="msg err">${esc(apps.message)}</p>`;
+
+    const wEl = document.getElementById("del-warnings");
+    if (warns.ok) {
+      const rows = warns.data.warnings || [];
+      wEl.innerHTML = rows.length ? rows.map(w =>
+        `<div class="card admin-card"><span class="tag warn">${esc(w.type)}</span> ${esc(w.details || "")}
+          <button type="button" class="small" data-del-act="resolve-warn" data-id="${w.id}">Resolve</button></div>`
+      ).join("") : '<p class="meta">No open warnings.</p>';
+    }
+
+    const jEl = document.getElementById("del-list");
+    if (jobs.ok) {
+      const rows = (jobs.data.deliveries || []).slice(0, 30);
+      jEl.innerHTML = rows.length ? rows.map(d =>
+        `<div class="card admin-card"><strong>${esc(d.type)}</strong> ${esc(d.status)} · ${d.blocks_distance}b · ${d.total_charged}d · ${d.id}</div>`
+      ).join("") : '<p class="meta">No deliveries.</p>';
+    }
+  }
+
+  document.getElementById("del-refresh").onclick = () => refreshDelAdmin();
+  document.getElementById("del-seed").onclick = async () => {
+    if (!await confirmModal({ title: "Seed delivery beta", body: "Create/update sender1, receiver1, courier1, courier2 with mock Monument balances and sample POs?", confirmLabel: "Seed" })) return;
+    setMsg(delmsg, "Seeding…");
+    const r = await callFn("deliveries", { action: "seed_beta" });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Seeded. Password for test accounts: " + (r.data.password || "(see response)") + " — change after testing.", "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("del-tick").onclick = async () => {
+    const r = await callFn("deliveries", { action: "tick" });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Tick: " + JSON.stringify(r.data), "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("po-save").onclick = async () => {
+    let owner_profile_id = null;
+    const oun = document.getElementById("po-owner").value.trim().toLowerCase();
+    if (oun) {
+      const { data: t } = await sb.from("profiles").select("id").eq("username", oun).maybeSingle();
+      if (!t) { setMsg(delmsg, "Owner username not found.", "err"); return; }
+      owner_profile_id = t.id;
+    }
+    const r = await callFn("deliveries", {
+      action: "upsert_po_box",
+      kind: document.getElementById("po-kind").value,
+      code: document.getElementById("po-code").value,
+      name: document.getElementById("po-name").value,
+      city: document.getElementById("po-city").value,
+      x: Number(document.getElementById("po-x").value),
+      y: Number(document.getElementById("po-y").value),
+      z: Number(document.getElementById("po-z").value),
+      namelayer_group: document.getElementById("po-nl").value,
+      owner_profile_id
+    });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "P.O. Box saved.", "ok");
+    refreshDelAdmin();
+  };
+  document.getElementById("courier-make").onclick = async () => {
+    const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: true });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Courier granted.", "ok");
+  };
+  document.getElementById("courier-revoke").onclick = async () => {
+    const r = await callFn("deliveries", { action: "set_courier", username: document.getElementById("courier-user").value.trim(), make: false });
+    if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+    setMsg(delmsg, "Courier revoked.", "ok");
+  };
+  document.getElementById("collapse-deliveries").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-act]");
+    if (!btn) return;
+    const act = btn.dataset.delAct;
+    if (act === "accept-app" || act === "deny-app") {
+      const r = await callFn("deliveries", {
+        action: "review_application",
+        application_id: btn.dataset.id,
+        decision: act === "accept-app" ? "accepted" : "denied"
+      });
+      if (!r.ok) { setMsg(delmsg, r.message, "err"); return; }
+      setMsg(delmsg, "Application updated.", "ok");
+      refreshDelAdmin();
+    }
+    if (act === "resolve-warn") {
+      await callFn("deliveries", { action: "resolve_warning", warning_id: btn.dataset.id });
+      refreshDelAdmin();
+    }
+  });
+  refreshDelAdmin();
+}
+
 document.getElementById("form").addEventListener("submit", async e => {
   e.preventDefault();
   const made = { un: document.getElementById("un").value.trim().toLowerCase(), pw: document.getElementById("pw").value };
@@ -1051,7 +1386,125 @@ document.getElementById("form").addEventListener("submit", async e => {
   render();
 });
 
-load();
+const ADMIN_PAGES = [
+  ["review", "Review"],
+  ["accounts", "Accounts"],
+  ["shops", "Shops"],
+  ["listings", "Listings"],
+  ["create", "Create account"],
+  ["deliveries", "Deliveries"],
+  ["sales", "Sales"],
+  ["ads", "Ads"],
+  ["money", "Money"],
+  ["unknowns", "Unknowns"],
+  ["stale", "Stale shops"],
+  ["scans", "Scans"],
+  ["alias", "Place names"],
+];
+
+function adminPageEl(id) {
+  return document.querySelector('[data-admin-page="' + id + '"]');
+}
+
+function adminPageAvailable(id) {
+  const el = adminPageEl(id);
+  if (!el) return false;
+  if (el.style.display === "none") return false;
+  if (id === "ads" && el.hidden) return false;
+  if (id === "money" && !me?.is_head) return false;
+  return true;
+}
+
+function showAdminPage(id) {
+  const available = ADMIN_PAGES.map(p => p[0]).filter(adminPageAvailable);
+  const page = available.includes(id) ? id : (available[0] || "accounts");
+  document.querySelectorAll("[data-admin-page]").forEach(el => {
+    const mine = el.getAttribute("data-admin-page") === page;
+    el.hidden = !mine || !adminPageAvailable(el.getAttribute("data-admin-page"));
+  });
+  const tools = document.querySelector(".mod-tools");
+  if (tools) tools.hidden = !["accounts", "shops", "listings"].includes(page);
+  document.querySelectorAll("#admin-nav [data-page]").forEach(btn => {
+    btn.classList.toggle("is-on", btn.getAttribute("data-page") === page);
+  });
+  if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+  if (page === "money") loadMoneyPage();
+}
+
+function setupAdminPages() {
+  const nav = document.getElementById("admin-nav");
+  if (!nav) return;
+  const pages = ADMIN_PAGES.filter(p => adminPageAvailable(p[0]));
+  nav.hidden = pages.length < 2;
+  nav.innerHTML = pages.map(p => `<button type="button" class="small" data-page="${p[0]}">${p[1]}</button>`).join("");
+  nav.onclick = (e) => {
+    const btn = e.target.closest("[data-page]");
+    if (btn) showAdminPage(btn.getAttribute("data-page"));
+  };
+  const start = (location.hash || "").replace(/^#/, "");
+  showAdminPage(start);
+}
+
+function moneyWhen(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
+}
+
+function moneyAmt(n) {
+  const v = Number(n);
+  return Number.isFinite(v) ? v + "d" : "—";
+}
+
+async function loadMoneyPage() {
+  const msgEl = document.getElementById("moneymsg");
+  if (!me?.is_head) return;
+  setMsg(msgEl, "Loading money…");
+  const r = await callFn("deliveries", { action: "admin_money" });
+  if (!r.ok) { setMsg(msgEl, r.message, "err"); return; }
+  const data = r.data || {};
+  const orders = data.orders || [];
+  const txs = data.transactions || [];
+  const spent = orders.reduce((s, o) => s + (Number(o.total_charged) || 0), 0);
+  const pfaGot = orders.reduce((s, o) => s + (Number(o.pfa_received) || 0), 0);
+  document.getElementById("money-summary").innerHTML = [
+    ["PFA wallet", moneyAmt(data.pfa_balance)],
+    ["Orders shown", String(orders.length)],
+    ["Charged on those orders", moneyAmt(Math.round(spent * 10000) / 10000)],
+    ["PFA received on those orders", moneyAmt(Math.round(pfaGot * 10000) / 10000)],
+    ["Transactions shown", String(txs.length)],
+  ].map(row => `<div class="card"><div class="meta">${esc(row[0])}</div><strong>${esc(row[1])}</strong></div>`).join("");
+  document.getElementById("money-orders").innerHTML = orders.length ? orders.map(o => `<tr>
+    <td>${esc(moneyWhen(o.delivered_at || o.created_at))}</td>
+    <td>${esc(o.status || "")}${o.self_delivery ? " · self" : ""}</td>
+    <td>${esc(o.buyer || "—")}</td>
+    <td>${esc(o.seller || "—")}</td>
+    <td>${esc(o.courier || "—")}</td>
+    <td>${esc(moneyAmt(o.total_charged))}</td>
+    <td>${esc(moneyAmt(o.courier_received))}</td>
+    <td>${esc(moneyAmt(o.seller_received))}</td>
+    <td>${esc(moneyAmt(o.pfa_delivery_cut))}</td>
+    <td>${esc(moneyAmt(o.pfa_order_cut))}</td>
+    <td>${esc(moneyAmt(o.pfa_received))}</td>
+    <td>${esc(moneyAmt(o.refunded))}</td>
+  </tr>`).join("") : `<tr><td colspan="12">No orders yet.</td></tr>`;
+  document.getElementById("money-txs").innerHTML = txs.length ? txs.map(tx => `<tr>
+    <td>${esc(moneyWhen(tx.created_at))}</td>
+    <td>${esc(tx.from || "—")}</td>
+    <td>${esc(tx.to || "—")}</td>
+    <td>${esc(moneyAmt(tx.amount))}</td>
+    <td>${esc(tx.kind || "—")}</td>
+    <td>${esc(tx.memo || "")}</td>
+  </tr>`).join("") : `<tr><td colspan="6">No transactions yet.</td></tr>`;
+  const balances = data.accounts || [];
+  document.getElementById("money-balances").innerHTML = balances.length ? balances.map(a => `<tr>
+    <td>${esc(a.label || "—")}${a.system ? " · system" : ""}</td>
+    <td>${esc(moneyAmt(a.balance))}</td>
+  </tr>`).join("") : `<tr><td colspan="2">No wallets yet.</td></tr>`;
+  setMsg(msgEl, "");
+}
+
+load().finally(pageReady);
 </script>
 </body>
 </html>

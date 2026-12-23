@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basket - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+</head>
+<body class="basket-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <span class="page-eyebrow">Basket</span>
+    <h1>Basket</h1>
+    <p class="sub">Add listings from shops, then checkout. Same city = one courier job and one courier fee; each city is a separate job.</p>
+  </header>
+  <div id="gate" class="banner" hidden>
+    <b>Log in</b> to order with delivery.
+  </div>
+  <div id="app" hidden>
+    <div class="msg" id="msg"></div>
+    <div id="basket-empty" class="panel" hidden>
+      <p style="margin:0">Your basket is empty. Open a shop and tap <strong>Add to basket</strong> on a listing.</p>
+      <p class="meta" style="margin:10px 0 0"><a href="../home/">Find shops</a></p>
+    </div>
+    <p class="meta" id="wallet-line" hidden></p>
+    <div id="basket-body" hidden>
+      <div id="basket-groups"></div>
+      <div class="panel basket-checkout" style="margin-top:18px">
+        <h2 style="margin-top:0;font-size:1.1rem">Checkout</h2>
+        <label>Drop-off city
+          <input id="bk-city" type="text" list="bk-city-list" placeholder="Brunsvik" autocomplete="off" style="width:100%">
+        </label>
+        <datalist id="bk-city-list"></datalist>
+        <label style="display:block;margin-top:10px">P.O. Box / mailbox
+          <select id="bk-po" style="width:100%"><option value="">Enter a city…</option></select>
+        </label>
+        <div id="bk-custom" hidden style="margin-top:10px">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <label>X <input id="bk-x" type="number"></label>
+            <label>Y <input id="bk-y" type="number" value="64"></label>
+            <label>Z <input id="bk-z" type="number"></label>
+          </div>
+          <label style="display:block;margin-top:8px">Label
+            <input id="bk-label" type="text" maxlength="80" placeholder="Mailbox" style="width:100%">
+          </label>
+        </div>
+        <div id="bk-quote" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap">
+          <button type="button" class="primary" id="bk-place" disabled>Place order</button>
+          <button type="button" class="small" id="bk-clear">Clear basket</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js?v=2"></script>
+<script src="../items.js"></script>
+<script src="../places.js"></script>
+<script src="../app.js?v=86"></script>
+<script>
+const msg = document.getElementById("msg");
+let me = null;
+let lastQuote = null;
+let quoteTimer = null;
+let quoteSeq = 0;
+
+function setMsg(el, text, kind) {
+  el.textContent = text || "";
+  el.className = "msg" + (kind ? " " + kind : "");
+}
+
+function cityGroups(items) {
+  const map = new Map();
+  for (const it of items) {
+    const label = String(it.shop_city || "").trim() || "Unknown city";
+    const key = label.toLowerCase();
+    if (!map.has(key)) map.set(key, { key, label, items: [] });
+    map.get(key).items.push(it);
+  }
+  return [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function lineHtml(it) {
+  const shopHref = shopPath({ id: it.shop_id, name: it.shop_name });
+  const qty = Math.max(1, Number(it.quantity) || 1);
+  const wa = Number(it.want_amount) || 0;
+  const sa = Number(it.sell_amount) || 1;
+  const stockCap = it.stock != null && Number.isFinite(Number(it.stock)) ? Math.floor(Number(it.stock)) : null;
+  const maxAttr = stockCap != null ? ` max="${stockCap}"` : "";
+  const atMax = stockCap != null && qty >= stockCap;
+  const trade = `${itemText(wa, it.want_item || "diamond", it.want_unit || "", true)}
+    <span class="arrow">&rarr;</span>
+    ${itemText(sa, it.sell_item || "item", it.sell_unit || "", true)}`;
+  return `<div class="basket-line" data-listing="${esc(String(it.listing_id))}" data-stock="${stockCap != null ? stockCap : ""}">
+    <div class="basket-line-trade">${trade}</div>
+    <div class="basket-line-main">
+      <div class="meta"><a href="${esc(shopHref)}">${esc(it.shop_name || "Shop")}</a>${it.shop_city ? ` · ${esc(it.shop_city)}` : ""}</div>
+      <div class="meta">Packs in basket${stockCap != null ? ` · ${stockCap} in stock` : ""}</div>
+    </div>
+    <span class="basket-qty-control">
+      <button type="button" class="small basket-qty-btn" data-act="dec" aria-label="Decrease quantity">−</button>
+      <input type="number" class="bk-qty basket-qty-input" min="1" step="1"${maxAttr} value="${qty}" aria-label="Quantity">
+      <button type="button" class="small basket-qty-btn" data-act="inc" aria-label="Increase quantity"${atMax ? " disabled" : ""}>+</button>
+    </span>
+    <button type="button" class="small" data-act="remove">Remove</button>
+  </div>`;
+}
+
+function quoteHintHtml() {
+  return `<p class="meta">Choose a drop-off city and P.O. (or coords). Quote updates automatically — one courier fee per city.</p>`;
+}
+
+function renderBasket() {
+  const basket = readBasket();
+  const empty = !basket.items.length;
+  document.getElementById("basket-empty").hidden = !empty;
+  document.getElementById("basket-body").hidden = empty;
+  lastQuote = null;
+  document.getElementById("bk-place").disabled = true;
+  if (empty) {
+    document.getElementById("bk-quote").innerHTML = "";
+    return;
+  }
+
+  const groups = cityGroups(basket.items);
+  document.getElementById("basket-groups").innerHTML = groups.map(g => `
+    <section class="panel basket-city" style="margin-bottom:12px">
+      <h2 style="margin:0 0 8px;font-size:1.05rem">${esc(g.label)}
+        <span class="meta" style="font-weight:400"> · ${g.items.length} line${g.items.length === 1 ? "" : "s"} · one courier job</span>
+      </h2>
+      <div class="basket-lines">${g.items.map(lineHtml).join("")}</div>
+    </section>`).join("");
+  scheduleQuote();
+}
+
+function readDropoff() {
+  const city = document.getElementById("bk-city").value.trim();
+  const po = document.getElementById("bk-po").value;
+  if (!city) return null;
+  if (po && po !== "__custom__") return { dropoff_city: city, dropoff_po_box_id: po };
+  const x = Number(document.getElementById("bk-x").value);
+  const y = Number(document.getElementById("bk-y").value);
+  const z = Number(document.getElementById("bk-z").value);
+  if (![x, y, z].every(Number.isFinite)) return null;
+  return {
+    dropoff_city: city,
+    dropoff_label: document.getElementById("bk-label").value.trim() || "Mailbox",
+    dropoff_x: x,
+    dropoff_y: y,
+    dropoff_z: z
+  };
+}
+
+async function refreshPoOptions() {
+  const city = document.getElementById("bk-city").value.trim();
+  const sel = document.getElementById("bk-po");
+  sel.innerHTML = `<option value="">Loading…</option>`;
+  if (!city) {
+    sel.innerHTML = `<option value="">Enter a city…</option>`;
+    document.getElementById("bk-custom").hidden = true;
+    return;
+  }
+  const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city });
+  const boxes = (r.ok && r.data.po_boxes) || [];
+  sel.innerHTML =
+    `<option value="__custom__">My mailbox coords…</option>` +
+    boxes.map(b => `<option value="${esc(b.id)}">${esc(b.name || b.code || "P.O.")}</option>`).join("");
+  sel.value = "__custom__";
+  document.getElementById("bk-custom").hidden = false;
+}
+
+function basketPayloadItems() {
+  return readBasket().items.map(it => ({
+    listing_id: it.listing_id,
+    quantity: Math.max(1, Math.floor(Number(it.quantity) || 1))
+  }));
+}
+
+function kindLabel(kind) {
+  if (kind === "self") return "Shop owner delivery";
+  if (kind === "po") return "PO drop-off";
+  return "Courier (store pickup)";
+}
+
+function fallbackNotesHtml(job) {
+  if (!job || !job.courier_fallback) return "";
+  const notes = Array.isArray(job.fallback_notes) ? job.fallback_notes : [];
+  if (!notes.length) {
+    return `<p class="meta" style="margin:4px 0 0">Under the shop's self-delivery minimum, so a courier delivers this.</p>`;
+  }
+  return notes.map(n => {
+    const who = n.name ? `${esc(n.name)}'s` : "This shop's";
+    return `<p class="meta" style="margin:4px 0 0">${who} self-delivery minimum is ${esc(String(n.min_cost))}d. Spend ${esc(String(n.shortfall))}d more to reach it. A courier delivers this for now.</p>`;
+  }).join("");
+}
+
+function paintQuote(data) {
+  lastQuote = data;
+  const jobs = data.jobs || [];
+  const totals = data.totals || {};
+  const rows = jobs.map(j => {
+    const q = j.quote || {};
+    return `<div class="basket-job-quote">
+      <div><strong>${esc(j.city)}</strong> · ${esc(kindLabel(j.kind))} · ${j.line_count} item line${j.line_count === 1 ? "" : "s"}</div>
+      ${fallbackNotesHtml(j)}
+      <p class="meta" style="margin:4px 0 0">${esc(j.items_summary || "")}</p>
+      <p class="meta" style="margin:4px 0 0">Pickup ${esc(j.pickup_city || "—")} · ${esc(j.pickup_label || "")} · (${j.pickup_x}, ${j.pickup_y}, ${j.pickup_z}) · ${q.blocks} blocks</p>
+      <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(q.item_cost)} · Delivery ${diamondPayHtml(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA)</span> · <strong>Subtotal ${diamondPayHtml(q.total_charged)}</strong></p>
+    </div>`;
+  }).join("");
+  document.getElementById("bk-quote").innerHTML = `
+    <div class="basket-quote-list">${rows || `<p class="meta">No jobs.</p>`}</div>
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <p style="margin:0;font-size:1.1rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(totals.total_charged)}
+        <span class="meta"> · ${totals.jobs || 0} job${(totals.jobs || 0) === 1 ? "" : "s"} · ${totals.cities || 0} cit${(totals.cities || 0) === 1 ? "y" : "ies"}</span>
+      </p>
+      <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(totals.item_cost)} · Delivery ${diamondPayHtml(totals.delivery_fee != null ? totals.delivery_fee : totals.courier_payout)} <span class="meta">(incl. PFA · max 25◆ / job)</span></p>
+      <p class="meta" style="margin:6px 0 0">Drop-off: ${esc((data.dropoff && data.dropoff.dropoff_city) || "")} @ ${esc(String((data.dropoff && data.dropoff.dropoff_x) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_y) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_z) ?? ""))}. Enter your mailbox coords.</p>
+    </div>`;
+  document.getElementById("bk-place").disabled = !jobs.length;
+}
+
+function scheduleQuote(delayMs) {
+  clearTimeout(quoteTimer);
+  const ms = delayMs == null ? 320 : delayMs;
+  quoteTimer = setTimeout(() => { doQuote(); }, ms);
+}
+
+async function doQuote() {
+  const quoteEl = document.getElementById("bk-quote");
+  const drop = readDropoff();
+  const items = basketPayloadItems();
+  lastQuote = null;
+  document.getElementById("bk-place").disabled = true;
+  if (!items.length) {
+    quoteEl.innerHTML = "";
+    return;
+  }
+  if (!drop) {
+    quoteEl.innerHTML = quoteHintHtml();
+    return;
+  }
+  const seq = ++quoteSeq;
+  quoteEl.innerHTML = `<p class="meta">Updating quote…</p>`;
+  const r = await callFn("deliveries", { action: "quote_basket", items, ...drop });
+  if (seq !== quoteSeq) return; // newer request in flight
+  if (!r.ok) {
+    quoteEl.innerHTML = `<p class="meta" style="color:var(--bad)">${esc(r.message || "Quote failed.")}</p>`;
+    return;
+  }
+  setMsg(msg, "");
+  paintQuote(r.data);
+}
+
+async function doPlace() {
+  const drop = readDropoff();
+  if (!drop) { setMsg(msg, "Choose a drop-off city and P.O. (or coords).", "err"); return; }
+  const items = basketPayloadItems();
+  if (!items.length) { setMsg(msg, "Basket is empty.", "err"); return; }
+  if (!lastQuote) {
+    await doQuote();
+    if (!lastQuote) return;
+  }
+  const ok = await confirmModal({
+    title: "Place basket order?",
+    html: true,
+    body: `<p>This creates <strong>${lastQuote.totals.jobs}</strong> delivery job${lastQuote.totals.jobs === 1 ? "" : "s"} (one per city / fulfillment type).</p>
+      <p style="margin:8px 0 0;font-size:1.1rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total charge:</strong> ${diamondPayHtml(lastQuote.totals.total_charged)}</p>`,
+    confirmLabel: "Place order",
+    cancelLabel: "Cancel"
+  });
+  if (!ok) return;
+  setMsg(msg, "Placing order…");
+  document.getElementById("bk-place").disabled = true;
+  const r = await callFn("deliveries", { action: "create_basket_order", items, ...drop });
+  if (!r.ok) {
+    if (isWalletShortfall(r.message)) {
+      setMsg(msg, "");
+      await walletShortfallModal(r.message);
+    } else {
+      setMsg(msg, r.message, "err");
+    }
+    document.getElementById("bk-place").disabled = false;
+    return;
+  }
+  clearBasket();
+  const deliveries = r.data.deliveries || [];
+  const first = deliveries[0];
+  setMsg(msg, `Ordered — ${deliveries.length} job${deliveries.length === 1 ? "" : "s"} created.`, "ok");
+  if (first && first.id) {
+    location.href = pageHref("deliveries") + "?job=" + encodeURIComponent(first.id);
+  } else {
+    renderBasket();
+  }
+}
+
+function lineStockCap(lineEl) {
+  const raw = lineEl && lineEl.dataset.stock;
+  if (raw === "" || raw == null) return null;
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) ? n : null;
+}
+
+document.getElementById("basket-groups").addEventListener("change", e => {
+  const inp = e.target.closest(".bk-qty");
+  if (!inp) return;
+  const line = inp.closest("[data-listing]");
+  if (!line) return;
+  updateBasketQuantity(line.dataset.listing, inp.value, lineStockCap(line));
+  renderBasket();
+});
+
+document.getElementById("basket-groups").addEventListener("input", e => {
+  const inp = e.target.closest(".bk-qty");
+  if (!inp) return;
+  const line = inp.closest("[data-listing]");
+  if (!line) return;
+  updateBasketQuantity(line.dataset.listing, inp.value, lineStockCap(line));
+  scheduleQuote(450);
+});
+
+document.getElementById("basket-groups").addEventListener("click", e => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const line = btn.closest("[data-listing]");
+  if (!line) return;
+  const id = line.dataset.listing;
+  const act = btn.dataset.act;
+  const cap = lineStockCap(line);
+  if (act === "remove") removeFromBasket(id);
+  else if (act === "inc") {
+    const next = basketQuantity(id) + 1;
+    if (cap != null && next > cap) return;
+    updateBasketQuantity(id, next, cap);
+  } else if (act === "dec") updateBasketQuantity(id, basketQuantity(id) - 1, cap);
+  else return;
+  renderBasket();
+});
+
+document.getElementById("bk-city").addEventListener("change", async () => {
+  await refreshPoOptions();
+  scheduleQuote();
+});
+document.getElementById("bk-city").addEventListener("blur", async () => {
+  await refreshPoOptions();
+  scheduleQuote();
+});
+document.getElementById("bk-po").addEventListener("change", () => {
+  document.getElementById("bk-custom").hidden = document.getElementById("bk-po").value !== "__custom__";
+  scheduleQuote(150);
+});
+["bk-x", "bk-y", "bk-z", "bk-label"].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("input", () => scheduleQuote(450));
+  el.addEventListener("change", () => scheduleQuote(150));
+});
+document.getElementById("bk-place").onclick = doPlace;
+document.getElementById("bk-clear").onclick = async () => {
+  if (!readBasket().items.length) return;
+  const ok = await confirmModal({
+    title: "Clear basket?",
+    body: "Remove all items from your basket?",
+    confirmLabel: "Clear",
+    danger: true
+  });
+  if (!ok) return;
+  clearBasket();
+  renderBasket();
+  setMsg(msg, "Basket cleared.", "ok");
+};
+
+async function load() {
+  const ctx = await requireLogin();
+  if (!ctx) return;
+  me = ctx.profile;
+  if (canUseDeliveries(me) && isLinked(me)) {
+    const line = document.getElementById("wallet-line");
+    if (line) {
+      line.hidden = false;
+      line.innerHTML = `Wallet: <a href="${pageHref("wallet")}">open wallet</a>`;
+    }
+    callFn("deliveries", { action: "wallet_summary" }).then(w => {
+      if (w.ok && line) line.innerHTML = `Wallet: ${diamondPayHtml(w.data.balance)}. <a href="${pageHref("wallet")}">Deposit money</a>`;
+    });
+  }
+  if (!canUseDeliveries(me)) {
+    document.getElementById("gate").hidden = false;
+    return;
+  }
+  if (!isLinked(me)) {
+    document.getElementById("gate").hidden = false;
+    document.getElementById("gate").innerHTML = `<b>Link your accounts.</b> Discord and Minecraft must be linked before you can order. <a href="${pageHref("verify")}">Verify account</a>`;
+    return;
+  }
+  await refreshCourierCapacity();
+  document.getElementById("app").hidden = false;
+  const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+  document.getElementById("bk-city-list").innerHTML = cities.map(c => `<option value="${esc(c)}"></option>`).join("");
+  if (me.default_dropoff_city) {
+    document.getElementById("bk-city").value = me.default_dropoff_city;
+    await refreshPoOptions();
+    if (me.default_dropoff_po_box_id) document.getElementById("bk-po").value = me.default_dropoff_po_box_id;
+    else if (me.default_dropoff_x != null) {
+      document.getElementById("bk-po").value = "__custom__";
+      document.getElementById("bk-custom").hidden = false;
+      document.getElementById("bk-label").value = me.default_dropoff_label || "";
+      document.getElementById("bk-x").value = me.default_dropoff_x;
+      document.getElementById("bk-y").value = me.default_dropoff_y ?? 64;
+      document.getElementById("bk-z").value = me.default_dropoff_z;
+    }
+  }
+  renderBasket();
+  scheduleQuote(100);
+}
+load();
+</script>
+</body>
+</html>

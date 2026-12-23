@@ -48,12 +48,17 @@ const UI_ICONS = {
   bookmark: '<path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
   logIn: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
-  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>'
+  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
+  delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>'
 };
-function uiIcon(name) {
+function uiIcon(name, size) {
   const body = UI_ICONS[name];
   if (!body) return "";
-  return `<svg class="ui-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const px = size || 16;
+  return `<svg class="ui-ico" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 /** Square icon button. opts: { tag, title, attrs, cls, danger, primary, on } */
 function iconBtn(icon, opts) {
@@ -84,18 +89,19 @@ function navDrawerSep() {
 function navDrawerSection(title) {
   return `<div class="nav-drawer-section">${esc(title)}</div>`;
 }
-function navDrawerUserCard(profile, displayNameHtml, signedIn) {
+function navDrawerUserCard(profile, displayNameHtml, signedIn, href) {
   const avInner = profile
     ? avatarImg(profile, 32).replace('class="avatar"', 'class="avatar nav-drawer-avatar-img"')
     : '<span class="nav-drawer-avatar-fallback" aria-hidden="true">?</span>';
   const status = signedIn ? "Signed in" : "Guest";
-  return `<div class="nav-drawer-card">
-    <span class="slot md nav-drawer-avatar" aria-hidden="true">${avInner}</span>
+  const inner = `<span class="slot md nav-drawer-avatar" aria-hidden="true">${avInner}</span>
     <div class="nav-drawer-card-meta">
       <span class="nav-drawer-card-label">${status}</span>
       <strong class="nav-drawer-card-name">${displayNameHtml}</strong>
-    </div>
-  </div>`;
+    </div>`;
+  // Signed in: the whole card is a link to your profile.
+  if (href) return `<a class="nav-drawer-card nav-drawer-card-link" href="${href}" title="View your profile">${inner}</a>`;
+  return `<div class="nav-drawer-card">${inner}</div>`;
 }
 function hydrateIcons(root) {
   const scope = root && root.querySelectorAll ? root : document;
@@ -174,7 +180,8 @@ function pickTimeoutDuration(opts) {
 /** Clean folder URLs on GitHub Pages / custom domain (no *.html in the address bar). */
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
-  "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown"
+  "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
+  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -440,17 +447,53 @@ function navPageKey() {
   const slug = currentPageSlug();
   if (slug === "home") return "find";
   if (slug === "market") return "market";
+  if (slug === "deliveries") return "deliveries";
+  if (slug === "basket") return "basket";
+  if (slug === "wallet") return "wallet";
+  if (slug === "mod") return "mod";
   return "";
 }
 const PFA_DISCORD_INVITE = "https://discord.com/invite/cNHvQb567c";
+/** Store delivery, wallet, and courier jobs are open to signed-in players. */
+function canUseDeliveries(p) {
+  return !!p;
+}
+/** Pickup post offices and player delivery requests stay beta until the offices exist. */
+function canUsePostOffices(p) {
+  return !!(p && (p.is_head || p.deliveries_beta));
+}
+let _navProfileForLinks = null;
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
+}
+/** Icon-only nav links for Deliveries + Basket. `where` = "d" (desktop, in nav-left) or "m" (phone, top button row). */
+function navDeliveryIconsHtml(where) {
+  const k = navPageKey();
+  const showDel = canUseDeliveries(_navProfileForLinks) || k === "deliveries" || k === "basket";
+  if (!showDel) return "";
+  const n = typeof basketCount === "function" ? basketCount() : 0;
+  const cls = c => ["nav-ic", "nav-ic-" + where, c].filter(Boolean).join(" ");
+  const delCls = cls(k === "deliveries" ? "nav-active" : "");
+  const basketCls = cls([k === "basket" ? "nav-active" : "", n > 0 ? "has-items" : ""].filter(Boolean).join(" "));
+  return (
+    `<a href="${pageHref("deliveries")}" class="${delCls}" title="Deliveries" aria-label="Deliveries"${k === "deliveries" ? ' aria-current="page"' : ""}>${uiIcon("delivery", 20)}</a>` +
+    `<a href="${pageHref("basket")}" class="${basketCls}" title="Basket" aria-label="Basket" data-basket-link${k === "basket" ? ' aria-current="page"' : ""}>${uiIcon("basket", 20)}` +
+      `<span class="nav-ic-badge" data-basket-count${n <= 0 ? " hidden" : ""}>${n > 0 ? (n > 99 ? "99+" : n) : ""}</span></a>`
+  );
+}
+function navBellHtml(unread) {
+  const n = Number(unread) || 0;
+  const badge = n > 0 ? `<span class="nav-note-badge" aria-hidden="true">${n > 9 ? "9+" : n}</span>` : "";
+  const label = n > 0 ? `Notifications (${n} unread)` : "Notifications";
+  return `<a class="nav-bell" href="${pageHref("notifications")}" title="${label}" aria-label="${label}">${uiIcon("bell", 20)}${badge}</a>`;
 }
 function navLeftHtml() {
   const k = navPageKey();
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
     `<a href="${pageHref("market")}"${k === "market" ? ' class="nav-active" aria-current="page"' : ""}>Market</a>` +
+    `<a href="${pageHref("mod")}"${k === "mod" ? ' class="nav-active" aria-current="page"' : ""}>Mod</a>` +
+    navDeliveryIconsHtml("d") +
     "</span>";
 }
 function navDiscordHtml() {
@@ -465,24 +508,63 @@ function navDiscordHtml() {
     '</a>'
   );
 }
+// Page-transition + prefetch niceties (progressive: browsers without support just skip them).
+(function () {
+  try {
+    if ("onpagereveal" in window) document.documentElement.classList.add("has-vt");
+    if (HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules")) {
+      const sr = document.createElement("script");
+      sr.type = "speculationrules";
+      sr.textContent = JSON.stringify({
+        prefetch: [{ where: { and: [{ href_matches: "/*" }, { not: { selector_matches: "[data-no-prefetch], [download], [target=_blank]" } }] }, eagerness: "moderate" }]
+      });
+      document.head.appendChild(sr);
+    }
+  } catch (e) {}
+})();
+/** Last known nav state for this user, so the first paint already has the final layout (no jump). */
+function readNavHint() {
+  try {
+    const raw = localStorage.getItem("civshops_nav_hint");
+    if (!raw || typeof SUPABASE_URL === "undefined") return null;
+    const h = JSON.parse(raw);
+    const key = "sb-" + new URL(SUPABASE_URL).hostname.split(".")[0] + "-auth-token";
+    const tok = JSON.parse(localStorage.getItem(key) || "null");
+    const uid = tok && ((tok.user && tok.user.id) || (tok.currentSession && tok.currentSession.user && tok.currentSession.user.id));
+    if (!uid || uid !== h.uid || Date.now() - h.t > 7 * 86400000) return null;
+    return h;
+  } catch (e) { return null; }
+}
+function saveNavHint(uid, del, unread, drawer) {
+  try { localStorage.setItem("civshops_nav_hint", JSON.stringify({ uid, del: !!del, unread: unread || 0, drawer, t: Date.now() })); } catch (e) {}
+}
 // Draw a basic nav straight away, so a page is never left without links even if something below fails.
 (function () {
   const nav = document.getElementById("nav");
   if (!nav) return;
+  const hint = readNavHint();
+  if (hint) {
+    _navProfileForLinks = { id: hint.uid, deliveries_beta: !!hint.del };
+    nav.classList.add("nav-logged");
+  } else {
+    nav.classList.remove("nav-logged");
+  }
   nav.innerHTML =
     brandHtml() +
     navLeftHtml() +
     '<span class="nav-right">' +
+      navDeliveryIconsHtml("m") +
+      (hint ? navBellHtml(hint.unread) : "") +
       navDiscordHtml() +
       '<button type="button" class="nav-menu-btn" id="nav-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-drawer">' +
         '<span class="nav-burger" aria-hidden="true"><span></span><span></span><span></span></span>' +
       '</button>' +
     '</span>';
   ensureNavChrome();
-  paintNavDrawer(
+  paintNavDrawer(hint && hint.drawer ? hint.drawer : (
     navDrawerLink(pageHref("login"), "Log in", "logIn") +
     navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary")
-  );
+  ));
   wireNavMenu();
 })();
 
@@ -817,19 +899,39 @@ function itemIcon(name, big) {
   // inventory-slot tile around the texture; missing textures just disappear
   const cls = big ? "icon-lg" : "icon";
   const slot = big ? "md" : "sm";
-  return `<span class="slot ${slot}"><img class="${cls}" src="${esc(itemImg(name))}" alt="" onerror="this.parentElement.remove()"></span>`;
+  return `<span class="slot ${slot}"><img class="${cls}" src="${esc(itemImg(name))}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.remove()"></span>`;
 }
 
-// How many raw items one unit is. Change these two numbers if your server uses other sizes.
+// How many raw items one unit is.
+// CI = 64 items (1 stack); CS = 64 CI = 4096 items (64 stacks).
 const UNIT_MULT = { "": 1, ci: 64, cs: 4096 };
 // What counts as money for the "best deal" sort / market rates. Diamonds only.
 const CURRENCY = { "diamond": 1 };
 
-const rawCount = (amount, unit) => amount * (UNIT_MULT[unit || ""] || 1);
+const rawCount = (amount, unit) => Number(amount || 0) * (UNIT_MULT[String(unit || "").toLowerCase()] || 1);
+
+/** Format a raw item count with CI/CS when it divides cleanly (for order summaries). */
+function formatRawItems(raw) {
+  const n = Math.round(Number(raw) || 0);
+  if (n <= 0) return "0";
+  if (n % 4096 === 0) return `${n / 4096} CS (${n})`;
+  if (n % 64 === 0 && n >= 64) return `${n / 64} CI (${n})`;
+  return String(n);
+}
 
 // "[icon] 2 CS diamond"
 function itemText(amount, name, unit, big) {
   return `<span class="itemline">${itemIcon(name, big)}<b>${amount}${unit ? " " + esc(unit.toUpperCase()) : ""} ${esc(name)}</b></span>`;
+}
+
+/** Diamond pay line using a bare diamond PNG (no inventory-slot background). */
+function diamondPayHtml(amount, opts) {
+  const o = opts || {};
+  const n = Number(amount);
+  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  const strong = o.strong ? "strong" : "span";
+  const cls = o.big ? "dia-ico dia-ico-lg" : "dia-ico";
+  return `<span class="dia-pay"><img class="${cls}" src="${esc(itemImg("diamond"))}" alt="" onerror="this.remove()"><${strong}>${esc(s)}d</${strong}></span>`;
 }
 
 function isBundleItem(name) {
@@ -1115,8 +1217,14 @@ async function loadEnchantCatalog(force) {
   if (_enchantCatalog && !force) return _enchantCatalog;
   const extras = [];
   try {
-    const { data } = await sb.from("listings").select("enchants").not("enchants", "is", null).limit(2000);
-    (data || []).forEach(row => parseEnchantTokens(row.enchants).forEach(t => extras.push(t)));
+    let rows = null;
+    const rpc = await sb.rpc("distinct_listing_enchants");
+    if (!rpc.error && Array.isArray(rpc.data)) rows = rpc.data.map(v => (typeof v === "string" ? v : Object.values(v || {})[0]));
+    if (!rows) {
+      const { data } = await sb.from("listings").select("enchants").not("enchants", "is", null).limit(2000);
+      rows = (data || []).map(r => r.enchants);
+    }
+    rows.forEach(e => parseEnchantTokens(e).forEach(t => extras.push(t)));
   } catch (e) {}
   _enchantCatalog = mergeEnchantCatalog(extras);
   return _enchantCatalog;
@@ -1483,7 +1591,7 @@ function avatarUrl(p, size) {
 }
 function avatarImg(p, size) {
   const px = size || 24;
-  return `<img class="avatar" width="${px}" height="${px}" src="${esc(avatarUrl(p, px))}" alt="" onerror="this.style.visibility='hidden'">`;
+  return `<img class="avatar" width="${px}" height="${px}" src="${esc(avatarUrl(p, px))}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`;
 }
 /** Primary site name = login username (Minecraft name stays for heads / secondary facts). */
 function userName(p) {
@@ -1673,7 +1781,7 @@ function writeCompareHash(pins) {
 
 // Cross-page compare tray (sessionStorage + optional #cmp=)
 const COMPARE_STORE_KEY = "civmc_compare_pins";
-const COMPARE_LISTING_SELECT = "*, shops(owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))";
+const COMPARE_LISTING_SELECT = "*, shops(owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct))";
 function loadCompareSpecs() {
   try {
     const arr = JSON.parse(sessionStorage.getItem(COMPARE_STORE_KEY) || "[]");
@@ -1743,10 +1851,11 @@ function paintCompareTray(pins, opts) {
     const place = placeHtml(s);
     const dist = here && s.x != null && s.z != null
       ? " \u00b7 ~" + Math.round(distBlocks(here, s)) + " blocks away" : "";
+    const dTag = listingDeliveryTagHtml(l, s.profiles || s);
     return `<div class="compare-card">
       <div class="meta">${shopIcon(s, "sm")} ${shopName(s)}</div>
       <div class="trade" style="margin:6px 0">${itemText(l.want_amount, l.want_item, l.want_unit)} <span class="arrow">&rarr;</span> ${itemText(l.sell_amount, l.sell_item, l.sell_unit)}</div>
-      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
+      <div class="meta">${r != null ? fmtRate(r) : "barter"} \u00b7 ${stockHtml(l)}${dTag ? " \u00b7 " + dTag : ""} \u00b7 ${updatedHtml(l.updated_at, { prefix: false })}</div>
       <div class="meta">${place || "-"}${dist}</div>
       <div class="action-cluster" style="margin-top:8px">
         ${iconBtn("external", { tag: "a", title: "Open shop", attrs: `href="${l.shops ? shopPath(l.shops, { listing: l.id }) : pageHref("shops", { id: l.shop_id, listing: l.id })}"` })}
@@ -1840,18 +1949,36 @@ function honestyBadge(listings, historyScores) {
   const spark = honestySparkline(historyScores);
   return `<span class="honesty-wrap" title="${esc(h.tip + " \u00b7 score " + h.score)}"><span class="tag ${h.cls} honesty">${esc(h.label)}</span>${spark}</span>`;
 }
-async function loadHonestyHistory(shopIds) {
-  const ids = (shopIds || []).map(Number).filter(n => !isNaN(n));
-  const out = {}; // shopId -> scores oldest→newest
-  if (!ids.length) return out;
+let _honestyRowsP = null;
+let _honestyRowsAt = 0;
+/** Shared (60s) fetch of the recent honesty rows so repeated searches / page sections don't re-download them. */
+function warmHonestyHistory() {
+  if (_honestyRowsP && Date.now() - _honestyRowsAt < 60000) return _honestyRowsP;
   const since = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
-  const { data } = await sb.from("shop_honesty_history")
+  _honestyRowsAt = Date.now();
+  _honestyRowsP = sb.from("shop_honesty_history")
     .select("day, shop_id, score")
     .gte("day", since)
-    .order("day", { ascending: true });
-  (data || []).forEach(r => {
-    if (!ids.some(id => String(id) === String(r.shop_id))) return;
+    .order("day", { ascending: true })
+    .then(r => r.data || [], () => []);
+  return _honestyRowsP;
+}
+let _tipVotesP = null;
+let _tipVotesAt = 0;
+function warmTipVotes() {
+  if (_tipVotesP && Date.now() - _tipVotesAt < 60000) return _tipVotesP;
+  _tipVotesAt = Date.now();
+  _tipVotesP = Promise.resolve(sb.rpc("tip_vote_counts_by_shop")).then(r => (r && !r.error && r.data) ? r.data : null, () => null);
+  return _tipVotesP;
+}
+async function loadHonestyHistory(shopIds) {
+  const ids = new Set((shopIds || []).map(Number).filter(n => !isNaN(n)).map(String));
+  const out = {}; // shopId -> scores oldest→newest
+  if (!ids.size) return out;
+  const rows = await warmHonestyHistory();
+  rows.forEach(r => {
     const k = String(r.shop_id);
+    if (!ids.has(k)) return;
     (out[k] = out[k] || []).push(r.score);
   });
   return out;
@@ -2010,6 +2137,44 @@ function stockHtml(l) {
   if (!l || l.in_stock === false || l.stock === 0) return '<span class="tag bad">out of stock</span>';
   if (l.stock == null) return '<span class="tag ok">in stock</span>';
   return `<span class="tag ok">${l.stock} left</span>`;
+}
+/** Owner profile fields needed for delivery pricing tags on listings. */
+const OWNER_DELIVERY_PROFILE_FIELDS =
+  "self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct";
+/**
+ * Resolve owner delivery prefs from a shop row, listing.shops, or a profiles object.
+ * Returns "free" | "cheap" | "paid".
+ * Cheap = self-delivery formula ≤ 30% of the usual courier formula (or free/0).
+ * Shops without self-delivery use the normal courier rate → paid.
+ */
+function deliveryTierFromOwner(ownerOrShop) {
+  if (!ownerOrShop) return "paid";
+  const p = (ownerOrShop.self_delivery_enabled != null || ownerOrShop.self_delivery_pricing_mode != null)
+    ? ownerOrShop
+    : (ownerOrShop.profiles || null);
+  if (!p || !p.self_delivery_enabled) return "paid";
+  const mode = String(p.self_delivery_pricing_mode || "formula");
+  if (mode === "free") return "free";
+  if (mode === "flat") {
+    const flat = Number(p.self_delivery_flat_fee);
+    return Number.isFinite(flat) && flat <= 0 ? "free" : "paid";
+  }
+  let pct = Number(p.self_delivery_formula_pct);
+  if (!Number.isFinite(pct)) pct = 100;
+  if (pct <= 0) return "free";
+  if (pct <= 30) return "cheap";
+  return "paid";
+}
+/** Tag HTML for listing rows: free / cheap / paid delivery. */
+function deliveryTagHtml(ownerOrShop) {
+  const tier = deliveryTierFromOwner(ownerOrShop);
+  if (tier === "free") {
+    return '<span class="tag delivery-tag delivery-free" title="Shop owner delivers for free">free delivery</span>';
+  }
+  if (tier === "cheap") {
+    return '<span class="tag delivery-tag delivery-cheap" title="Shop owner delivery ≤ 30% of the usual courier rate">cheap delivery</span>';
+  }
+  return '<span class="tag delivery-tag delivery-paid" title="Standard delivery fee">paid delivery</span>';
 }
 function stockMeta(listings) {
   const ls = (listings || []).filter(l => !l.timed_out);
@@ -2277,12 +2442,14 @@ function shopIcon(s, size) {
     px = size;
     slotCls = size >= 100 ? "hero" : size >= 48 ? "card" : "md";
   }
-  return `<span class="slot ${slotCls} shopicon-wrap"><img class="shopicon${custom ? "" : " pix"}" width="${px}" height="${px}" src="${esc(url)}" alt="" onerror="this.parentElement.style.visibility='hidden'"></span>`;
+  return `<span class="slot ${slotCls} shopicon-wrap"><img class="shopicon${custom ? "" : " pix"}" width="${px}" height="${px}" src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.style.visibility='hidden'"></span>`;
 }
 
 // ------------------------------------------------------------ session + profile
 const IMP_RESTORE_KEY = "civmc_imp_restore";
 const IMP_LABEL_KEY = "civmc_imp_label";
+const SAVED_ACCOUNTS_KEY = "civshops_saved_accounts";
+const ADD_ACCOUNT_KEY = "civshops_add_account";
 
 function isImpersonating() {
   try { return !!sessionStorage.getItem(IMP_RESTORE_KEY); } catch (e) { return false; }
@@ -2475,17 +2642,218 @@ function loginHref(extraParams) {
   return pageHref("login", params);
 }
 
-async function getSession() {
+/**
+ * Local session only (may be expired). Prefer getSession() for auth gates.
+ * Profiles are publicly readable, so a stale JWT still "looks logged in" via getProfile
+ * while edge functions fall back to the anon key → "Not logged in."
+ */
+async function getLocalSession() {
   const { data } = await sb.auth.getSession();
   return data.session;
 }
+
+let _validatedSession = { at: 0, session: undefined, inflight: null };
+
+/** Server-validated session (refreshes when possible). Clears dead local sessions. */
+async function getSession() {
+  const now = Date.now();
+  if (_validatedSession.inflight) return _validatedSession.inflight;
+  // Reuse a fresh validation for parallel callFn/nav (admin pages fire many at once).
+  if (_validatedSession.session !== undefined && now - _validatedSession.at < 8000) {
+    return _validatedSession.session;
+  }
+  _validatedSession.inflight = (async () => {
+    try {
+      const { data: userData, error } = await sb.auth.getUser();
+      if (error || !userData?.user) {
+        const local = await getLocalSession();
+        if (local) {
+          try {
+            await sb.auth.signOut({ scope: "local" });
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        _validatedSession = { at: Date.now(), session: null, inflight: null };
+        return null;
+      }
+      const session = await getLocalSession();
+      _validatedSession = { at: Date.now(), session, inflight: null };
+      return session;
+    } catch (e) {
+      _validatedSession = { at: 0, session: undefined, inflight: null };
+      throw e;
+    }
+  })();
+  return _validatedSession.inflight;
+}
+
+const _profileInflight = {};
 async function getProfile(uid) {
-  const { data } = await sb.from("profiles").select("*").eq("id", uid).single();
-  return data;
+  // renderNav and the page both ask for the profile at load; share one request (and only briefly,
+  // so edits made right after still re-read fresh data).
+  const hit = _profileInflight[uid];
+  if (hit && Date.now() - hit.at < 1500) return hit.p;
+  const p = Promise.resolve(sb.from("profiles").select("*").eq("id", uid).single()).then(r => r.data);
+  _profileInflight[uid] = { at: Date.now(), p };
+  return p;
 }
 const isStaff = p => !!(p && (p.is_admin || p.is_mod) && !stillTimedOut(p));
 /** Public verified badge only (head admin Accept). Prefer hasAccountAccess for permissions. */
 const isVerified = p => !!(p && p.verified_at && !stillTimedOut(p));
+
+function loadSavedAccounts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVED_ACCOUNTS_KEY) || "null");
+    if (!raw || !Array.isArray(raw.accounts)) return { headUnlocked: false, accounts: [] };
+    return {
+      headUnlocked: !!raw.headUnlocked,
+      accounts: raw.accounts.filter(a => a && a.id && a.access_token && a.refresh_token)
+    };
+  } catch (e) {
+    return { headUnlocked: false, accounts: [] };
+  }
+}
+
+function storeSavedAccounts(state) {
+  try { localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function savedAccountFor(id) {
+  return loadSavedAccounts().accounts.find(a => a.id === id) || null;
+}
+
+function canSwitchAccounts(session) {
+  if (!session || isImpersonating()) return false;
+  const state = loadSavedAccounts();
+  return state.headUnlocked && state.accounts.some(a => a.id === session.user.id);
+}
+
+/** Keep the head admin's signed-in sessions so Switch account can restore them. */
+async function rememberCurrentAccount(opts) {
+  const force = !!(opts && opts.force);
+  if (isImpersonating() || USE_MOCK) return;
+  const session = await getLocalSession();
+  if (!session || !session.user) return;
+  const profile = await getProfile(session.user.id);
+  const state = loadSavedAccounts();
+  const known = state.accounts.some(a => a.id === session.user.id);
+  const head = !!(profile && profile.is_head && !stillTimedOut(profile));
+  if (!head && !known && !(force && state.headUnlocked)) return;
+  if (head) state.headUnlocked = true;
+  const entry = {
+    id: session.user.id,
+    username: profile ? userName(profile) : (session.user.email || "account").split("@")[0],
+    is_head: head,
+    access_token: session.access_token,
+    refresh_token: session.refresh_token
+  };
+  state.accounts = [entry, ...state.accounts.filter(a => a.id !== entry.id)].slice(0, 8);
+  storeSavedAccounts(state);
+}
+
+async function switchToSavedAccount(id) {
+  const saved = savedAccountFor(id);
+  if (!saved) return { ok: false, message: "That account is not saved on this browser." };
+  await rememberCurrentAccount({ force: true });
+  const { error } = await sb.auth.setSession({
+    access_token: saved.access_token,
+    refresh_token: saved.refresh_token
+  });
+  if (error) {
+    const state = loadSavedAccounts();
+    state.accounts = state.accounts.filter(a => a.id !== id);
+    storeSavedAccounts(state);
+    return { ok: false, message: "That saved login expired. Log in again to add it back." };
+  }
+  _validatedSession = { at: 0, session: undefined, inflight: null };
+  await rememberCurrentAccount({ force: true });
+  return { ok: true };
+}
+
+async function beginAddAccount() {
+  await rememberCurrentAccount({ force: true });
+  try { sessionStorage.setItem(ADD_ACCOUNT_KEY, "1"); } catch (e) {}
+  const next = pageHref(currentPageSlug() || "home", location.search, location.hash);
+  location.href = pageHref("login", { add: "1", next });
+}
+
+function forgetSavedAccount(id) {
+  const state = loadSavedAccounts();
+  state.accounts = state.accounts.filter(a => a.id !== id);
+  if (!state.accounts.some(a => a.is_head)) state.headUnlocked = state.accounts.length > 0 && state.headUnlocked;
+  storeSavedAccounts(state);
+}
+
+async function openSwitchAccount() {
+  if (isImpersonating()) return;
+  await rememberCurrentAccount({ force: true });
+  const session = await getSession();
+  if (!canSwitchAccounts(session) && !(session && (await getProfile(session.user.id))?.is_head)) return;
+  const state = loadSavedAccounts();
+  const currentId = session ? session.user.id : "";
+  closeUiModal();
+  const root = document.createElement("div");
+  root.id = "ui-modal-root";
+  root.className = "modal-overlay ui-modal-overlay";
+  const rows = state.accounts.map(a => {
+    const current = a.id === currentId;
+    return `<div class="switch-account-row">
+      <div>
+        <div class="wallet-title">${esc(a.username || "account")}${a.is_head ? ' <span class="tag">head admin</span>' : ""}</div>
+        <div class="meta">${current ? "Signed in now" : "Saved on this browser"}</div>
+      </div>
+      <div class="switch-account-actions">
+        ${current ? "" : `<button type="button" class="small primary" data-switch="${esc(a.id)}">Switch</button>`}
+        <button type="button" class="small" data-forget="${esc(a.id)}">Forget</button>
+      </div>
+    </div>`;
+  }).join("") || `<p class="meta">No other saved accounts yet.</p>`;
+  root.innerHTML = `<div class="modal ui-modal ui-modal-list" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title">
+    <h2 id="ui-modal-title">Switch account</h2>
+    <p class="ui-modal-body">Accounts you sign into on this browser stay available here.</p>
+    <div class="ui-modal-list-body">${rows}</div>
+    <p class="msg" id="switch-account-msg"></p>
+    <div class="ui-modal-actions row">
+      <button type="button" class="small" data-ui-close>Close</button>
+      <button type="button" class="primary small" data-add-account>Add account</button>
+    </div>
+  </div>`;
+  document.body.appendChild(root);
+  document.body.classList.add("ui-modal-open");
+  const close = () => closeUiModal();
+  root.querySelector("[data-ui-close]").onclick = close;
+  root.addEventListener("click", e => { if (e.target === root) close(); });
+  root.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  root.querySelector("[data-add-account]").onclick = () => beginAddAccount();
+  root.querySelectorAll("[data-switch]").forEach(btn => {
+    btn.onclick = async () => {
+      const msg = root.querySelector("#switch-account-msg");
+      setMsg(msg, "Switching...");
+      const r = await switchToSavedAccount(btn.getAttribute("data-switch"));
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      location.reload();
+    };
+  });
+  root.querySelectorAll("[data-forget]").forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute("data-forget");
+      const current = session && session.user.id === id;
+      forgetSavedAccount(id);
+      if (!current) { close(); openSwitchAccount(); return; }
+      const next = loadSavedAccounts().accounts[0];
+      if (next) {
+        const r = await switchToSavedAccount(next.id);
+        if (r.ok) { location.reload(); return; }
+      }
+      await sb.auth.signOut();
+      location.href = pageHref("login");
+    };
+  });
+  root.querySelector("[data-add-account]").focus();
+}
 
 async function kickTimedOut() {
   // Prefer restoring the head admin over losing their session mid-impersonation.
@@ -2512,6 +2880,7 @@ async function requireLogin(need = null) {
   return { session, profile };
 }
 
+let navUnreadForHint = 0;
 async function renderNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -2520,11 +2889,14 @@ async function renderNav() {
   let drawer = "";
   let rightExtra = "";
 
+  let unreadP = null;
   if (session) {
+    unreadP = countUnreadNotifications(session.user.id).catch(() => 0);
     const profile = await getProfile(session.user.id);
     if (profile && stillTimedOut(profile)) { await kickTimedOut(); return; }
     hadSession = true;
     nagProfile = profile;
+    rememberCurrentAccount().catch(() => {});
     // bump last-seen (best effort, throttle in session) - skip while impersonating
     try {
       if (!isImpersonating() && !sessionStorage.getItem("seen_ping")) {
@@ -2533,24 +2905,21 @@ async function renderNav() {
       }
     } catch (e) {}
 
+    _navProfileForLinks = profile;
     const name = profile ? esc(userName(profile)) : "Account";
     const dashHref = pageHref("dashboard");
     let myShopsHref = dashHref;
     let myShopsLabelHtml = esc("My shops");
-    drawer += navDrawerUserCard(profile, name, true);
-    try {
-      const unread = await countUnreadNotifications(session.user.id);
-      if (unread > 0) {
-        const dashNotes = pageHref("dashboard", "", "#notifications");
-        rightExtra += `<a class="nav-note-badge" href="${dashNotes}" title="${unread} unread notification${unread === 1 ? "" : "s"}">${unread > 9 ? "9+" : unread}</a>`;
-        myShopsHref = dashNotes;
-        myShopsLabelHtml = `My shops <span class="tag warn">${unread}</span>`;
-      }
-    } catch (e) {}
+    drawer += navDrawerUserCard(profile, name, true, profilePath(profile, session.user.id));
+    const unread = await unreadP;
+    navUnreadForHint = unread;
+    rightExtra += navDeliveryIconsHtml("m") + navBellHtml(unread);
     drawer += navDrawerLink(myShopsHref, "My shops", "store", "", myShopsLabelHtml);
     drawer += navDrawerLink(pageHref("favourites"), "Favourites", "star");
     drawer += navDrawerLink(pageHref("settings"), "Settings", "settings");
-    drawer += navDrawerLink(profilePath(profile, session.user.id), "My profile", "user");
+    if (canUseDeliveries(profile)) {
+      drawer += navDrawerLink(pageHref("wallet"), "Wallet", "wallet");
+    }
     if (needsVerification(profile)) {
       drawer += navDrawerLink(pageHref("verify"), "Verify account", "link", "nav-drawer-primary");
     }
@@ -2562,8 +2931,14 @@ async function renderNav() {
         drawer += navDrawerLink(pageHref("admin"), "Admin", "columns");
         drawer += navDrawerLink(pageHref("ads"), "Directory ads", "bookmark");
       }
+      if (profile && profile.is_head) {
+        drawer += navDrawerLink(pageHref("logs"), "Logs", "shield");
+      }
     }
     drawer += navDrawerSep();
+    if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head))) {
+      drawer += navDrawerBtn("Switch account", "userPlus", "", "switch-account");
+    }
     if (isImpersonating()) {
       drawer += navDrawerBtn("Exit impersonation", "undo", "nav-drawer-danger", "logout");
     } else {
@@ -2579,6 +2954,7 @@ async function renderNav() {
   }
 
   const wasOpen = document.body.classList.contains("nav-menu-open");
+  nav.classList.toggle("nav-logged", !!session);
   nav.innerHTML =
     brandHtml() +
     navLeftHtml() +
@@ -2591,22 +2967,33 @@ async function renderNav() {
 
   paintNavDrawer(drawer);
   wireNavMenu();
+  if (session) saveNavHint(session.user.id, canUseDeliveries(_navProfileForLinks), navUnreadForHint, drawer);
+  else { try { localStorage.removeItem("civshops_nav_hint"); } catch (e) {} }
   if (wasOpen) setNavMenuOpen(true);
   renderImpersonateBar();
   renderVerifyBanner(session ? nagProfile : null);
   syncTopChromeOffset();
   observeTopChrome();
 
+  const sw = document.getElementById("switch-account");
+  if (sw) sw.onclick = () => { setNavMenuOpen(false); openSwitchAccount(); };
   const lo = document.getElementById("logout");
   if (lo) {
     lo.onclick = async () => {
       if (isImpersonating()) { await exitImpersonation(); return; }
-      await sb.auth.signOut();
+      const session = await getLocalSession();
+      if (session && canSwitchAccounts(session)) {
+        await rememberCurrentAccount({ force: true });
+        await sb.auth.signOut({ scope: "local" });
+      } else {
+        await sb.auth.signOut();
+      }
       location.href = pageHref("home");
     };
   }
   // Don't nag the impersonated user to change "their" password.
   if (nagProfile && !isImpersonating()) maybeNagPassword(nagProfile);
+  refreshBasketBadges();
 }
 
 /** Fixed top banner for logged-in accounts that still need Discord + Minecraft linking. */
@@ -2711,11 +3098,21 @@ function maybeNagPassword(profile) {
 // ------------------------------------------------------------ helpers shared by pages
 // call an edge function. returns {ok, data} or {ok:false, message}
 async function callFn(name, body) {
-  const { data, error } = await sb.functions.invoke(name, { body });
+  // Attach a validated user JWT when present. Without this, a stale local session can
+  // make the UI look signed-in (public profiles) while invoke silently sends the anon key.
+  const session = await getSession();
+  const opts = { body };
+  if (session?.access_token) {
+    opts.headers = { Authorization: `Bearer ${session.access_token}` };
+  }
+  const { data, error } = await sb.functions.invoke(name, opts);
   if (!error && !(data && data.error)) return { ok: true, data };
   let m = data && data.error;
   if (!m && error && error.context && error.context.json) {
     try { m = (await error.context.json()).error; } catch (e) {}
+  }
+  if (!session && (m === "Not logged in." || /not logged in/i.test(String(m || "")))) {
+    return { ok: false, message: "Not logged in. Refresh or log in again." };
   }
   return { ok: false, message: m || (error && error.message) || "Something went wrong." };
 }
@@ -2876,6 +3273,43 @@ function listModal(opts) {
   });
 }
 
+/** Popup when an order costs more diamonds than the wallet holds. */
+function walletShortfallModal(message) {
+  const existing = document.getElementById("wallet-short-modal");
+  if (existing) existing.remove();
+  return new Promise(resolve => {
+    const root = document.createElement("div");
+    root.id = "wallet-short-modal";
+    root.className = "modal-overlay ui-modal-overlay";
+    root.style.zIndex = "120";
+    root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="wallet-short-title">
+      <h2 id="wallet-short-title">Not enough diamonds</h2>
+      <p class="ui-modal-body">${esc(message || "Not enough diamonds in your wallet.")}</p>
+      <div class="ui-modal-actions row">
+        <button type="button" class="small" data-wallet-close>Close</button>
+        <a class="primary small" href="${esc(pageHref("wallet"))}">Deposit money</a>
+      </div>
+    </div>`;
+    document.body.appendChild(root);
+    document.body.classList.add("ui-modal-open");
+    const done = () => {
+      root.remove();
+      if (!document.getElementById("ui-modal-root")) document.body.classList.remove("ui-modal-open");
+      resolve();
+    };
+    root.querySelector("[data-wallet-close]").onclick = done;
+    root.addEventListener("click", e => { if (e.target === root) done(); });
+    root.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
+    });
+    root.querySelector("[data-wallet-close]").focus();
+  });
+}
+
+function isWalletShortfall(message) {
+  return /Not enough in your CivShops wallet/i.test(message || "");
+}
+
 /** Text input dialog. Returns string (maybe empty) or null if cancelled. */
 function promptModal(opts) {
   const o = opts || {};
@@ -2912,6 +3346,559 @@ function promptModal(opts) {
     });
     input.focus();
     input.select();
+  });
+}
+
+/** ---- Delivery basket (localStorage) ---- */
+const BASKET_KEY = "civshops_delivery_basket_v1";
+const BASKET_MAX_LINES = 40;
+
+function readBasket() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BASKET_KEY) || "null");
+    const items = Array.isArray(raw && raw.items) ? raw.items : [];
+    return { items };
+  } catch (_) {
+    return { items: [] };
+  }
+}
+function writeBasket(basket) {
+  const items = (basket && basket.items) || [];
+  try {
+    localStorage.setItem(BASKET_KEY, JSON.stringify({ items, updated_at: Date.now() }));
+  } catch (_) { /* ignore quota */ }
+  refreshBasketBadges();
+  return { items };
+}
+function basketCount() {
+  return readBasket().items.reduce((n, it) => n + Math.max(1, Number(it.quantity) || 1), 0);
+}
+function clearBasket() {
+  return writeBasket({ items: [] });
+}
+function basketLineKey(listingId) {
+  return String(listingId);
+}
+/** Packs of a listing currently in the basket (0 if absent). */
+function basketQuantity(listingId) {
+  const line = readBasket().items.find(it => basketLineKey(it.listing_id) === basketLineKey(listingId));
+  if (!line) return 0;
+  return Math.max(1, Math.floor(Number(line.quantity) || 1));
+}
+/** Buyer pays diamonds (want side); not a diamond↔diamond barter. */
+function listingPaysDiamonds(listing) {
+  if (!listing) return false;
+  const want = norm(listing.want_item || "");
+  const sell = norm(listing.sell_item || "");
+  return CURRENCY[want] != null && CURRENCY[sell] == null;
+}
+/** Max packs orderable from listed stock. Infinity when stock is uncounted. */
+function listingOrderMaxQty(listing) {
+  if (!listing || listing.timed_out || listing.in_stock === false || listing.stock === 0) return 0;
+  if (listing.stock == null) return Number.POSITIVE_INFINITY;
+  const n = Math.floor(Number(listing.stock));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+}
+function canOrderListingForDelivery(listing) {
+  return !!(listing && !listing.is_unknown && listingPaysDiamonds(listing) && listingOrderMaxQty(listing) > 0);
+}
+/**
+ * Shop listing control: "Add to basket" or Amazon-style qty stepper + Remove.
+ * Hidden entirely for barter / unknown / timed-out. OOS diamond listings only get Request bulk.
+ */
+function shopSelfDelivers(ownerOrShop) {
+  if (!ownerOrShop) return false;
+  const p = ownerOrShop.self_delivery_enabled != null ? ownerOrShop : (ownerOrShop.profiles || null);
+  return !!(p && p.self_delivery_enabled);
+}
+function basketQtyControlHtml(listingId, listing, shop) {
+  const id = esc(String(listingId));
+  const l = listing || null;
+  // Never show a dead Add button — require a real listing we can evaluate.
+  if (!l || l.is_unknown || l.timed_out || !listingPaysDiamonds(l)) return "";
+  // Courier shops wait for 3 couriers. Self-delivery shops stay orderable.
+  if (!courierOrdersReady() && !shopSelfDelivers(shop)) return "";
+  const max = listingOrderMaxQty(l);
+  if (max <= 0) {
+    return `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask the seller for a bulk / restock delivery">Request bulk</button>`;
+  }
+  const qty = basketQuantity(listingId);
+  if (qty <= 0) {
+    return `<button type="button" class="small primary" data-act="add-basket" data-id="${id}" title="Add to delivery basket">Add to basket</button>`;
+  }
+  const maxAttr = Number.isFinite(max) ? ` max="${max}"` : "";
+  const atMax = Number.isFinite(max) && qty >= max;
+  return `<span class="basket-qty-control" data-listing-id="${id}">
+    <button type="button" class="small basket-qty-btn" data-act="basket-dec" data-id="${id}" aria-label="Decrease quantity">−</button>
+    <input type="number" class="basket-qty-input" min="1" step="1"${maxAttr} value="${qty}" data-id="${id}" aria-label="Basket quantity">
+    <button type="button" class="small basket-qty-btn" data-act="basket-inc" data-id="${id}" aria-label="Increase quantity"${atMax ? " disabled" : ""}>+</button>
+    <button type="button" class="small" data-act="basket-remove" data-id="${id}" title="Remove from basket">Remove</button>
+    ${atMax ? `<button type="button" class="small" data-act="bulk-request" data-id="${id}" title="Ask seller for more than listed stock">Request bulk</button>` : ""}
+  </span>`;
+}
+/** Delivery pricing tag only when this listing can be ordered (or is diamond + in stock). */
+function deliveryUiAllowed() {
+  if (canUseDeliveries(_navProfileForLinks)) return true;
+  const h = typeof readNavHint === "function" ? readNavHint() : null;
+  return !!(h && h.uid);
+}
+let _courierOrdersReady = false;
+let _courierCapacityAt = 0;
+async function refreshCourierCapacity() {
+  if (Date.now() - _courierCapacityAt < 30000) return _courierOrdersReady;
+  const r = await callFn("deliveries", { action: "delivery_capacity" });
+  _courierCapacityAt = Date.now();
+  _courierOrdersReady = !!(r.ok && r.data && r.data.courier_orders);
+  return _courierOrdersReady;
+}
+function courierOrdersReady() {
+  return _courierOrdersReady;
+}
+function listingDeliveryTagHtml(listing, ownerOrShop) {
+  if (!deliveryUiAllowed()) return "";
+  if (!listing || listing.is_unknown || listing.timed_out) return "";
+  if (!listingPaysDiamonds(listing)) return "";
+  if (listingOrderMaxQty(listing) <= 0) return "";
+  const html = typeof deliveryTagHtml === "function" ? deliveryTagHtml(ownerOrShop) : "";
+  if (!courierOrdersReady() && !shopSelfDelivers(ownerOrShop) && html.includes("delivery-paid")) return "";
+  return html;
+}
+/**
+ * Add a listing to the delivery basket. Returns { ok, message, basket }.
+ */
+function addToDeliveryBasket(listing, shop, quantity) {
+  if (!listing || listing.id == null || !shop || shop.id == null) {
+    return { ok: false, message: "Missing listing or shop." };
+  }
+  if (listing.is_unknown) return { ok: false, message: "Unknown listings can’t be ordered." };
+  if (!listingPaysDiamonds(listing)) {
+    return { ok: false, message: "Only diamond-priced listings can be ordered." };
+  }
+  const max = listingOrderMaxQty(listing);
+  if (max <= 0) return { ok: false, message: "Out of stock — try Request bulk." };
+  const addQty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const basket = readBasket();
+  const key = basketLineKey(listing.id);
+  const existing = basket.items.find(it => basketLineKey(it.listing_id) === key);
+  const have = existing ? Math.max(1, Number(existing.quantity) || 1) : 0;
+  const next = have + addQty;
+  if (Number.isFinite(max) && next > max) {
+    return {
+      ok: false,
+      message: `Only ${max} pack${max === 1 ? "" : "s"} in stock. Use Request bulk for more.`,
+      at_stock_cap: true
+    };
+  }
+  if (existing) {
+    existing.quantity = next;
+    existing.stock = listing.stock != null ? Number(listing.stock) : null;
+  } else {
+    if (basket.items.length >= BASKET_MAX_LINES) {
+      return { ok: false, message: "Basket is full (max " + BASKET_MAX_LINES + " lines)." };
+    }
+    const wantAmount = Number(listing.want_amount) || 0;
+    const wantUnit = String(listing.want_unit || "").toLowerCase();
+    const unitPrice = typeof rawCount === "function" ? rawCount(wantAmount, wantUnit) : wantAmount;
+    basket.items.push({
+      listing_id: listing.id,
+      quantity: addQty,
+      shop_id: shop.id,
+      shop_name: shop.name || "Shop",
+      shop_city: shop.city || "",
+      shop_x: shop.x ?? null,
+      shop_z: shop.z ?? null,
+      owner_id: shop.owner_id || null,
+      delivery_opt_in: !!shop.delivery_opt_in,
+      sell_item: listing.sell_item || "item",
+      sell_amount: Number(listing.sell_amount) || 1,
+      sell_unit: listing.sell_unit || "",
+      want_item: listing.want_item || "diamond",
+      want_amount: wantAmount,
+      want_unit: wantUnit,
+      unit_price_diamonds: unitPrice,
+      stock: listing.stock != null ? Number(listing.stock) : null
+    });
+  }
+  writeBasket(basket);
+  return { ok: true, message: "Added to basket.", basket };
+}
+function updateBasketQuantity(listingId, quantity, maxStock) {
+  const basket = readBasket();
+  const key = basketLineKey(listingId);
+  const line = basket.items.find(it => basketLineKey(it.listing_id) === key);
+  if (!line) return basket;
+  let qty = Math.floor(Number(quantity) || 0);
+  const cap = maxStock != null ? maxStock : (line.stock != null ? Number(line.stock) : null);
+  if (cap != null && Number.isFinite(cap) && qty > cap) qty = Math.floor(cap);
+  if (qty <= 0) basket.items = basket.items.filter(it => basketLineKey(it.listing_id) !== key);
+  else line.quantity = qty;
+  return writeBasket(basket);
+}
+async function requestBulkOrder(listing, quantity, note) {
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  return callFn("deliveries", {
+    action: "request_bulk_order",
+    listing_id: listing.id,
+    quantity: qty,
+    note: note || ""
+  });
+}
+function removeFromBasket(listingId) {
+  const basket = readBasket();
+  basket.items = basket.items.filter(it => basketLineKey(it.listing_id) !== basketLineKey(listingId));
+  return writeBasket(basket);
+}
+function refreshBasketBadges() {
+  const n = basketCount();
+  document.querySelectorAll("[data-basket-count]").forEach(el => {
+    el.textContent = n > 0 ? String(n > 99 ? "99+" : n) : "";
+    el.hidden = n <= 0;
+  });
+  document.querySelectorAll("[data-basket-link]").forEach(el => {
+    el.classList.toggle("has-items", n > 0);
+  });
+}
+
+/**
+ * Multi-step store delivery order modal (qty + drop-off → quote → create).
+ * Returns { ok, delivery, message } or { ok:false, cancelled:true }.
+ */
+async function openStoreDeliveryOrderModal(opts) {
+  const o = opts || {};
+  const listing = o.listing;
+  const shop = o.shop;
+  const profile = o.profile;
+  if (!listing || !profile) return { ok: false, cancelled: true };
+  if (listing.is_unknown) return { ok: false, message: "Unknown listings can’t be ordered." };
+  if (!listingPaysDiamonds(listing)) {
+    return { ok: false, message: "Only diamond-priced listings can be ordered." };
+  }
+  const stockMax = listingOrderMaxQty(listing);
+  if (stockMax <= 0) {
+    return { ok: false, message: "Out of stock — use Request bulk on the listing." };
+  }
+
+  const sellItem = listing.sell_item || listing.item_name || listing.item || "Item";
+  const sellAmount = Number(listing.sell_amount ?? listing.sell_qty ?? listing.amount) || 1;
+  const sellUnit = String(listing.sell_unit || "").toLowerCase();
+  const wantItem = listing.want_item || "diamond";
+  const wantAmount = Number(listing.want_amount ?? listing.want_qty ?? listing.price) || 0;
+  const wantUnit = String(listing.want_unit || "").toLowerCase();
+  const unitPriceDiamonds = rawCount(wantAmount, wantUnit); // per 1× listing, in diamonds when want is diamond
+  const perListingRaw = rawCount(sellAmount, sellUnit);
+  const storeDrop = !!(shop && shop.delivery_opt_in && canUsePostOffices(_navProfileForLinks));
+  let ownerSelfDelivery = false;
+  let selfDeliveryHours = 48;
+  let orderType = storeDrop ? "STORE_DROP" : "STORE_BUY";
+  let orderSlaHours = 48;
+
+  closeUiModal();
+  const root = document.createElement("div");
+  root.id = "ui-modal-root";
+  root.className = "modal-overlay ui-modal-overlay";
+  root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" style="max-width:500px">
+    <h2 id="ui-modal-title">Order</h2>
+    <div class="ui-modal-body" style="margin-bottom:12px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px">
+        ${itemText(wantAmount, wantItem, wantUnit, true)}
+        <span class="arrow">&rarr;</span>
+        ${itemText(sellAmount, sellItem, sellUnit, true)}
+      </div>
+      <p class="meta" style="margin:8px 0 0" id="do-order-type">${esc(orderType.replace("_", " "))}</p>
+    </div>
+    <div id="del-order-step"></div>
+    <p class="msg" id="del-order-msg" style="margin-top:10px"></p>
+    <div class="ui-modal-actions row" id="del-order-actions"></div>
+  </div>`;
+  document.body.appendChild(root);
+  document.body.classList.add("ui-modal-open");
+
+  const stepEl = root.querySelector("#del-order-step");
+  const msgEl = root.querySelector("#del-order-msg");
+  const actionsEl = root.querySelector("#del-order-actions");
+
+  const setMsgLocal = (t, kind) => {
+    msgEl.textContent = t || "";
+    msgEl.className = "msg" + (kind ? " " + kind : "");
+  };
+
+  let city = (profile.default_dropoff_city || "").trim();
+  let dropPayload = null;
+  let pickupPoId = null;
+  let quote = null;
+  let orderQty = 1;
+
+  const finish = (result) => {
+    closeUiModal();
+    return result;
+  };
+
+  function receiveRaw() {
+    return orderQty * perListingRaw;
+  }
+
+  function itemCostDiamonds() {
+    return orderQty * unitPriceDiamonds;
+  }
+
+  function receiveLineHtml() {
+    const raw = receiveRaw();
+    return `<div class="itemline" style="margin-top:8px">${itemIcon(sellItem, true)}<b>You receive: ${esc(formatRawItems(raw))} ${esc(sellItem)}</b></div>
+      <p class="meta" style="margin:4px 0 0">${esc(String(orderQty))} × ${esc(String(sellAmount))}${sellUnit ? " " + esc(sellUnit.toUpperCase()) : ""} = ${esc(String(raw))} items</p>`;
+  }
+
+  return await new Promise(resolve => {
+    const cancel = () => resolve(finish({ ok: false, cancelled: true }));
+    root.addEventListener("click", e => { if (e.target === root) cancel(); });
+    root.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); cancel(); }
+    });
+
+    async function loadPickups() {
+      // Only PO-drop shops need a registered pickup PO. Concierge / self-delivery use the store.
+      if (!storeDrop) {
+        pickupPoId = null;
+        return;
+      }
+      const r = await callFn("deliveries", { action: "list_po_boxes", kind: "PICKUP" });
+      const pubs = (r.ok && r.data.po_boxes) || [];
+      if (pubs.length) pickupPoId = pubs[0].id;
+    }
+
+    function bindQtyInput() {
+      const inp = stepEl.querySelector("#do-qty");
+      const out = stepEl.querySelector("#do-receive");
+      if (!inp || !out) return;
+      const sync = () => {
+        let n = Math.max(1, Math.floor(Number(inp.value) || 1));
+        if (Number.isFinite(stockMax) && n > stockMax) n = stockMax;
+        orderQty = n;
+        if (String(inp.value) !== String(n)) inp.value = String(n);
+        out.innerHTML = receiveLineHtml();
+      };
+      inp.addEventListener("input", sync);
+      inp.addEventListener("change", sync);
+      sync();
+    }
+
+    function renderDropoff() {
+      setMsgLocal("");
+      const cities = (typeof PLACES !== "undefined" && PLACES.cities) ? PLACES.cities : [];
+      const maxAttr = Number.isFinite(stockMax) ? ` max="${stockMax}"` : "";
+      const stockHint = Number.isFinite(stockMax)
+        ? `<p class="meta" style="margin:4px 0 0">${stockMax} pack${stockMax === 1 ? "" : "s"} in stock</p>`
+        : `<p class="meta" style="margin:4px 0 0">Stock uncounted on site</p>`;
+      stepEl.innerHTML = `
+        <label>How many (listing packs)
+          <input id="do-qty" type="number" min="1" step="1"${maxAttr} value="${esc(String(Math.min(orderQty, Number.isFinite(stockMax) ? stockMax : orderQty)))}" style="width:100%;max-width:140px">
+        </label>
+        ${stockHint}
+        <div id="do-receive">${receiveLineHtml()}</div>
+        <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
+        <label>Drop-off city
+          <input id="do-city" type="text" list="do-city-list" value="${esc(city)}" placeholder="Brunsvik" autocomplete="off" style="width:100%">
+        </label>
+        <datalist id="do-city-list">${cities.map(c => `<option value="${esc(c)}"></option>`).join("")}</datalist>
+        <label style="display:block;margin-top:10px">P.O. Box / mailbox
+          <select id="do-po" style="width:100%"><option value="">Enter a city…</option></select>
+        </label>
+        <div id="do-custom" hidden style="margin-top:10px">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <label>X <input id="do-x" type="number"></label>
+            <label>Y <input id="do-y" type="number" value="64"></label>
+            <label>Z <input id="do-z" type="number"></label>
+          </div>
+        </div>`;
+      actionsEl.innerHTML = `
+        <button type="button" class="small" data-ui-cancel>Cancel</button>
+        <button type="button" class="primary small" data-ui-next>See quote</button>`;
+      actionsEl.querySelector("[data-ui-cancel]").onclick = cancel;
+      actionsEl.querySelector("[data-ui-next]").onclick = () => goQuote();
+      bindQtyInput();
+      const cityInput = stepEl.querySelector("#do-city");
+      const refresh = () => refreshPoOptions(cityInput.value.trim());
+      cityInput.addEventListener("change", refresh);
+      cityInput.addEventListener("blur", refresh);
+      stepEl.querySelector("#do-po").addEventListener("change", () => {
+        stepEl.querySelector("#do-custom").hidden = stepEl.querySelector("#do-po").value !== "__custom__";
+      });
+      if (city) refresh();
+      if (profile.default_dropoff_x != null && !profile.default_dropoff_po_box_id) {
+        stepEl.querySelector("#do-x").value = profile.default_dropoff_x;
+        stepEl.querySelector("#do-y").value = profile.default_dropoff_y ?? 64;
+        stepEl.querySelector("#do-z").value = profile.default_dropoff_z;
+      }
+      stepEl.querySelector("#do-qty").focus();
+    }
+
+    async function refreshPoOptions(c) {
+      city = c;
+      const sel = stepEl.querySelector("#do-po");
+      const custom = stepEl.querySelector("#do-custom");
+      if (!c) {
+        sel.innerHTML = `<option value="">Enter a city…</option>`;
+        custom.hidden = true;
+        return;
+      }
+      sel.innerHTML = `<option value="">Loading…</option>`;
+      const r = await callFn("deliveries", { action: "list_po_boxes", kind: "DROPOFF", city: c });
+      if (!r.ok) {
+        setMsgLocal(r.message, "err");
+        sel.innerHTML = `<option value="__custom__">Custom coords</option>`;
+        custom.hidden = false;
+        return;
+      }
+      const boxes = r.data.po_boxes || [];
+      if (!boxes.length) {
+        sel.innerHTML = `<option value="__custom__">No P.O. — custom coords</option>`;
+        custom.hidden = false;
+        return;
+      }
+      custom.hidden = false;
+      let optsHtml = `<option value="__custom__" selected>My mailbox coords…</option>`;
+      optsHtml += boxes.map(p =>
+        `<option value="${p.id}">${esc(p.code)} — ${esc(p.name)} [${p.x},${p.y},${p.z}]</option>`
+      ).join("");
+      sel.innerHTML = optsHtml;
+      sel.value = "__custom__";
+    }
+
+    function readDropoff() {
+      const c = stepEl.querySelector("#do-city").value.trim();
+      const po = stepEl.querySelector("#do-po").value;
+      if (!c) return null;
+      if (po && po !== "__custom__") return { dropoff_city: c, dropoff_po_box_id: po };
+      const x = Number(stepEl.querySelector("#do-x").value);
+      const y = Number(stepEl.querySelector("#do-y").value);
+      const z = Number(stepEl.querySelector("#do-z").value);
+      if (![x, y, z].every(Number.isFinite)) return null;
+      return { dropoff_city: c, dropoff_x: x, dropoff_y: y, dropoff_z: z };
+    }
+
+    async function goQuote() {
+      const qtyInp = stepEl.querySelector("#do-qty");
+      orderQty = Math.max(1, Math.floor(Number(qtyInp && qtyInp.value) || 1));
+      dropPayload = readDropoff();
+      if (!dropPayload) {
+        setMsgLocal("Choose a city and P.O. box (or valid x,y,z).", "err");
+        return;
+      }
+      setMsgLocal("Getting quote…");
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      await loadPickups();
+      const quoteBody = {
+        action: "quote",
+        ...dropPayload,
+        item_cost: itemCostDiamonds(),
+        type: orderType
+      };
+      if (shop && shop.owner_id) quoteBody.shop_owner_id = shop.owner_id;
+      // Always start from store coords so self-delivery quotes work without a PO.
+      if (shop && shop.x != null && shop.z != null) {
+        quoteBody.pickup_x = shop.x;
+        quoteBody.pickup_z = shop.z;
+        if (shop.city) quoteBody.pickup_city = shop.city;
+      } else if (!(storeDrop && pickupPoId)) {
+        setMsgLocal("Shop location missing for quote.", "err");
+        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        return;
+      }
+      let qr = await callFn("deliveries", quoteBody);
+      if (qr.ok && qr.data.quote && qr.data.quote.self_delivery) {
+        ownerSelfDelivery = true;
+      } else if (storeDrop) {
+        ownerSelfDelivery = false;
+        if (!pickupPoId) {
+          setMsgLocal("No pickup P.O. boxes registered — ask a head admin.", "err");
+          actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+          return;
+        }
+        delete quoteBody.pickup_x;
+        delete quoteBody.pickup_z;
+        quoteBody.pickup_po_box_id = pickupPoId;
+        qr = await callFn("deliveries", quoteBody);
+      }
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+      if (!qr.ok) { setMsgLocal(qr.message, "err"); return; }
+      quote = qr.data.quote;
+      ownerSelfDelivery = !!quote.self_delivery;
+      if (ownerSelfDelivery) {
+        orderType = "STORE_DROP";
+        selfDeliveryHours = Number(qr.data.self_delivery_hours) || 48;
+        orderSlaHours = selfDeliveryHours;
+        const typeEl = root.querySelector("#do-order-type");
+        if (typeEl) typeEl.textContent = "Shop owner delivery";
+      }
+      setMsgLocal("");
+      renderConfirm();
+    }
+
+    function renderConfirm() {
+      const deliveryAllIn = quote.delivery_fee != null ? quote.delivery_fee : quote.courier_payout;
+      const slaBlock = ownerSelfDelivery
+        ? `<label style="display:block;margin-top:12px">Time for the shop owner to deliver
+            <select id="do-sla" style="width:100%;max-width:280px">
+              <option value="${selfDeliveryHours}">${selfDeliveryHours} hours (default)</option>
+              <option value="72">72 hours</option>
+              <option value="168">7 days</option>
+            </select>
+          </label>
+          <p class="meta" style="margin:6px 0 0">Optional: give them more time than the default ${selfDeliveryHours}h window.</p>`
+        : "";
+      stepEl.innerHTML = `
+        <div style="padding:12px;border-radius:8px;background:color-mix(in srgb, var(--accent) 12%, transparent)">
+          <p style="margin:0 0 8px"><strong>Order summary</strong></p>
+          ${receiveLineHtml()}
+          <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Delivery: ${diamondPayHtml(deliveryAllIn)} <span class="meta">(incl. PFA · max 25◆)</span></p>
+          <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
+          <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
+          ${slaBlock}
+        </div>`;
+      actionsEl.innerHTML = `
+        <button type="button" class="small" data-ui-back>Back</button>
+        <button type="button" class="primary small" data-ui-accept>Order</button>`;
+      actionsEl.querySelector("[data-ui-back]").onclick = () => renderDropoff();
+      actionsEl.querySelector("[data-ui-accept]").onclick = () => placeOrder();
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) {
+        slaSel.value = String(orderSlaHours);
+        slaSel.onchange = () => { orderSlaHours = Number(slaSel.value) || selfDeliveryHours; };
+      }
+      actionsEl.querySelector("[data-ui-accept]").focus();
+    }
+
+    async function placeOrder() {
+      setMsgLocal("Placing order…");
+      actionsEl.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const slaSel = stepEl.querySelector("#do-sla");
+      if (slaSel) orderSlaHours = Number(slaSel.value) || selfDeliveryHours;
+      const payload = {
+        action: "create_store_order",
+        listing_id: listing.id,
+        quantity: orderQty,
+        item_cost: itemCostDiamonds(),
+        ...dropPayload
+      };
+      if (ownerSelfDelivery) payload.sla_hours = orderSlaHours;
+      // PO id only for seller drop-off shops (not concierge store pickup / self-delivery).
+      if (storeDrop && !ownerSelfDelivery && pickupPoId) payload.pickup_po_box_id = pickupPoId;
+      const r = await callFn("deliveries", payload);
+      if (!r.ok) {
+        if (isWalletShortfall(r.message)) {
+          setMsgLocal("");
+          await walletShortfallModal(r.message);
+        } else {
+          setMsgLocal(r.message, "err");
+        }
+        actionsEl.querySelectorAll("button").forEach(b => { b.disabled = false; });
+        return;
+      }
+      resolve(finish({ ok: true, delivery: r.data.delivery, quote: r.data.quote }));
+    }
+
+    renderDropoff();
   });
 }
 
@@ -3230,6 +4217,23 @@ async function ignoreOwnerAlert(alert) {
     : { price_alert_acked_at: now };
   const { error } = await sb.from("listings").update(patch).eq("id", alert.listing.id);
   return { error: error ? error.message : null };
+}
+/** Ignore every alert at once (same effect as pressing Ignore on each). */
+async function ignoreAllOwnerAlerts(alerts) {
+  const list = (alerts || []).filter(a => a && a.listing);
+  if (!list.length) return { error: null, count: 0 };
+  const now = new Date().toISOString();
+  const staleIds = [...new Set(list.filter(a => a.kind === "stale").map(a => a.listing.id))];
+  const priceIds = [...new Set(list.filter(a => a.kind !== "stale").map(a => a.listing.id))];
+  if (staleIds.length) {
+    const r = await sb.from("listings").update({ stale_acked_at: now }).in("id", staleIds);
+    if (r.error) return { error: r.error.message };
+  }
+  if (priceIds.length) {
+    const r = await sb.from("listings").update({ price_alert_acked_at: now }).in("id", priceIds);
+    if (r.error) return { error: r.error.message };
+  }
+  return { error: null, count: list.length };
 }
 function alertsEnabled(profile) {
   return !(profile && profile.alerts_enabled === false);
@@ -3646,3 +4650,16 @@ document.addEventListener("keydown", e => {
     q.select();
   }
 });
+
+function resolvePageLinks(root) {
+  (root || document).querySelectorAll("a[data-page]").forEach(a => {
+    a.setAttribute("href", pageHref(a.getAttribute("data-page")));
+  });
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => resolvePageLinks());
+else resolvePageLinks();
+
+function pageReady() {
+  const m = document.querySelector("main.is-loading");
+  if (m) m.classList.remove("is-loading");
+}
