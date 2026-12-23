@@ -106,7 +106,8 @@
     <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
   </header>
   <p class="meta" id="wallet-line" hidden></p>
-  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.3-1.21.11.jar" download>Download CivShops mod 1.1.3</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.5-1.21.11.jar" download>Download CivShops mod 1.1.5</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+  <p class="meta" id="courier-rating-line" hidden></p>
   <p class="msg" id="mod-line" hidden></p>
   <div class="msg" id="msg"></div>
   <div id="gate" class="panel" hidden>
@@ -491,6 +492,9 @@ function jobActionsHtml(d, opts) {
     }
   }
   const staffFinish = me.is_head && !iAmReceiverOn(d) && d.seller_id !== me.id;
+  if (iAmCourierOn(d) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
+    actions += `<button type="button" class="small" data-act="courier-cancel" data-id="${d.id}">Cancel</button>`;
+  }
   if ((iAmCourierOn(d) || staffFinish) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     const ready = canFinishNow(d);
     if (ready) {
@@ -829,6 +833,24 @@ document.getElementById("app").addEventListener("click", async (e) => {
         : "(no pings yet — courier mod heartbeat)";
       return;
     }
+    if (act === "courier-cancel") {
+      const choice = await courierCancelModal();
+      if (!choice) return;
+      actBtn.disabled = true;
+      const r = await callFn("deliveries", {
+        action: "courier_cancel",
+        delivery_id: id,
+        reason: choice.reason,
+        note: choice.note
+      });
+      actBtn.disabled = false;
+      if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+      setMsg(msg, "Job cancelled. Another courier can claim it. You can’t reclaim this job.", "ok");
+      if (viewingJobId) await openJobDetail(viewingJobId, { push: false });
+      else if (currentTab === "board") loadBoard();
+      else loadMine();
+      return;
+    }
     if (act === "finish-partial") {
       actBtn.disabled = true;
       const jobR = await callFn("deliveries", { action: "get", delivery_id: id });
@@ -918,6 +940,59 @@ window.addEventListener("popstate", () => {
   if (job) openJobDetail(job, { push: false });
   else showTab(currentTab || "mine");
 });
+
+function courierCancelModal() {
+  closeUiModal();
+  return new Promise(resolve => {
+    const root = document.createElement("div");
+    root.id = "ui-modal-root";
+    root.className = "modal-overlay ui-modal-overlay";
+    root.innerHTML = `<div class="modal ui-modal" role="dialog" aria-modal="true" aria-labelledby="courier-cancel-title">
+      <h2 id="courier-cancel-title">Cancel this job</h2>
+      <p class="ui-modal-body">You stop doing this job and another courier can claim it. You can’t reclaim it.</p>
+      <label class="ui-prompt-label">Reason
+        <select id="courier-cancel-reason" style="width:100%;margin-top:6px">
+          <option value="">Choose a reason</option>
+          <option value="no_items">No items at pickup</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label class="ui-prompt-label" id="courier-cancel-note-wrap" hidden style="margin-top:10px">What happened?
+        <input id="courier-cancel-note" maxlength="500" style="width:100%;margin-top:6px">
+      </label>
+      <p class="msg err" id="courier-cancel-err" hidden></p>
+      <div class="ui-modal-actions row">
+        <button type="button" class="small" data-ui-cancel>Keep job</button>
+        <button type="button" class="small danger" data-ui-ok>Cancel job</button>
+      </div>
+    </div>`;
+    document.body.appendChild(root);
+    document.body.classList.add("ui-modal-open");
+    const reason = root.querySelector("#courier-cancel-reason");
+    const noteWrap = root.querySelector("#courier-cancel-note-wrap");
+    const note = root.querySelector("#courier-cancel-note");
+    const err = root.querySelector("#courier-cancel-err");
+    const done = v => { closeUiModal(); resolve(v); };
+    reason.onchange = () => { noteWrap.hidden = reason.value !== "other"; };
+    root.querySelector("[data-ui-cancel]").onclick = () => done(null);
+    root.querySelector("[data-ui-ok]").onclick = () => {
+      if (reason.value !== "no_items" && reason.value !== "other") {
+        err.hidden = false;
+        err.textContent = "Choose a reason.";
+        return;
+      }
+      const text = String(note.value || "").trim();
+      if (reason.value === "other" && text.length < 3) {
+        err.hidden = false;
+        err.textContent = "Say why you are cancelling.";
+        return;
+      }
+      done({ reason: reason.value, note: text });
+    };
+    root.addEventListener("click", e => { if (e.target === root) done(null); });
+    reason.focus();
+  });
+}
 
 function quoteBreakdownHtml(q) {
   return `<div style="padding:4px 0 2px">
@@ -1040,6 +1115,11 @@ async function load() {
   const ctx = await requireLogin();
   if (!ctx) return;
   me = ctx.profile;
+  const ratingLine = document.getElementById("courier-rating-line");
+  if (ratingLine && me.is_courier && me.courier_rating != null) {
+    ratingLine.hidden = false;
+    ratingLine.textContent = `Courier rating: ${Number(me.courier_rating)} / 5`;
+  }
   cityOptions();
   if (!canUseDeliveries(me)) {
     document.getElementById("gate").hidden = false;
