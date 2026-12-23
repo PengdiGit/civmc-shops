@@ -4394,6 +4394,51 @@ main.is-loading > * { visibility: hidden; animation: reveal-failsafe 0s 4s forwa
   .find-board-side .find-loc-inputs input { min-width: 0; flex: 1 1 0; }
 }
 
+.find-guides {
+  margin: 8px 0 0;
+  font-size: .88rem;
+  color: var(--dim);
+}
+.find-guides a {
+  color: var(--text);
+  font-weight: 650;
+}
+@media (max-width: 640px) {
+  .find-page .find-guides { margin-top: 4px; }
+}
+
+body.guides-page main { max-width: 860px; }
+body.guides-page .page-hero a.back { display: block; margin-bottom: 8px; }
+.guide-groups { display: grid; gap: 22px; }
+.guide-group h2 { margin: 0 0 8px; }
+.guide-list { display: grid; gap: 8px; }
+a.guide-card {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: inherit;
+  text-decoration: none;
+}
+a.guide-card:hover { border-color: color-mix(in srgb, var(--line) 40%, var(--accent) 60%); }
+a.guide-card strong { display: block; margin-bottom: 2px; }
+a.guide-card span { color: var(--dim); font-size: .92rem; }
+.guide-article { max-width: 68ch; }
+.guide-article h2 { margin-top: 22px; }
+.guide-article ol, .guide-article ul { padding-left: 1.2rem; }
+.guide-article li { margin: 0 0 6px; }
+.guide-article p { margin: 0 0 10px; }
+.guide-pager {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.guide-pager a { font-weight: 650; }
+
 .market-unit { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .owner-alerts-actions { display: inline-flex; gap: 8px; margin-left: auto; flex-shrink: 0; }
 .owner-alerts-toggle { margin-top: 8px; }
