@@ -13,12 +13,35 @@ const DELIVERIES_CHANNEL = () => Deno.env.get("DISCORD_DELIVERIES_CHANNEL_ID") |
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-function message(content: string, components: unknown[] = []) {
-  return json({ type: 4, data: { content: clip(content), components } });
+type EmbedField = { name: string; value: string; inline?: boolean };
+
+function civEmbed(title: string, description = "", url?: string, fields: EmbedField[] = []) {
+  const embed: Record<string, unknown> = {
+    title: clip(title || "CivShops", 256),
+    color: 0x3f8f6b,
+  };
+  if (description) embed.description = clip(description, 4096);
+  if (url) embed.url = url;
+  if (fields.length) {
+    embed.fields = fields.slice(0, 25).map((field) => ({
+      name: clip(field.name, 256),
+      value: clip(field.value || "—", 1024),
+      inline: !!field.inline,
+    }));
+  }
+  return embed;
 }
 
-function update(content: string, components: unknown[] = []) {
-  return json({ type: 7, data: { content: clip(content), components } });
+function message(content: string, components: unknown[] = [], embed?: Record<string, unknown>) {
+  return json({ type: 4, data: { embeds: [embed || civEmbed("CivShops", content)], components, flags: 64 } });
+}
+
+function update(content: string, components: unknown[] = [], embed?: Record<string, unknown>) {
+  return json({ type: 7, data: { content: null, embeds: [embed || civEmbed("CivShops", content)], components, flags: 64 } });
+}
+
+function show(rendered: { embed: Record<string, unknown>; components: unknown[] }, asUpdate = false) {
+  return asUpdate ? update("", rendered.components, rendered.embed) : message("", rendered.components, rendered.embed);
 }
 
 function clip(text: string, max = 1900) {
@@ -219,31 +242,46 @@ function pager(sessionId: string, page: number, pages: number, extra: unknown[] 
 
 function renderShops(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
   const view = pageOf(rows, page);
-  const body = view.slice.length
-    ? view.slice.map((shop) => {
-      const where = [shop.city, shop.nation].filter(Boolean).join(", ");
-      const coords = shop.x != null && shop.z != null ? ` · (${shop.x}, ${shop.z})` : "";
-      return `**${shop.name}**${where ? ` · ${where}` : ""}${coords}${shop.is_open ? "" : " · closed"}\n${shopUrl(shop)}`;
-    }).join("\n\n")
-    : "No shops matched.";
+  const fields = view.slice.map((shop) => {
+    const where = [shop.city, shop.nation].filter(Boolean).join(", ") || "No city";
+    const coords = shop.x != null && shop.z != null ? ` · (${shop.x}, ${shop.z})` : "";
+    return {
+      name: String(shop.name || "Shop"),
+      value: `${where}${coords}${shop.is_open ? "" : " · closed"}\n[Open shop](${shopUrl(shop)})`,
+    };
+  });
   return {
-    content: `Shops · page ${view.page + 1}/${view.pages}\n${site("/home/")}\n\n${body}`,
+    embed: civEmbed("Shops", view.slice.length ? `Page ${view.page + 1} of ${view.pages}` : "No shops matched.", site("/home/"), fields),
     components: pager(sessionId, view.page, view.pages, [linkButton("Find shops", site("/home/"))]),
   };
 }
 
 function renderListings(title: string, rows: Array<Record<string, unknown>>, page: number, sessionId: string, shop?: Record<string, unknown>) {
   const view = pageOf(rows, page);
-  const body = view.slice.length
-    ? view.slice.map((listing) => {
-      const shopRow = (listing.shops as Record<string, unknown>) || shop || {};
-      return `**${listing.id}** · ${tradeLine(listing)} · ${stockText(listing)}\n${shopRow.name || "Shop"}${shopRow.city ? ` · ${shopRow.city}` : ""}\n${listingUrl(shopRow, listing.id)}`;
-    }).join("\n\n")
-    : "No listings matched.";
+  const fields = view.slice.map((listing) => {
+    const shopRow = (listing.shops as Record<string, unknown>) || shop || {};
+    return {
+      name: `${listing.sell_item || "Listing"} · ${listing.id}`,
+      value: `${tradeLine(listing)}\n${stockText(listing)} · ${shopRow.name || "Shop"}${shopRow.city ? ` · ${shopRow.city}` : ""}\n[Open listing](${listingUrl(shopRow, listing.id)})`,
+    };
+  });
   const extra = shop ? [linkButton("Open shop", shopUrl(shop))] : [];
+  const components = pager(sessionId, view.page, view.pages, extra);
+  if (view.slice.length) {
+    components.push(row([{
+      type: 3,
+      custom_id: `ab:${sessionId}:${view.page}`,
+      placeholder: "Add a listing to your basket",
+      options: view.slice.map((listing) => ({
+        label: `${listing.sell_item || "listing"} · ${listing.id}`.slice(0, 100),
+        description: tradeLine(listing).slice(0, 100),
+        value: String(listing.id),
+      })),
+    }]));
+  }
   return {
-    content: `${title} · page ${view.page + 1}/${view.pages}\n\n${body}`,
-    components: pager(sessionId, view.page, view.pages, extra),
+    embed: civEmbed(title.replace(/\*\*/g, ""), view.slice.length ? `Page ${view.page + 1} of ${view.pages}` : "No listings matched.", shop ? shopUrl(shop) : site("/home/"), fields),
+    components,
   };
 }
 
@@ -256,24 +294,29 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
   }
   const list = [...grouped.values()];
   const view = pageOf(list, page);
-  const body = view.slice.length
-    ? view.slice.map((entry) => {
-      const sell = entry.sell as Record<string, unknown> | undefined;
-      const buy = entry.buy as Record<string, unknown> | undefined;
-      return `**${entry.item}**\n${sell ? `${diamonds(sell.median)} sell · ${sell.n} shops` : "no sell rate"}\n${buy ? `${diamonds(buy.median)} buy · ${buy.n} shops` : "no buy rate"}`;
-    }).join("\n\n")
-    : `No market rate for ${item || "that item"}.`;
+  const fields = view.slice.map((entry) => {
+    const sell = entry.sell as Record<string, unknown> | undefined;
+    const buy = entry.buy as Record<string, unknown> | undefined;
+    return {
+      name: String(entry.item),
+      value: `${sell ? `${diamonds(sell.median)} sell · ${sell.n} shops` : "no sell rate"}\n${buy ? `${diamonds(buy.median)} buy · ${buy.n} shops` : "no buy rate"}`,
+      inline: true,
+    };
+  });
   return {
-    content: `Market · page ${view.page + 1}/${view.pages}\n${site("/market/")}\n\n${body}`,
+    embed: civEmbed("Market", view.slice.length ? `Page ${view.page + 1} of ${view.pages}` : `No market rate for ${item || "that item"}.`, site("/market/"), fields),
     components: pager(sessionId, view.page, view.pages, [linkButton("Market", site("/market/"))]),
   };
 }
 
 function renderOrders(rows: Array<Record<string, unknown>>, page: number, sessionId: string) {
   const view = pageOf(rows, page);
-  const body = view.slice.map((d) => `**${statusLabel(d.status)}** · ${d.items_summary || d.type}\n${diamonds(d.total_charged)} · ${site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)}`).join("\n\n");
+  const fields = view.slice.map((d) => ({
+    name: statusLabel(d.status),
+    value: `${d.items_summary || d.type || "Order"}\n${diamonds(d.total_charged)}\n[Open order](${site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)})`,
+  }));
   return {
-    content: `Your orders · page ${view.page + 1}/${view.pages}\n${site("/deliveries/")}\n\n${body}`,
+    embed: civEmbed("Your orders", `Page ${view.page + 1} of ${view.pages}`, site("/deliveries/"), fields),
     components: pager(sessionId, view.page, view.pages, [linkButton("Deliveries", site("/deliveries/"))]),
   };
 }
@@ -336,15 +379,21 @@ async function readBasket(admin: Admin, userId: string) {
 async function renderBasket(admin: Admin, profileId: string, discordId: string, selectedId?: unknown) {
   const rows = await readBasket(admin, profileId);
   if (!rows.length) {
-    return { content: `Your Discord basket is empty. Add a listing with /order.\n${site("/basket/")}`, components: [row([linkButton("Website basket", site("/basket/"))])] };
+    return {
+      embed: civEmbed("Basket", "Your Discord basket is empty. Add a listing with /order or the Add to basket menu.", site("/basket/")),
+      components: [row([linkButton("Website basket", site("/basket/"))])],
+    };
   }
   const selected = rows.find((item) => Number(item.listing_id) === Number(selectedId)) || rows[0];
   const sessionId = await putSession(admin, discordId, { kind: "basket", selected: selected.listing_id });
-  const lines = rows.map((item) => {
+  const fields = rows.slice(0, 25).map((item) => {
     const listing = (item.listings || {}) as Record<string, unknown>;
     const shop = (listing.shops || {}) as Record<string, unknown>;
-    const mark = Number(item.listing_id) === Number(selected.listing_id) ? " ←" : "";
-    return `**${item.listing_id}** · ${item.quantity} × ${tradeLine(listing)}${mark}\n${shop.name || "Shop"} · ${listingUrl(shop, item.listing_id)}`;
+    const mark = Number(item.listing_id) === Number(selected.listing_id) ? " · selected" : "";
+    return {
+      name: `${item.quantity} × ${listing.sell_item || "listing"}${mark}`,
+      value: `${tradeLine(listing)}\n${shop.name || "Shop"}\n[Open listing](${listingUrl(shop, item.listing_id)})`,
+    };
   });
   const select = {
     type: 3,
@@ -357,7 +406,7 @@ async function renderBasket(admin: Admin, profileId: string, discordId: string, 
     })),
   };
   return {
-    content: `Basket · ${rows.length} line${rows.length === 1 ? "" : "s"}\n${site("/basket/")}\n/checkout\n\n${lines.join("\n\n")}`,
+    embed: civEmbed("Basket", `${rows.length} line${rows.length === 1 ? "" : "s"}. Use the buttons to change the selected line, then /checkout.`, site("/basket/"), fields),
     components: [
       row([select]),
       row([
@@ -588,7 +637,14 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
   const name = String((body.data as { name?: string })?.name || "");
   try {
     if (name === "help") {
-      return message(["**CivShops**", "/shops, /shop, /search, /market — browse", "/account, /wallet, /transfer, /deposit, /withdraw", "/order, /basket, /checkout, /myorders", site("/home/"), site("/market/"), site("/wallet/"), site("/basket/"), site("/deliveries/"), site("/verify/")].join("\n"));
+      return message("", [
+        row([linkButton("Find shops", site("/home/")), linkButton("Market", site("/market/")), linkButton("Wallet", site("/wallet/"))]),
+        row([linkButton("Basket", site("/basket/")), linkButton("Deliveries", site("/deliveries/")), linkButton("Verify", site("/verify/"))]),
+      ], civEmbed("CivShops", "Browse shops, check the market, and manage your wallet, basket, and orders.", site("/home/"), [
+        { name: "Browse", value: "/shops · /shop · /search · /market" },
+        { name: "Account", value: "/account · /wallet · /transfer · /deposit · /withdraw" },
+        { name: "Orders", value: "/order · /basket · /checkout · /myorders" },
+      ]));
     }
     if (name === "shops") {
       const query = String(option(body, "query") || "");
@@ -596,7 +652,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const rows = query && /^\d+$/.test(query.trim()) && !city ? (await findShop(admin, query)).matches : await searchShops(admin, query, city);
       const sessionId = await putSession(admin, discordId, { kind: "shops", rows });
       const rendered = renderShops(rows, 0, sessionId);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     if (name === "shop") {
       const found = await findShop(admin, String(option(body, "shop") || ""));
@@ -607,7 +663,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const listings = await shopListings(admin, Number(found.shop.id));
       const sessionId = await putSession(admin, discordId, { kind: "shop", rows: listings, shop: found.shop, title: found.shop.name });
       const rendered = renderListings(`**${found.shop.name}**${found.shop.city ? ` · ${found.shop.city}` : ""}\n${shopUrl(found.shop)}`, listings, 0, sessionId, found.shop);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     if (name === "search") {
       const mode = String(option(body, "mode") || "selling");
@@ -622,7 +678,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const title = mode === "buying" ? "Shops buying" : "Shops selling";
       const sessionId = await putSession(admin, discordId, { kind: "listings", rows, title });
       const rendered = renderListings(title, rows, 0, sessionId);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     if (name === "market") {
       const item = String(option(body, "item") || "");
@@ -631,7 +687,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const rows = (data || []).filter((row: { item?: string }) => !item || String(row.item || "").toLowerCase().includes(item.toLowerCase()));
       const sessionId = await putSession(admin, discordId, { kind: "market", rows, item });
       const rendered = renderMarket(rows, 0, sessionId, item);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     if (name === "code") {
       const action = String(option(body, "action") || "");
@@ -650,7 +706,11 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
     if (name === "account") {
       if (!profile) return message(`This Discord is not linked to a CivShops account. Link it on ${site("/verify/")}`);
       if (profile.timed_out) return message("That CivShops account is unavailable.");
-      return message([`**${profile.username}**`, `Minecraft: ${profile.mc_username || "not linked"}`, "Discord: linked", profile.mc_uuid ? "Wallet and orders: unlocked" : `Wallet and orders: link Minecraft on ${site("/verify/")}`, site("/verify/")].join("\n"));
+      return message("", [row([linkButton("Verify", site("/verify/"))])], civEmbed(String(profile.username), "", site("/verify/"), [
+        { name: "Minecraft", value: String(profile.mc_username || "not linked"), inline: true },
+        { name: "Discord", value: "linked", inline: true },
+        { name: "Wallet and orders", value: profile.mc_uuid ? "unlocked" : "link Minecraft" },
+      ]));
     }
     if (name === "wallet") {
       const gate = walletGate(profile);
@@ -671,7 +731,12 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const components = [];
       if (pending.length) components.push(row(pending.map((row: { id: string; kind: string }) => button(`wc:${row.id}`, `Cancel ${row.kind}`.slice(0, 80), 4))));
       components.push(row([linkButton("Wallet", site("/wallet/"))]));
-      return message(lines.join("\n\n"), components);
+      return message("", components, civEmbed(`Wallet · ${profile?.username}`, "", site("/wallet/"), [
+        { name: "Diamonds", value: diamonds(data.withdrawable), inline: true },
+        ...(Number(data.promo_diamonds) > 0 ? [{ name: "Credit", value: diamonds(data.promo_diamonds), inline: true }] : []),
+        { name: "Waiting", value: pending.length ? pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n") : "No waiting requests." },
+        { name: "Recent", value: history.length ? history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n") : "No wallet activity yet." },
+      ]));
     }
     if (name === "transfer" || name === "deposit" || name === "withdraw") {
       const gate = walletGate(profile);
@@ -720,7 +785,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
     }
     if (name === "basket") {
       const rendered = await renderBasket(admin, profile!.id, discordId);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     if (name === "checkout") {
       const items = (await readBasket(admin, profile!.id)).map((row) => ({ listing_id: row.listing_id, quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)) }));
@@ -742,7 +807,11 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
         if (!result.ok) return message(`${result.error}\n${site("/deliveries/")}`);
         const d = result.data.delivery;
         const items = (d.delivery_items || []).map((it: { quantity: number; item_name: string }) => `${it.quantity} ${it.item_name}`).join(", ");
-        return message([`**Order** \`${d.id}\``, statusLabel(d.status), items || d.items_summary || "", `Charged ${diamonds(d.total_charged)}`, `Drop-off ${d.dropoff_city || ""} @ ${d.dropoff_x}, ${d.dropoff_y}, ${d.dropoff_z}`, site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`)].join("\n"));
+        return message("", [row([linkButton("Open order", site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`))])], civEmbed("Order", statusLabel(d.status), site(`/deliveries/?job=${encodeURIComponent(String(d.id))}`), [
+          { name: "Items", value: items || String(d.items_summary || "—") },
+          { name: "Charged", value: diamonds(d.total_charged), inline: true },
+          { name: "Drop-off", value: `${d.dropoff_city || ""} @ ${d.dropoff_x}, ${d.dropoff_y}, ${d.dropoff_z}` },
+        ]));
       }
       const result = await callDeliveries(admin, discordId, { action: "list", scope: "mine" });
       if (!result.ok) return message(`${result.error}\n${site("/deliveries/")}`);
@@ -750,7 +819,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       if (!rows.length) return message(`You have no orders yet.\n${site("/deliveries/")}`);
       const sessionId = await putSession(admin, discordId, { kind: "orders", rows });
       const rendered = renderOrders(rows, 0, sessionId);
-      return message(rendered.content, rendered.components);
+      return show(rendered);
     }
     return message("Unknown command.");
   } catch (err) {
@@ -785,7 +854,33 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     else if (payload.kind === "market") rendered = renderMarket(payload.rows, page, sessionId, payload.item);
     else if (payload.kind === "orders") rendered = renderOrders(payload.rows, page, sessionId);
     else rendered = renderListings(payload.title || payload.shop?.name || "Listings", payload.rows, page, sessionId, payload.shop);
-    return update(rendered.content, rendered.components);
+    return show(rendered, true);
+  }
+  if (type === 3 && customId.startsWith("ab:")) {
+    const profile = await profileByDiscord(admin, discordId);
+    const gate = orderGate(profile);
+    if (gate) return message(gate);
+    const values = ((body.data as { values?: string[] })?.values) || [];
+    const listingId = Number(values[0]);
+    const listing = await getListing(admin, listingId);
+    const err = orderableError(listing, 1);
+    if (err) return message(err);
+    const current = await readBasket(admin, profile!.id);
+    const existing = current.find((item) => Number(item.listing_id) === listingId);
+    if (!existing && current.length >= 40) return message("Basket is too large (max 40 lines).");
+    const nextQty = (existing ? Number(existing.quantity) : 0) + 1;
+    const again = orderableError(listing, nextQty);
+    if (again) return message(again);
+    const { error } = await admin.from("discord_basket_items").upsert({
+      user_id: profile!.id,
+      listing_id: listingId,
+      quantity: nextQty,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return message(error.message);
+    return message("", [
+      row([linkButton("Open listing", listingUrl(listing!.shops, listingId)), linkButton("Website basket", site("/basket/"))]),
+    ], civEmbed("Added to basket", `${tradeLine(listing!)}\nBasket now has ${nextQty}. Use /basket or /checkout.`, listingUrl(listing!.shops, listingId)));
   }
   if (type === 3 && customId.startsWith("bs:")) {
     const profile = await profileByDiscord(admin, discordId);
@@ -795,7 +890,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     if (!session || (session as { forbidden?: boolean }).forbidden) return message("That basket panel expired. Run /basket again.");
     const values = ((body.data as { values?: string[] })?.values) || [];
     const rendered = await renderBasket(admin, profile!.id, discordId, values[0]);
-    return update(rendered.content, rendered.components);
+    return show(rendered, true);
   }
   if (type === 3 && (customId.startsWith("bq:") || customId.startsWith("br:") || customId.startsWith("bc:"))) {
     const profile = await profileByDiscord(admin, discordId);
@@ -820,7 +915,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
       }
     }
     const rendered = await renderBasket(admin, profile!.id, discordId);
-    return update(rendered.content, rendered.components);
+    return show(rendered, true);
   }
   if (type === 3 && customId.startsWith("wc:")) {
     const result = await callDeliveries(admin, discordId, { action: "cancel_wallet_request", request_id: customId.slice(3) });
