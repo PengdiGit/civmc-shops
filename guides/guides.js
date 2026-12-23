@@ -996,17 +996,209 @@ const GUIDES = [
   }
 ];
 
+const GUIDE_KEYWORDS = {
+  "getting-started": ["new", "start", "begin", "account", "browse", "help", "overview"],
+  "sign-up": ["register", "create account", "username", "password", "join"],
+  "verify": ["link", "discord", "minecraft", "connect", "unlock", "java"],
+  "password": ["login", "log in", "forgot", "reset", "dm", "sign in"],
+  "find-shops": ["search", "directory", "selling", "buying", "coords", "item", "enchant"],
+  "filters": ["sort", "stock", "nation", "city", "rating", "closest", "deal"],
+  "compare": ["pin", "side by side", "tray", "versus"],
+  "shop-page": ["listing", "stock", "coords", "location", "groups"],
+  "reviews": ["rating", "comment", "report", "flag", "stars", "feedback"],
+  "favourites": ["star", "follow", "saved", "bookmark"],
+  "ordering": ["basket", "cart", "checkout", "buy", "purchase", "mailbox", "order"],
+  "deliveries": ["track", "mailbox", "status", "order", "parcel", "refund"],
+  "wallet": ["deposit", "withdraw", "diamonds", "money", "hs-1885", "monument", "bank", "credit", "sort code", "refund"],
+  "free-diamonds": ["promo", "reward", "credit", "tasks", "bonus"],
+  "become-courier": ["apply", "pfa", "discord", "courier role", "application"],
+  "couriers": ["claim", "pickup", "drop-off", "dropoff", "short stock", "strike", "waypoint", "tracking", "finish", "job", "deliver", "refund"],
+  "shop-delivery": ["self delivery", "owner delivery", "fee", "minimum", "deliver myself", "refund"],
+  "run-a-shop": ["create shop", "new shop", "coords", "sell", "owner"],
+  "listings": ["stock", "groups", "price", "exchange", "restock", "ci", "cs"],
+  "import-a-shop": ["gemini", "json", "file", "upload", "discord ad", "price list"],
+  "alerts": ["stale", "restock", "warning", "owner alerts", "price alert"],
+  "mod": ["fabric", "download", "jar", "minecraft", "install", "java"],
+  "scan": ["exchange", "unknown listing", "chat", "stock update"],
+  "market": ["prices", "rates", "spread", "movers"],
+  "profile": ["bio", "avatar", "picture", "pronouns"],
+  "settings": ["theme", "dark", "light", "sort code", "delete", "password"],
+  "notifications": ["bell", "inbox", "ping", "unread"],
+  "account": ["profile", "settings", "login", "overview"]
+};
+
+const GUIDE_SYNONYMS = {
+  buy: ["order", "basket", "ordering"],
+  cart: ["basket", "ordering"],
+  purchase: ["order", "basket"],
+  login: ["password", "log"],
+  signin: ["password", "login"],
+  signup: ["sign", "account"],
+  register: ["sign-up", "account"],
+  forgot: ["password", "reset"],
+  reset: ["password"],
+  link: ["verify", "discord", "minecraft"],
+  dc: ["discord"],
+  mc: ["minecraft"],
+  money: ["wallet", "diamonds"],
+  diamond: ["wallet", "diamonds"],
+  pay: ["wallet", "courier"],
+  refund: ["short stock", "wallet"],
+  deliver: ["courier", "delivery", "deliveries"],
+  delivery: ["deliveries", "courier"],
+  job: ["courier", "couriers"],
+  apply: ["courier", "become"],
+  sell: ["shop", "listing", "listings"],
+  price: ["listing", "market"],
+  upload: ["import"],
+  json: ["import"],
+  gemini: ["import"],
+  fabric: ["mod"],
+  download: ["mod"],
+  jar: ["mod"],
+  bell: ["notifications"],
+  inbox: ["notifications"],
+  theme: ["settings"],
+  report: ["reviews"],
+  star: ["favourites", "reviews"],
+  follow: ["favourites", "profile"],
+  promo: ["free", "diamonds"],
+  credit: ["wallet", "free"],
+  withdraw: ["wallet"],
+  deposit: ["wallet"],
+  mailbox: ["ordering", "deliveries"],
+  coords: ["find", "shop", "shops"]
+};
+
 function guideBySlug(slug) {
   return GUIDES.find(g => g.slug === slug) || null;
+}
+
+function guidePlain(html) {
+  return String(html || "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+}
+
+function guideNorm(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function guideEditClose(a, b) {
+  if (a === b) return true;
+  if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  if (a.slice(0, 3) !== b.slice(0, 3)) return false;
+  let i = 0, j = 0, misses = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    misses++;
+    if (misses > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  return misses + (a.length - i) + (b.length - j) <= 1;
+}
+
+function guideHaystack(guide) {
+  const words = guideNorm([
+    guide.title,
+    guide.blurb,
+    guide.group,
+    guide.slug.replace(/-/g, " "),
+    (GUIDE_KEYWORDS[guide.slug] || []).join(" "),
+    guidePlain(guide.body)
+  ].join(" "));
+  return { text: words, words: words.split(/\s+/).filter(Boolean) };
+}
+
+function guideTokenHits(hay, token, fuzzy) {
+  if (!token) return false;
+  if (hay.text.includes(token)) return true;
+  return hay.words.some(word => word.startsWith(token) || (fuzzy && guideEditClose(word, token)));
+}
+
+function guideNarrowHay(guide) {
+  const text = guideNorm([
+    guide.title,
+    guide.blurb,
+    guide.group,
+    guide.slug.replace(/-/g, " "),
+    (GUIDE_KEYWORDS[guide.slug] || []).join(" ")
+  ].join(" "));
+  return { text, words: text.split(/\s+/).filter(Boolean) };
+}
+
+function guideQueryTokens(query) {
+  return guideNorm(query).split(/\s+/).filter(Boolean);
+}
+
+function guideTokenOptions(token) {
+  const extra = GUIDE_SYNONYMS[token] || [];
+  return [token].concat(extra.map(guideNorm).filter(Boolean));
+}
+
+function scoreGuide(guide, query) {
+  const tokens = guideQueryTokens(query);
+  if (!tokens.length) return 1;
+  const hay = guideHaystack(guide);
+  const narrow = guideNarrowHay(guide);
+  const title = guideNorm(guide.title);
+  const keywords = guideNorm((GUIDE_KEYWORDS[guide.slug] || []).join(" "));
+  const blurb = guideNorm(guide.blurb);
+  let score = 0;
+  for (const token of tokens) {
+    const direct = guideTokenHits(hay, token, false) || guideTokenHits(narrow, token, true);
+    const synonym = !direct && guideTokenOptions(token).slice(1).some(option => guideTokenHits(narrow, option, false));
+    if (!direct && !synonym) return 0;
+    if (title.includes(token) || title.split(" ").some(word => word.startsWith(token) || guideEditClose(word, token))) score += 50;
+    else if (keywords.includes(token) || keywords.split(" ").some(word => word.startsWith(token) || guideEditClose(word, token))) score += 32;
+    else if (blurb.includes(token)) score += 18;
+    else if (direct) score += 8;
+    else score += 4;
+  }
+  if (title.includes(guideNorm(query))) score += 30;
+  return score;
+}
+
+function searchGuides(query) {
+  return GUIDES
+    .map(guide => ({ guide, score: scoreGuide(guide, query) }))
+    .filter(row => row.score > 0)
+    .sort((a, b) => b.score - a.score || GUIDES.indexOf(a.guide) - GUIDES.indexOf(b.guide))
+    .map(row => row.guide);
+}
+
+function guideCardHtml(guide, showGroup) {
+  return `
+    <a class="guide-card" data-tone="${esc(guideTone(guide.group))}" href="${esc(guide.slug)}/">
+      <span class="guide-mark">${guideIcon(guide.icon)}</span>
+      <span class="guide-card-copy">
+        ${showGroup ? `<span class="guide-card-group">${esc(guide.group)}</span>` : ""}
+        <strong>${esc(guide.title)}</strong>
+        <span class="guide-card-blurb">${esc(guide.blurb)}</span>
+      </span>
+      <img class="guide-card-cover" src="img/${esc(guide.cover)}" alt="">
+    </a>`;
 }
 
 function guidePageHref(slug) {
   return pageHref("guides") + (slug ? slug + "/" : "");
 }
 
-function renderGuidesIndex(root) {
+function paintGuideGroups(root, guides, showGroup) {
+  if (!guides.length) {
+    root.innerHTML = `<p class="guide-search-empty">No guides match that. Try wallet, courier, refund, shop, or Minecraft.</p>`;
+    return;
+  }
+  if (showGroup) {
+    root.innerHTML = `
+      <section class="guide-group" data-tone="green">
+        <h2>Results</h2>
+        <div class="guide-list">${guides.map(g => guideCardHtml(g, true)).join("")}</div>
+      </section>`;
+    return;
+  }
   const groups = [];
-  GUIDES.forEach(g => {
+  guides.forEach(g => {
     let group = groups.find(x => x.name === g.group);
     if (!group) {
       group = { name: g.group, items: [] };
@@ -1014,13 +1206,20 @@ function renderGuidesIndex(root) {
     }
     group.items.push(g);
   });
+  root.innerHTML = groups.map(group => `
+    <section class="guide-group" data-tone="${esc(guideTone(group.name))}">
+      <h2>${esc(group.name)}</h2>
+      <div class="guide-list">${group.items.map(g => guideCardHtml(g, false)).join("")}</div>
+    </section>`).join("");
+}
+
+function renderGuidesIndex(root) {
   const hero = document.querySelector("main .page-hero");
   if (hero && !hero.querySelector(".guide-hero-row")) {
     const eyebrow = hero.querySelector(".page-eyebrow");
     const title = hero.querySelector("h1");
     const sub = hero.querySelector(".sub");
     hero.setAttribute("data-tone", "green");
-    hero.insertAdjacentHTML("afterbegin", "");
     const row = document.createElement("div");
     row.className = "guide-hero-row";
     row.innerHTML = `<span class="guide-mark">${guideIcon("book")}</span><div class="guide-hero-copy"></div>`;
@@ -1030,21 +1229,46 @@ function renderGuidesIndex(root) {
     if (sub) copy.appendChild(sub);
     hero.appendChild(row);
   }
-  root.innerHTML = groups.map(group => `
-    <section class="guide-group" data-tone="${esc(guideTone(group.name))}">
-      <h2>${esc(group.name)}</h2>
-      <div class="guide-list">
-        ${group.items.map(g => `
-          <a class="guide-card" data-tone="${esc(guideTone(g.group))}" href="${esc(g.slug)}/">
-            <span class="guide-mark">${guideIcon(g.icon)}</span>
-            <span class="guide-card-copy">
-              <strong>${esc(g.title)}</strong>
-              <span class="guide-card-blurb">${esc(g.blurb)}</span>
-            </span>
-            <img class="guide-card-cover" src="img/${esc(g.cover)}" alt="">
-          </a>`).join("")}
-      </div>
-    </section>`).join("");
+
+  const form = document.getElementById("guide-search");
+  const input = document.getElementById("guide-q");
+  const status = document.getElementById("guide-search-status");
+  const apply = (query, push) => {
+    const q = String(query || "").trim();
+    const matches = q ? searchGuides(q) : GUIDES;
+    paintGuideGroups(root, matches, !!q);
+    if (status) {
+      status.textContent = q
+        ? (matches.length === 1 ? "1 guide" : matches.length + " guides")
+        : "";
+    }
+    if (push) {
+      const url = new URL(location.href);
+      if (q) url.searchParams.set("q", q);
+      else url.searchParams.delete("q");
+      history.replaceState(null, "", url);
+    }
+  };
+
+  const start = new URLSearchParams(location.search).get("q") || "";
+  if (input) input.value = start;
+  apply(start, false);
+
+  if (form && input) {
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const matches = searchGuides(input.value);
+      if (matches[0]) location.href = matches[0].slug + "/";
+    });
+    input.addEventListener("input", () => apply(input.value, true));
+  }
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+    e.preventDefault();
+    if (input) input.focus();
+  });
 }
 
 function renderGuidePage(root, slug) {

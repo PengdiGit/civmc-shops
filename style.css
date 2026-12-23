@@ -4421,6 +4421,68 @@ body.guides-page .page-hero { --hero-tint: var(--guide-tone, var(--accent)); --h
   box-shadow: 0 8px 18px color-mix(in srgb, var(--guide-tone, var(--accent)) 16%, transparent);
 }
 .guide-mark .ui-ico { width: 26px; height: 26px; }
+.guide-search { margin: 0 0 18px; }
+.guide-search label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: .82rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.guide-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 55%, var(--accent) 45%);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.guide-search-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.guide-search-ico {
+  width: 18px; height: 18px; flex-shrink: 0;
+  color: var(--accent);
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.guide-search input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  padding: 12px 0;
+  outline: none;
+}
+.guide-search-status {
+  margin: 8px 0 0;
+  color: var(--dim);
+  font-size: .9rem;
+  min-height: 1.2em;
+}
+.guide-search-empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--dim);
+}
+.guide-card-group {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--guide-tone, var(--accent));
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
 .guide-groups { display: grid; gap: 26px; }
 .guide-group h2 {
   margin: 0 0 10px;
