@@ -10,7 +10,7 @@ const GUIDES = [
     title: "Getting started",
     blurb: "What CivShops is, and which guide to open first.",
     body: `
-      <p>CivShops is the shop directory for CivMC. You can search who is selling or buying an item, compare prices, and see where a shop is. After Discord and Minecraft are connected you can order delivery, use a wallet, and run a shop.</p>
+      <p>CivShops is the shop directory for CivMC. You can search who is selling or buying an item, compare prices, and see where a shop is. Ordering delivery needs an account, Discord and Minecraft connected, and diamonds in the wallet.</p>
       ${shot("home.jpg", "CivShops Find shops page", "Find shops is the home page. Search is at the top. The shop list is underneath.")}
       <h2>What you can do without an account</h2>
       <ul>
@@ -19,7 +19,7 @@ const GUIDES = [
         <li>Read these guides.</li>
       </ul>
       <h2>What needs an account</h2>
-      <p>Sign up, then connect Discord and Minecraft. Until both are connected you can browse, favourite, and report. Shops, comments, reviews, the wallet, and ordering unlock after that.</p>
+      <p>You need an account for the wallet and for ordering. Sign up, then connect Discord and Minecraft. Until both are connected you can browse, favourite, and report. Shops, comments, reviews, the wallet, and ordering unlock after that.</p>
       <h2>Where to go next</h2>
       <ul>
         <li><a href="../sign-up/">Sign up</a> and <a href="../verify/">verify</a> if you are new.</li>
@@ -50,7 +50,7 @@ const GUIDES = [
     slug: "verify",
     group: "Start here",
     title: "Connect Discord and Minecraft",
-    blurb: "Verify the account so you can order, comment, and open a shop.",
+    blurb: "Connect Discord and Minecraft so you can order, comment, and open a shop.",
     body: `
       <p>Open <a href="../../verify/">Verify</a> while logged in. Both steps are required.</p>
       ${shot("verify.jpg", "CivShops verify page", "Connect Discord, then save your Minecraft Java username.")}
@@ -198,7 +198,7 @@ const GUIDES = [
     title: "Order from the basket",
     blurb: "Add listings, choose a mailbox, and pay from the wallet.",
     body: `
-      <p>Ordering needs a verified account and diamonds in the <a href="../wallet/">wallet</a>.</p>
+      <p>You need an account to order. Sign up, connect Discord and Minecraft, and put diamonds in the <a href="../wallet/">wallet</a>. The wallet needs an account too.</p>
       <h2>Add items</h2>
       <ol>
         <li>Open a shop and find the listing.</li>
@@ -241,7 +241,7 @@ const GUIDES = [
     title: "Wallet, deposits, and withdrawals",
     blurb: "Put diamonds in, pay for orders, and withdraw.",
     body: `
-      <p>The <a href="../../wallet/">wallet</a> needs Discord and Minecraft linked. A head admin checks each deposit and withdrawal.</p>
+      <p>The <a href="../../wallet/">wallet</a> needs an account, with Discord and Minecraft linked. A head admin checks each deposit and withdrawal.</p>
       ${shot("wallet.jpg", "Wallet locked until accounts are linked", "The wallet stays locked until Discord and Minecraft are connected.")}
       <h2>Deposit</h2>
       <ol>
