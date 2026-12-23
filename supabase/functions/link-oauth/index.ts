@@ -27,6 +27,58 @@ const ALLOWED_REDIRECTS = [
 
 type Admin = ReturnType<typeof createClient>;
 
+const WELCOME_DM = (discordId: string) =>
+  [
+    `**Welcome to CivShops [<@${discordId}>]**`,
+    "",
+    "Browse shops at https://civshops.pengworld.net/home/",
+    "",
+    "Check the live market at https://civshops.pengworld.net/market/",
+    "",
+    "Fill up your wallet at https://civshops.pengworld.net/wallet/",
+    "",
+    "# Next steps",
+    "",
+    "We highly suggest downloading and using the **CivShops Mod** as it allows for you to quickly access everything in-game, set waypoints, etc.",
+    "",
+    "We also highly suggest joining our discord for updates, notifications and other opportunities.",
+    "",
+    "Become a courier and earn bag on your schedule. Application on our discord.",
+  ].join("\n");
+
+async function sendWelcomeDm(discordId: string): Promise<boolean> {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token || !discordId) return false;
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ recipient_id: discordId }),
+    });
+    if (!dm.ok) {
+      console.warn("Welcome DM channel failed", discordId, await dm.text());
+      return false;
+    }
+    const ch = await dm.json();
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: WELCOME_DM(discordId),
+        allowed_mentions: { users: [discordId] },
+      }),
+    });
+    if (!msg.ok) {
+      console.warn("Welcome DM send failed", discordId, await msg.text());
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn("Welcome DM exception", discordId, e);
+    return false;
+  }
+}
+
 function stateSecret(): string {
   return Deno.env.get("OAUTH_STATE_SECRET") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "civshops-oauth";
 }
@@ -385,12 +437,20 @@ Deno.serve(async (req) => {
         const d = await finishDiscord(code, redirectUri);
         const { data: taken } = await admin.from("profiles").select("id").eq("discord_id", d.discord_id).neq("id", user.id).maybeSingle();
         if (taken) return json({ error: "That Discord account is already linked to another CivShops account." }, 400);
+        const { data: before } = await admin.from("profiles").select("discord_id, welcome_dm_sent_at").eq("id", user.id).maybeSingle();
         const { error } = await admin.from("profiles").update({
           discord_id: d.discord_id,
           discord_username: d.discord_username,
           discord_linked_at: now,
         }).eq("id", user.id);
         if (error) return json({ error: error.message }, 400);
+        // First Discord link after signup. Accounts that already had Discord linked are left alone.
+        if (!before?.discord_id && !before?.welcome_dm_sent_at) {
+          const sent = await sendWelcomeDm(d.discord_id);
+          if (sent) {
+            await admin.from("profiles").update({ welcome_dm_sent_at: new Date().toISOString() }).eq("id", user.id);
+          }
+        }
         return json({ ok: true, provider: "discord", discord_username: d.discord_username });
       }
 
