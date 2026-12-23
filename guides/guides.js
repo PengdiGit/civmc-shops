@@ -481,11 +481,11 @@ const GUIDES = [
     body: `
       <p class="guide-lead">The <a href="../../wallet/">wallet</a> needs an account, with Discord and Minecraft linked. Logged out, the site asks you to log in. A head admin checks each deposit and withdrawal. You cannot hold order diamonds without this wallet.</p>
       ${shot("wallet.jpg", "Wallet locked until accounts are linked", "After login, the wallet stays locked until Discord and Minecraft are connected.")}
-      ${toc([["deposit", "Deposit"], ["balances", "Diamonds and credit"], ["withdraw", "Withdraw"], ["history", "History"]])}
+      ${toc([["deposit", "Deposit"], ["balances", "Diamonds and credit"], ["withdraw", "Withdraw"], ["transfer", "Transfer"], ["history", "History"]])}
       <h2 id="deposit">Deposit</h2>
       ${shot("verify.jpg", "CivShops verify page", "Connect Discord and Minecraft on Verify. The wallet unlocks after both are connected.")}
       ${steps([
-        "Press <b>Deposit money</b>.",
+        "Press <b>Deposit</b>.",
         "Enter the diamond amount. Decimals up to 2 places are fine.",
         "Press <b>Request deposit</b>.",
         "Send that many diamonds in Monument Bank to sort code <b>HS-1885</b>.",
@@ -494,7 +494,7 @@ const GUIDES = [
       ])}
       <p>The history can show a credited amount that differs from the request, if the payment that arrived was different. You can cancel a request while it is still waiting. Send the diamonds only after the request exists, and use the sort code shown on the wallet.</p>
       <h2 id="balances">Diamonds and credit</h2>
-      <p>Diamonds can be spent or withdrawn. Credit is used first on orders and cannot be withdrawn. The credit balance only appears when it is above zero. Free-diamond rewards are credit. See <a href="../free-diamonds/">Free diamonds</a>.</p>
+      <p>Diamonds can be spent, withdrawn, or transferred. Credit is used first on orders and cannot be withdrawn or transferred. The credit balance only appears when it is above zero. Free-diamond rewards are credit. See <a href="../free-diamonds/">Free diamonds</a>.</p>
       <p>Placing an order holds the diamonds from the wallet. If the order is refunded, the refund returns to the wallet.</p>
       <h2 id="withdraw">Withdraw</h2>
       ${shot("settings-lower.jpg", "Monument Bank sort code on Settings", "A sort code saved in Settings fills in when you withdraw.")}
@@ -504,6 +504,14 @@ const GUIDES = [
         "Enter your Monument Bank sort code. A sort code saved in Settings fills in here. If you have not saved one, type it each time.",
         "Press <b>Request withdrawal</b>.",
         "The diamonds are held until a head admin sends them and marks the withdrawal paid."
+      ])}
+      <h2 id="transfer">Transfer</h2>
+      <p>A transfer sends diamonds from your wallet to another CivShops user. It does not need a head admin check.</p>
+      ${steps([
+        "Press <b>Transfer</b>.",
+        "Enter the other player's CivShops username.",
+        "Enter the amount, up to your diamond balance. Decimals up to 2 places are fine. Credit cannot be transferred.",
+        "Press <b>Send diamonds</b>. The diamonds leave your wallet and arrive in theirs straight away."
       ])}
       <h2 id="history">History</h2>
       <p>Requests and history are on the same page. Statuses include Waiting, Credited, Paid, Rejected, and Cancelled. A staff note appears when a head admin leaves one. If a deposit stays waiting, the payment still needs a head admin check.</p>

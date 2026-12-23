@@ -74,8 +74,9 @@
         </div>
       </div>
       <div class="wallet-actions" id="wallet-actions">
-        <button type="button" class="primary" id="btn-deposit">Deposit money</button>
+        <button type="button" class="primary" id="btn-deposit">Deposit</button>
         <button type="button" id="btn-withdraw">Withdraw</button>
+        <button type="button" id="btn-transfer">Transfer</button>
       </div>
       <div class="wallet-form" id="deposit-form" hidden>
         <div class="wallet-note" id="dep-steps">
@@ -96,6 +97,16 @@
         </label>
         <p class="meta" id="wd-hint">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
         <button type="button" class="primary" id="wd-go">Request withdrawal</button>
+      </div>
+      <div class="wallet-form" id="transfer-form" hidden>
+        <label>CivShops username
+          <input id="tf-user" type="text" maxlength="32" autocomplete="off" placeholder="username">
+        </label>
+        <label>Diamonds to send
+          <input id="tf-amount" type="number" min="1" step="0.01" inputmode="decimal">
+        </label>
+        <p class="meta" id="tf-hint">Diamonds move to that wallet straight away. Credit cannot be transferred.</p>
+        <button type="button" class="primary" id="tf-go">Send diamonds</button>
       </div>
     </div>
 
@@ -140,6 +151,7 @@
     const kind = h.kind || "";
     if (kind === "deposit") return "Deposit";
     if (kind === "withdraw") return h.direction === "out" ? "Withdrawal" : "Withdrawal returned";
+    if (kind === "transfer") return h.direction === "out" ? "Transfer sent" : "Transfer received";
     if (kind === "test") return "Test funds";
     if (kind === "escrow") return "Delivery payment";
     if (kind === "payout") return "Delivery payout";
@@ -181,6 +193,8 @@
       : "Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal.";
     const hint = document.getElementById("wd-hint");
     if (hint) hint.innerHTML = `You can withdraw up to ${esc(String(diamonds))} diamonds.${hasCredit ? " Credit cannot be withdrawn." : ""} Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
+    const transferHint = document.getElementById("tf-hint");
+    if (transferHint) transferHint.textContent = `You can send up to ${diamonds} diamonds.${hasCredit ? " Credit cannot be transferred." : ""} Diamonds move to that wallet straight away.`;
     const reqs = data.requests || [];
     document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
       const pending = r.status === "pending";
@@ -308,15 +322,40 @@
     const n = Number(document.getElementById("dep-amount").value);
     document.getElementById("dep-n").textContent = walletAmountOk(n) ? walletAmountText(n) + " diamonds" : "the diamonds";
   });
+  function showWalletForm(which) {
+    document.getElementById("deposit-form").hidden = which !== "deposit";
+    document.getElementById("withdraw-form").hidden = which !== "withdraw";
+    document.getElementById("transfer-form").hidden = which !== "transfer";
+  }
   document.getElementById("btn-deposit").onclick = () => {
-    document.getElementById("deposit-form").hidden = false;
-    document.getElementById("withdraw-form").hidden = true;
+    showWalletForm("deposit");
     document.getElementById("dep-amount").focus();
   };
   document.getElementById("btn-withdraw").onclick = () => {
-    document.getElementById("withdraw-form").hidden = false;
-    document.getElementById("deposit-form").hidden = true;
+    showWalletForm("withdraw");
     document.getElementById("wd-amount").focus();
+  };
+  document.getElementById("btn-transfer").onclick = () => {
+    showWalletForm("transfer");
+    document.getElementById("tf-user").focus();
+  };
+  document.getElementById("tf-go").onclick = async () => {
+    const username = document.getElementById("tf-user").value.trim();
+    const amount = Number(document.getElementById("tf-amount").value);
+    if (!username) {
+      setMsg(msg, "Enter a CivShops username.", "err");
+      document.getElementById("tf-user").focus();
+      return;
+    }
+    if (!walletAmountOk(amount)) {
+      setMsg(msg, "Enter a diamond amount from 1 to 100000, with up to 2 decimal places.", "err");
+      return;
+    }
+    const r = await callFn("deliveries", { action: "wallet_transfer", username, amount });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, `Sent ${walletAmountText(amount)} diamonds to ${r.data.username || username}.`, "ok");
+    document.getElementById("tf-amount").value = "";
+    await refresh();
   };
   document.getElementById("dep-go").onclick = async () => {
     const amount = Number(document.getElementById("dep-amount").value);
