@@ -418,8 +418,11 @@ const WALLET_SORT_CODE = "HS-1885";
 
 function walletAmount(raw: unknown) {
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1 || n > 100000) throw new Error("Enter a whole number of diamonds (1 to 100000).");
-  return n;
+  const cents = Math.round(n * 100);
+  if (!Number.isFinite(n) || n < 1 || n > 100000 || Math.abs(n * 100 - cents) > 1e-6) {
+    throw new Error("Enter a diamond amount from 1 to 100000, with up to 2 decimal places.");
+  }
+  return cents / 100;
 }
 
 async function newWalletReference(admin: Admin) {
