@@ -1381,8 +1381,7 @@ Deno.serve(async (req) => {
       if (!me.is_head) return json({ error: "Head admin only." }, 403);
       const { data: accounts } = await admin
         .from("monument_accounts")
-        .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system")
-        .order("label");
+        .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system");
       const ownerIds = [...new Set((accounts || []).map((a) => a.owner_profile_id).filter(Boolean))];
       const names: Record<string, string> = {};
       if (ownerIds.length) {
@@ -1449,7 +1448,11 @@ Deno.serve(async (req) => {
           label: a.owner_profile_id ? (names[a.owner_profile_id] || a.label) : a.label,
           balance: a.balance_diamonds,
           system: !!a.is_system,
-        })),
+        })).sort((a, b) => {
+          const diff = (Number(b.balance) || 0) - (Number(a.balance) || 0);
+          if (diff) return diff;
+          return String(a.label || "").localeCompare(String(b.label || ""));
+        }),
         transactions: (txs || []).map((tx) => ({
           id: tx.id,
           created_at: tx.created_at,
