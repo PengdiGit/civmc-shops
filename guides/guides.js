@@ -44,7 +44,7 @@ function guideTone(group) {
   return GUIDE_TONES[group] || "green";
 }
 function shot(file, alt, caption) {
-  return `<figure class="guide-shot"><img src="../img/${file}" alt="${alt}"><figcaption>${caption}</figcaption></figure>`;
+  return `<figure class="guide-shot"><img src="../img/${file}?v=2" alt="${alt}"><figcaption>${caption}</figcaption></figure>`;
 }
 function extShot(src, alt, caption) {
   return `<figure class="guide-shot"><img src="${src}" alt="${alt}"><figcaption>${caption}</figcaption></figure>`;
@@ -79,6 +79,7 @@ const GUIDES = [
       <p>Favourites, reports, comments, reviews, the wallet, shops, and ordering ask you to log in first.</p>
       <h2 id="needs-account">What needs an account</h2>
       <p>Create an account, then connect Discord and Minecraft. Until both are connected you can browse, favourite, and report. Shops, comments, reviews, the wallet, and ordering unlock after that.</p>
+      ${shot("verify.jpg", "CivShops verify page", "Connect Discord and save your Minecraft name before the wallet and ordering unlock.")}
       <div class="guide-note">The wallet page asks you to log in. After you log in, it still asks you to link Discord and Minecraft before you can deposit, withdraw, or pay for an order. You cannot order delivery without that account and wallet.</div>
       <h2 id="first-hour">A first hour on the site</h2>
       ${steps([
@@ -122,6 +123,7 @@ const GUIDES = [
       <p>You are logged in as soon as the account is created. Until Discord and Minecraft are connected, you can browse, favourite shops, and report a shop or listing. You cannot use the wallet, place an order, comment, review, or open a shop yet.</p>
       <p>The site shows a banner asking you to connect those accounts. That banner stays until both are linked.</p>
       <h2 id="next">Next step</h2>
+      ${shot("verify.jpg", "CivShops verify page", "After sign up, connect Discord and save your Minecraft Java username.")}
       <p>Open <a href="../verify/">Connect Discord and Minecraft</a>. If you already have an account, use <a href="../../login/">Log in</a> instead. If you forget the password later, see <a href="../password/">Log in and reset a password</a>.</p>`
   },
   {
@@ -184,6 +186,7 @@ const GUIDES = [
       ])}
       <div class="guide-note">If Discord is not linked, the reset message cannot be sent. Connect Discord on the verify page, then try again. Check Discord DMs, including message requests, after you send the reset.</div>
       <h2 id="change">Change a password while logged in</h2>
+      ${shot("settings.jpg", "CivShops settings page", "Change password is on Settings. It saves with its own button.")}
       <p>Open <a href="../../settings/">Settings</a>, enter a new password of at least 8 characters, and press <b>Change password</b>. You do not need the old password on that form. After the change, use the new password on the website and in the mod.</p>`
   },
   {
@@ -213,6 +216,7 @@ const GUIDES = [
       ])}
       ${shot("search.jpg", "Search results for diamond", "An item search lists matching exchanges. After you search, sort changes to Best deal.")}
       <h2 id="results">Read a result</h2>
+      ${shot("shop.jpg", "A CivShops shop page", "Click a result to open the shop. The listing, rate, and stock are on that page.")}
       <p>Each result shows the exchange, the shop, the city, the coords, and the rate. Click a row to open the listing on the shop page. The link icon copies a share URL. The columns icon pins the listing to compare.</p>
       <p>The rate, such as 1 d/item, is diamonds per item for that exchange. Fair, High, and Low, when shown, compare that price with the market.</p>
       <h2 id="coords">Your coords</h2>
@@ -267,6 +271,7 @@ const GUIDES = [
         <li>Item search: Best deal, Newest, Closest, Enchants A-Z.</li>
         <li>Shop name search: Featured, A-Z, Closest.</li>
       </ul>
+      ${shot("search.jpg", "Search results for diamond", "After an item search, Sort can be Best deal, Newest, Closest, or Enchants A-Z.")}
       <p>Closest needs your coords. Enter X and Z on Find shops before you sort that way. A shared search link keeps the filters that were on when the link was copied.</p>`
   },
   {
@@ -297,6 +302,7 @@ const GUIDES = [
         <li>The x button clears the tray.</li>
       </ul>
       <h2 id="order">After you pick one</h2>
+      ${shot("shop.jpg", "A CivShops shop page", "Open the shop from the compare card, then add the listing to the basket.")}
       <p>Open the shop, press <b>Add to basket</b>, and set the quantity. Ordering needs an account, linked Discord and Minecraft, and diamonds in the wallet. See <a href="../ordering/">Order from the basket</a>.</p>`
   },
   {
@@ -318,6 +324,7 @@ const GUIDES = [
         <li><b>Reviews &amp; comments</b> jumps to the reviews and the comment thread.</li>
         <li>The star favourites the shop. The share icon copies the shop link. The flag reports it. Favouriting and reporting need a login.</li>
       </ul>
+      ${shot("reviews.jpg", "Reviews and comments on a shop page", "Reviews and comments sit under the listings. Reviews & comments jumps there.")}
       <h2 id="listings">Listings</h2>
       <p>Each row is one exchange, shown as buy → sell. The page hint says: click a row to focus it, the link icon copies that listing's URL, and out-of-stock rows stay visible but faded.</p>
       <ul>
@@ -371,6 +378,7 @@ const GUIDES = [
       ${shot("favourites.jpg", "CivShops favourites page", "Favourites holds starred shops and people you follow.")}
       ${toc([["star", "Star a shop"], ["follow", "Follow a person"], ["open", "Open the list later"], ["remove", "Remove one"]])}
       <h2 id="star">Star a shop</h2>
+      ${shot("shop.jpg", "A CivShops shop page", "The star in the shop header favourites the shop.")}
       ${steps([
         "Log in.",
         "Open the shop, or find it in search.",
@@ -379,6 +387,7 @@ const GUIDES = [
       ])}
       <p>The starred shop appears under <b>Shops</b>. The card shows the shop the same way the directory does, so you can open it again without searching. You can star your own shop too.</p>
       <h2 id="follow">Follow a person</h2>
+      ${shot("profile-follow.jpg", "A CivShops profile with a Follow button", "Follow is on the other person's profile. Your follow list stays on Favourites.")}
       <p>Open their profile and follow them. They appear under <b>People you follow</b>. Follower counts on a profile are public. Your own follow list stays on Favourites. Following is a shortcut back to that person. It is not a public friend list.</p>
       <h2 id="open">Open the list later</h2>
       <p>Favourites is in the sidebar after you log in, and the Favourites button on Find shops opens the same page. If the list is empty, the page offers a button back to the shop directory.</p>
@@ -404,6 +413,7 @@ const GUIDES = [
         <li>Know the city and mailbox where you want the order dropped.</li>
       </ul>
       <h2 id="add">Add items</h2>
+      ${shot("shop.jpg", "Listings on a CivShops shop page", "Open the shop and find the listing. Add to basket appears on an orderable listing after Discord and Minecraft are linked.")}
       ${steps([
         "Open a shop and find the listing.",
         "Press <b>Add to basket</b> and set the quantity.",
@@ -412,6 +422,7 @@ const GUIDES = [
       ])}
       <p>Out-of-stock listings cannot fill an order. If a shop has sold out since you added it, remove that line or lower the quantity before checkout.</p>
       <h2 id="checkout">Checkout</h2>
+      ${shot("settings-lower.jpg", "Default delivery drop-off on Settings", "A default drop-off saved in Settings fills in at checkout. You can still change it in the basket.")}
       ${steps([
         "Open the basket.",
         "Enter the drop-off city. A default drop-off saved in Settings fills in here.",
@@ -445,6 +456,7 @@ const GUIDES = [
         <li>The mailbox you chose at checkout. That is where a store order is delivered.</li>
         <li>A way to check the site or Discord. Job changes show in Notifications, and Discord can ping you too.</li>
       </ul>
+      ${shot("notifications.jpg", "CivShops notifications page", "Delivery updates also land in Notifications. Open a note to jump back to the job.")}
       <h2 id="stages">Stages</h2>
       <ul>
         <li><b>Waiting for a courier</b> means nobody has claimed a courier job yet.</li>
@@ -471,6 +483,7 @@ const GUIDES = [
       ${shot("wallet.jpg", "Wallet locked until accounts are linked", "After login, the wallet stays locked until Discord and Minecraft are connected.")}
       ${toc([["deposit", "Deposit"], ["balances", "Diamonds and credit"], ["withdraw", "Withdraw"], ["history", "History"]])}
       <h2 id="deposit">Deposit</h2>
+      ${shot("verify.jpg", "CivShops verify page", "Connect Discord and Minecraft on Verify. The wallet unlocks after both are connected.")}
       ${steps([
         "Press <b>Deposit money</b>.",
         "Enter a whole number of diamonds.",
@@ -484,6 +497,7 @@ const GUIDES = [
       <p>Diamonds can be spent or withdrawn. Credit is used first on orders and cannot be withdrawn. The credit balance only appears when it is above zero. Free-diamond rewards are credit. See <a href="../free-diamonds/">Free diamonds</a>.</p>
       <p>Placing an order holds the diamonds from the wallet. If the order is refunded, the refund returns to the wallet.</p>
       <h2 id="withdraw">Withdraw</h2>
+      ${shot("settings-lower.jpg", "Monument Bank sort code on Settings", "A sort code saved in Settings fills in when you withdraw.")}
       ${steps([
         "Press <b>Withdraw</b>.",
         "Enter the amount, up to your diamond balance. Credit cannot be withdrawn.",
@@ -513,6 +527,7 @@ const GUIDES = [
         <li>Linking Discord and Minecraft is itself one of the tasks.</li>
       </ul>
       <h2 id="tasks">The tasks</h2>
+      ${shot("verify.jpg", "CivShops verify page", "Linking Discord and Minecraft is the first promo task.")}
       <p>The wallet page lists each task, whether it is done, and any progress:</p>
       <ul>
         <li>Link Discord and Minecraft: 3 diamonds. See <a href="../verify/">Connect Discord and Minecraft</a>.</li>
@@ -538,12 +553,14 @@ const GUIDES = [
       ${shot("courier-apply.jpg", "Apply to be a courier tab", "Deliveries points you to the Discord thread and the invite.")}
       ${toc([["before", "Before you apply"], ["apply", "Apply"], ["after", "After you are a courier"]])}
       <h2 id="before">Before you apply</h2>
+      ${shot("verify.jpg", "CivShops verify page", "Link the same Discord you will apply with, and save your Minecraft name.")}
       ${steps([
         "Create a CivShops account.",
         "Connect Discord and Minecraft. The Discord you apply with must be the Discord linked to that CivShops account.",
         "Install the CivShops mod. You will need it to claim and finish jobs. See <a href=\"../mod/\">Install the CivShops mod</a>.",
         "Join CivMC with the mod logged in, so you already know the mod works before the first job."
       ])}
+      ${shot("mod.jpg", "CivShops mod download page", "Download the jar for your Minecraft version before the first job.")}
       <h2 id="apply">Apply</h2>
       ${steps([
         "Join the Discord with the Discord button, or this invite: <a href=\"https://discord.com/invite/cNHvQb567c\">https://discord.com/invite/cNHvQb567c</a>.",
@@ -575,6 +592,7 @@ const GUIDES = [
         "Log in to the mod with the same CivShops account, and join CivMC with the mod running.",
         "For a store order, bring enough diamonds to buy the goods. The Pay amount on the job is what you receive when you finish. On a store order, that Pay includes reimbursement for the goods, after the 5% PFA order cut."
       ])}
+      ${shot("mod.jpg", "CivShops mod download page", "Claim and finish need the mod running. Pick the jar for the Minecraft version you launch.")}
       <h2 id="claim">Find and claim a job</h2>
       ${steps([
         "Open <a href=\"../../deliveries/\">Deliveries</a> and sign in.",
@@ -649,6 +667,7 @@ const GUIDES = [
         "Press <b>Save delivery settings</b>."
       ])}
       <h2 id="order">When an order comes in</h2>
+      ${shot("deliveries.jpg", "CivShops deliveries page", "Open the assigned job on Deliveries. Shop owners who deliver their own orders also get the Courier board.")}
       <ul>
         <li>You get a Discord ping that you are the courier.</li>
         <li>The job is assigned to you as soon as the order is placed. Another courier cannot claim it.</li>
@@ -657,6 +676,7 @@ const GUIDES = [
       </ul>
       <p>Shop delivery does not use the courier 30-minute pickup race. You have the finish window to collect the order and deliver it. The buyer sees the quote as shop owner delivery when the order meets your minimum.</p>
       <h2 id="finish">Finish the delivery</h2>
+      ${shot("mod.jpg", "CivShops mod download page", "Finish stays locked while the mod is offline. Keep the matching jar running until the delivery is recorded.")}
       ${steps([
         "Keep the CivShops mod running and logged in.",
         "Collect the order from your shop. Get within 150 blocks. The site marks the pickup when you enter that range.",
@@ -706,7 +726,7 @@ const GUIDES = [
     cover: "dashboard.jpg",
     body: `
       <p class="guide-lead">On <a href="../../dashboard/">My shops</a>, open your shop. Each listing is one exchange: what you buy, then what you sell.</p>
-      ${shot("dashboard.jpg", "My shops page", "Open a shop from My shops to add listings, groups, and stock.")}
+      ${shot("dashboard.jpg", "My shops page", "Open My shops to add a shop, then add its listings, groups, and stock.")}
       ${toc([["add", "Add a listing"], ["prices", "Alternate prices"], ["groups", "Groups"], ["stock", "Stock"], ["coords", "Listing coords"]])}
       <h2 id="add">Add a listing</h2>
       ${steps([
@@ -726,6 +746,7 @@ const GUIDES = [
         "A group can have its own icon. You can rename a group or clear the icon."
       ])}
       <p>Groups are only a layout. They do not change the price or the stock. Buyers use the group list on the shop page to jump to a section.</p>
+      ${shot("shop.jpg", "Groups and listings on a shop page", "Buyers see the groups on the left and each exchange, rate, and stock on the listing.")}
       <h2 id="stock">Stock</h2>
       <p>Edit stock on the listing when you restock or sell out. Blank stock means unlimited. Buyers see out-of-stock rows faded, and they can hide them with In stock only. An order needs the stock to cover the quantity.</p>
       <p>If <b>Auto stock updates</b> is on, the mod updates stock for your shops when you are near them. Auto stock needs the shop X and Z. The setting applies to every shop you own.</p>
@@ -741,7 +762,7 @@ const GUIDES = [
     cover: "import.jpg",
     body: `
       <p class="guide-lead">Import creates the shop and the listings in one go. Discord and Minecraft must be connected. On <a href="../../dashboard/">My shops</a>, the import panel is below Shop settings. It opens <a href="../../import/">Import a shop</a>, which has the Gemini skill and the example file.</p>
-      ${shot("import.jpg", "Import a shop page", "Open the skill, give it your store info, then upload or paste the JSON.")}
+      ${shot("dashboard.jpg", "Import from a file on My shops", "On My shops, Import from file sits below Shop settings.")}
       ${toc([["before", "Before you start"], ["file", "Make the file"], ["upload", "Upload it"], ["after", "After the import"]])}
       <h2 id="before">Before you start</h2>
       <ul>
@@ -751,6 +772,7 @@ const GUIDES = [
         <li>Decide the buy and sell side of each exchange before you paste the list, so the skill has a clear price for each row.</li>
       </ul>
       <h2 id="file">Make the file</h2>
+      ${shot("import.jpg", "Import a shop page", "Open the skill, give it your store info, then upload or paste the JSON.")}
       ${steps([
         "Press <b>Open the Gemini skill</b>. Add the CivShops Store Importer skill.",
         "Paste everything you have: Discord ad, price list, coordinates, directions.",
@@ -779,6 +801,7 @@ const GUIDES = [
       ${shot("settings.jpg", "Owner alerts on the settings page", "Settings turns owner alerts on or off. Ignore snoozes one alert for 7 days.")}
       ${toc([["see", "Where alerts show"], ["toggle", "Turn alerts on or off"], ["ignore", "Ignore an alert"], ["fix", "What to do with an alert"]])}
       <h2 id="see">Where alerts show</h2>
+      ${shot("dashboard.jpg", "My shops page", "Owner alerts appear at the top of My shops when a listing needs attention.")}
       <p>Open My shops while logged in as the owner. Alerts sit above the shop list when something needs attention. A stale listing has not been updated in a while. A price alert means the listing is far above the market rate. A restock alert means stock is low or empty.</p>
       <h2 id="toggle">Turn alerts on or off</h2>
       ${steps([
@@ -845,6 +868,7 @@ const GUIDES = [
       <h2 id="promo">Free diamonds</h2>
       <p>The free-diamond task asks you to download the mod and scan 10 shops. The wallet page shows how many scans are counted. Each accepted scan adds to that count. See <a href="../free-diamonds/">Free diamonds</a>.</p>
       <h2 id="miss">If a scan does not count</h2>
+      ${shot("mod.jpg", "CivShops mod download page", "The scan needs the mod running and logged in, using the jar for your Minecraft version.")}
       <ul>
         <li>The mod must be running, and you must be logged in with the Minecraft name saved on the CivShops account.</li>
         <li>The exchange chat has to include the trade. Donations and exchanges with no output are ignored.</li>
@@ -903,10 +927,12 @@ const GUIDES = [
       </ul>
       <p>The verified tag is the public badge. It is separate from connecting Discord and Minecraft. A head admin adds the badge.</p>
       <h2 id="edit">Edit it</h2>
+      ${shot("profile-edit.jpg", "CivShops profile editor", "The pencil opens the editor for bio, pronouns, and timezone.")}
       <p>You can set a picture, timezone, pronouns, and bio. Colour and format codes work in the bio. The pencil button on your own profile opens the editor. Other players see the saved profile. They do not see your settings, wallet, or favourites.</p>
       <h2 id="shops">Shops and reviews</h2>
       <p>The profile lists the shops that account owns. Open a shop from there. <b>Reviews written</b> shows reviews that person left on other shops. The rating on the profile is the rating of their shops.</p>
       <h2 id="follow">Follow</h2>
+      ${shot("profile-follow.jpg", "Follow button on a CivShops profile", "Other players use Follow on your profile. The follower count is public.")}
       <p>Other players can follow you. The follower count is public. Your own follow list stays on <a href="../../favourites/">Favourites</a>. Use the flag on a profile to report the person if the problem is the player rather than a shop.</p>`
   },
   {
@@ -925,6 +951,7 @@ const GUIDES = [
       <h2 id="password">Password</h2>
       <p>Enter a new password of at least 8 characters and press <b>Change password</b>. Use the new password on the website and in the mod. If you cannot log in at all, use <a href="../password/">Log in and reset a password</a>.</p>
       <h2 id="sort">Monument Bank sort code</h2>
+      ${shot("settings-lower.jpg", "Lower half of CivShops settings", "Sort code, default drop-off, owner alerts, and account deletion are further down Settings.")}
       <p>This is optional. Saved here, it fills in when you withdraw. You can also type a sort code on the wallet page. Use your own sort code, the one a head admin should send diamonds to.</p>
       <h2 id="drop">Default delivery drop-off</h2>
       <p>This autofills checkout. Pick a city. If that city has a registered drop-off P.O., choose it. Otherwise enter mailbox coords. You can still change the drop-off in the basket before you place an order.</p>
@@ -961,6 +988,7 @@ const GUIDES = [
       </ul>
       <p>Open the note when you need the job page or the wallet. The inbox is the site record. It does not replace checking the mailbox after a delivery is marked finished.</p>
       <h2 id="discord">Discord pings</h2>
+      ${shot("verify.jpg", "CivShops verify page", "Connect Discord on Verify if you want order, delivery, and wallet pings there.")}
       <p>Some of the same events also go to Discord, if Discord is linked. Password reset goes to Discord as well. Connect Discord on the verify page if you want those pings. See <a href="../verify/">Connect Discord and Minecraft</a>.</p>
       <p>If a delivery note opens the wrong place, go to <a href="../../deliveries/">Deliveries</a> and open the job from My deliveries. If a wallet note is about a waiting deposit, the diamonds appear only after a head admin credits that deposit.</p>`
   },
@@ -988,6 +1016,7 @@ const GUIDES = [
         <li><a href="../notifications/">Notifications</a> is the bell in the top bar.</li>
         <li><a href="../favourites/">Favourites and follows</a> is your private list of starred shops and people you follow.</li>
       </ul>
+      ${shot("notifications.jpg", "CivShops notifications page", "The bell opens Notifications. The badge is the unread count.")}
       ${shot("profile.jpg", "A CivShops profile", "Your name in the sidebar opens the public profile.")}
       <h2 id="money">Wallet and orders</h2>
       <p><a href="../wallet/">Wallet</a> is where diamonds are deposited, spent, and withdrawn. <a href="../ordering/">Order from the basket</a> uses that wallet. <a href="../free-diamonds/">Free diamonds</a> lists the promo tasks for newer accounts.</p>
@@ -1176,7 +1205,7 @@ function guideCardHtml(guide, showGroup) {
         <strong>${esc(guide.title)}</strong>
         <span class="guide-card-blurb">${esc(guide.blurb)}</span>
       </span>
-      <img class="guide-card-cover" src="img/${esc(guide.cover)}" alt="">
+      <img class="guide-card-cover" src="img/${esc(guide.cover)}?v=2" alt="">
     </a>`;
 }
 
