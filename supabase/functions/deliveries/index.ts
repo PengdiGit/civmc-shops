@@ -418,6 +418,73 @@ function walletWho(p: { username?: string | null; mc_username?: string | null; d
   return `${site}\nMinecraft: ${mc}\nDiscord: ${dc}`;
 }
 
+/** DM one head admin and return the message ids so a button can be updated later. */
+async function discordDmPayload(
+  discordId: string,
+  content: string,
+  components?: unknown[]
+): Promise<{ channel_id: string; message_id: string } | null> {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token || !discordId) return null;
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ recipient_id: discordId }),
+    });
+    if (!dm.ok) {
+      console.warn("DM channel open failed", discordId, await dm.text());
+      return null;
+    }
+    const ch = await dm.json();
+    const payload: Record<string, unknown> = { content: content.slice(0, 1900) };
+    if (components?.length) payload.components = components;
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!msg.ok) {
+      console.warn("DM send failed", discordId, await msg.text());
+      return null;
+    }
+    const sent = await msg.json();
+    return { channel_id: String(ch.id), message_id: String(sent.id) };
+  } catch (e) {
+    console.warn("DM exception", discordId, e);
+    return null;
+  }
+}
+
+async function dmHeadsCancelReview(cancelId: string, content: string) {
+  const sent: Array<{ channel_id: string; message_id: string }> = [];
+  const components = [
+    {
+      type: 1,
+      components: [
+        {
+          type: 2,
+          style: 4,
+          label: "Lower rating",
+          custom_id: `courier_rating:${cancelId}`,
+        },
+      ],
+    },
+  ];
+  for (const staff of STAFF_DISCORD_ALERTS) {
+    const row = await discordDmPayload(staff.discordId, content, components);
+    if (row) sent.push(row);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return sent;
+}
+
 /** DM the head admins only. No channel ping. Does not hold up the player's request. */
 function dmHeads(title: string, body: string) {
   const run = (async () => {
@@ -2071,7 +2138,7 @@ Deno.serve(async (req) => {
         .eq("courier_id", me.id)
         .maybeSingle();
       if (banned) {
-        return json({ error: "You can’t reclaim this job (missed pickup window earlier)." }, 403);
+        return json({ error: "You can’t reclaim this job." }, 403);
       }
       const now = new Date();
       const finishH = d.self_delivery
@@ -2329,6 +2396,99 @@ Deno.serve(async (req) => {
         `Update stock on CivShops or reply in Discord if you can fill it.`;
       await notifyUser(admin, String(shop.owner_id), "Bulk order request", bodyDm, { dm: true });
       return json({ ok: true });
+    }
+
+    if (action === "courier_cancel") {
+      const id = String(body.delivery_id || "");
+      const reason = String(body.reason || "").trim();
+      const note = String(body.note || "").trim().slice(0, 500);
+      if (reason !== "no_items" && reason !== "other") {
+        return json({ error: "Choose a cancel reason: no items at pickup, or other." }, 400);
+      }
+      if (reason === "other" && note.length < 3) {
+        return json({ error: "Say why you are cancelling." }, 400);
+      }
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.courier_id !== me.id) return json({ error: "Only the courier on this job can cancel it." }, 403);
+      if (!["CLAIMED", "IN_TRANSIT"].includes(String(d.status))) {
+        return json({ error: "You can only cancel a job you are doing." }, 400);
+      }
+      const claimedAt = d.claimed_at ? new Date(String(d.claimed_at)) : null;
+      const late = !claimedAt || Date.now() - claimedAt.getTime() > 15 * 60_000;
+      const now = new Date().toISOString();
+      const { data: released, error: relErr } = await admin
+        .from("deliveries")
+        .update({
+          status: "OPEN_FOR_CLAIM",
+          courier_id: null,
+          claimed_at: null,
+          started_at: null,
+          pickup_arrived_at: null,
+          dropoff_arrived_at: null,
+          sla_start_deadline: null,
+          sla_finish_deadline: null,
+          last_courier_x: null,
+          last_courier_y: null,
+          last_courier_z: null,
+          last_courier_at: null,
+          discord_notified_at: null,
+          updated_at: now,
+        })
+        .eq("id", id)
+        .eq("courier_id", me.id)
+        .in("status", ["CLAIMED", "IN_TRANSIT"])
+        .select("*")
+        .maybeSingle();
+      if (relErr) return json({ error: relErr.message }, 400);
+      if (!released) return json({ error: "That job is no longer yours to cancel." }, 400);
+      await admin.from("delivery_reclaim_bans").upsert({
+        delivery_id: id,
+        courier_id: me.id,
+        reason: reason === "no_items" ? "Cancelled: no items at pickup" : `Cancelled: ${note}`,
+      });
+      const { data: cancelRow, error: cancelErr } = await admin
+        .from("courier_job_cancels")
+        .insert({
+          delivery_id: id,
+          courier_id: me.id,
+          reason,
+          note: reason === "other" ? note : null,
+          claimed_at: d.claimed_at,
+          late,
+        })
+        .select("id")
+        .single();
+      if (cancelErr) return json({ error: cancelErr.message }, 400);
+      await notifyUsersOnce(
+        admin,
+        [d.sender_id, d.receiver_id],
+        "Courier cancelled",
+        `The courier cancelled job ${id}. It is open for another courier.`
+      );
+      await notifyOpenJob(admin, { ...released, status: "OPEN_FOR_CLAIM", courier_id: null, discord_notified_at: null });
+      if (late && reason === "other") {
+        const { data: rated } = await admin.from("profiles").select("courier_rating").eq("id", me.id).maybeSingle();
+        const rating = rated?.courier_rating == null ? 5 : Number(rated.courier_rating);
+        const reasonLabel = "Other";
+        const content =
+          `**Courier cancelled a job**\n` +
+          `${walletWho(me)}\n` +
+          `Job: ${id}\n` +
+          `Items: ${d.items_summary || "—"}\n` +
+          `Pickup (${d.pickup_x}, ${d.pickup_y}, ${d.pickup_z}) → Drop-off (${d.dropoff_x}, ${d.dropoff_y}, ${d.dropoff_z})\n` +
+          `Claimed: ${d.claimed_at || "unknown"}\n` +
+          `Cancelled more than 15 minutes after claim.\n` +
+          `Reason: ${reasonLabel}\n` +
+          `Note: ${note}\n` +
+          `Courier rating: ${rating} / 5\n` +
+          `Open job: ${siteBase()}/deliveries/?job=${id}`;
+        const sent = await dmHeadsCancelReview(String(cancelRow.id), content);
+        if (sent.length) {
+          await admin.from("courier_job_cancels").update({ dm_messages: sent }).eq("id", cancelRow.id);
+        }
+      }
+      return json({ delivery: released });
     }
 
     if (action === "cancel") {
