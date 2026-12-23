@@ -39,7 +39,7 @@ const WELCOME_DM = (discordId: string) =>
     "",
     "# Next steps",
     "",
-    "We highly suggest downloading and using the **CivShops Mod** as it allows for you to quickly access everything in-game, set waypoints, etc.",
+    "We highly suggest downloading and using the **CivShops Mod** as it allows for you to quickly access everything in-game, set waypoints, etc. Download at https://civshops.pengworld.net/mod/",
     "",
     "We also highly suggest joining our discord for updates, notifications and other opportunities.",
     "",
