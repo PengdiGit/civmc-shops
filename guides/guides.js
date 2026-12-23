@@ -871,7 +871,7 @@ const GUIDES = [
         <li>If nothing matches, CivShops creates an unknown listing. Unknown listings are not fully confirmed. They are deleted after 7 days with no update.</li>
         <li>A shop owner can replace an unknown listing by adding the real listing on My shops.</li>
       </ul>
-      <p>Buyers can hide unknown listings with <b>Exclude unknown listings</b> in Filters. The market can include them, and those listings may skew the rate.</p>
+      <p>Buyers can hide unknown listings with <b>Exclude unknown listings</b> in Filters. The market includes them by default, and those listings may skew the rate.</p>
       <h2 id="own">Your own shops</h2>
       <p>Auto stock updates, on My shops, let the mod update stock for your own shops when you are near them and use the exchange. The shop needs X and Z saved. The setting applies to every shop you own.</p>
       <h2 id="promo">Free diamonds</h2>
@@ -913,7 +913,7 @@ const GUIDES = [
       <h2 id="item">Open an item</h2>
       <p>Open an item to see what shops are selling it for and what shops are buying it for, plus the usual range and the shop count. Open a shop from that page if you want the listing. The same market is in the mod.</p>
       <h2 id="unknown">Unknown listings</h2>
-      <p>You can include unknown listings on the market page. Those listings came from a scan and were never claimed by the owner. They may skew the rate. Leave them out if you want prices only from shops that listed the item themselves.</p>`
+      <p>The market includes unknown listings by default. Those listings came from a scan and were never claimed by the owner. They may skew the rate. Open Filters and check <b>Exclude unknown listings</b> if you want prices only from shops that listed the item themselves.</p>`
   },
   {
     slug: "profile",

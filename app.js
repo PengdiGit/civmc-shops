@@ -4057,16 +4057,20 @@ const MARKET_FILTERS_KEY = "civmc_market_filters";
 function loadMarketFilterPrefs() {
   try {
     const o = JSON.parse(localStorage.getItem(MARKET_FILTERS_KEY) || "null");
-    if (!o || typeof o !== "object") return { includeUnknown: false };
-    return { includeUnknown: !!o.includeUnknown };
+    if (!o || typeof o !== "object") return { excludeUnknown: false };
+    if (typeof o.excludeUnknown === "boolean") return { excludeUnknown: o.excludeUnknown };
+    // Older saves used includeUnknown, and the old default was off.
+    return { excludeUnknown: false };
   } catch (e) {
-    return { includeUnknown: false };
+    return { excludeUnknown: false };
   }
 }
 function saveMarketFilterPrefs(p) {
   try {
+    const excludeUnknown = !!(p && p.excludeUnknown);
     localStorage.setItem(MARKET_FILTERS_KEY, JSON.stringify({
-      includeUnknown: !!(p && p.includeUnknown)
+      excludeUnknown,
+      includeUnknown: !excludeUnknown
     }));
   } catch (e) {}
 }
