@@ -7,7 +7,7 @@
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=63">
+<link rel="stylesheet" href="../style.css?v=64">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -19,6 +19,19 @@
   </header>
   <div id="verify"></div>
   <div id="owner-alerts" class="owner-alerts" hidden></div>
+
+  <section class="dash-import-card" id="import-shop-card" aria-labelledby="import-shop-title">
+    <div class="dash-import-copy">
+      <p class="dash-import-kicker">Create a shop and every listing at once</p>
+      <h2 id="import-shop-title">Import from a file</h2>
+      <p>Open the Gemini skill, paste your Discord ad or price list, then upload the file it gives you. You can also paste the JSON, or start from the example file.</p>
+    </div>
+    <div class="dash-import-actions">
+      <a class="dash-import-primary" id="import-shop-link" href="../import/">Import from file</a>
+      <a class="dash-import-secondary" href="https://gemini.google.com/customize/skills/d/1-X03r_hqs-L79W38kqcGQIEWFJQb_4jt?usp=sharing" target="_blank" rel="noopener" data-no-prefetch>Open the Gemini skill</a>
+      <a class="dash-import-secondary" href="../import/example.json" download="civshops-example-shop.json">Download an example file</a>
+    </div>
+  </section>
 
   <div class="panel" id="owner-global-prefs" style="margin:14px 0 18px" hidden>
     <h2 style="margin-top:0;font-size:1.15rem">Shop settings</h2>
@@ -72,7 +85,6 @@
 
   <div class="dash-new-shop-bar">
     <button type="button" class="dash-new-shop-toggle" id="toggle-new-shop" data-ico="plus">New shop</button>
-    <a class="small" id="import-shop-link" href="../import/" title="Upload a file made with the Gemini helper to create a shop and all its listings at once" style="margin-left:8px">Import from file</a>
   </div>
   <div class="dash-new-shop-wrap" id="newshop-wrap" hidden>
   <h2>New shop</h2>
@@ -260,8 +272,6 @@ function setNewShopOpen(open) {
   if (!wrap || !toggle) return;
   wrap.hidden = !open;
   toggle.hidden = open;
-  const impLink = document.getElementById("import-shop-link");
-  if (impLink) impLink.hidden = open;
   if (open) {
     const name = document.getElementById("s-name");
     if (name && !name.disabled) name.focus();
@@ -865,7 +875,7 @@ async function render(resetShop) {
   });
   paintOwnerAlerts(shopRows);
   if (!shopRows.length) {
-    box.innerHTML = emptyState("No shops yet. Press + New Shop to create one.");
+    box.innerHTML = emptyState('No shops yet. <a href="../import/">Import from a file</a> to create a shop and every listing at once, or press New shop.', "../import/", "Import from file");
     clearDashDirty();
     return;
   }
