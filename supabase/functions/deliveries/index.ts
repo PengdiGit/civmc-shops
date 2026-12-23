@@ -3340,7 +3340,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, auto_stock_all_shops: enabled });
     }
 
-    if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request") {
+    if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request" || action === "wallet_transfer") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use the wallet." }, 403);
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
       if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
@@ -3503,6 +3503,38 @@ Deno.serve(async (req) => {
         );
         await dmHeadTexts(`/transfer sort-code:${sort} amount:${amount} recurrence:One time message:CivShops Withdraw`);
         return json({ request: reqRow });
+      }
+
+      if (action === "wallet_transfer") {
+        const amount = walletAmount(body.amount);
+        const rawName = String(body.username || "").trim();
+        if (!rawName || rawName.length > 32) return json({ error: "Enter a CivShops username." }, 400);
+        const safeName = rawName.replace(/[%_\\]/g, "\\$&");
+        const { data: byName } = await admin.from("profiles").select("*").ilike("username", safeName).maybeSingle();
+        let target = byName as Profile | null;
+        if (!target) {
+          const { data: byMc } = await admin.from("profiles").select("*").ilike("mc_username", safeName).limit(2);
+          if ((byMc || []).length === 1) target = byMc![0] as Profile;
+        }
+        if (!target) return json({ error: "No CivShops user with that name." }, 404);
+        if (target.id === me.id) return json({ error: "You cannot transfer diamonds to yourself." }, 400);
+        if (target.timed_out) return json({ error: "That account cannot receive diamonds right now." }, 400);
+        const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+        const toAcc = await ensureMonumentAccount(admin, target, target.username || target.id);
+        const { data: txId, error } = await admin.rpc("wallet_user_transfer", {
+          p_from: fromAcc,
+          p_to: toAcc,
+          p_amount: amount,
+          p_memo: `Transfer from ${me.username || "player"} to ${target.username || rawName}`,
+        });
+        if (error) return json({ error: error.message }, 400);
+        await notifyUser(
+          admin,
+          target.id,
+          "Wallet transfer received",
+          `${me.username || "A player"} sent you ${amount} diamonds.`
+        );
+        return json({ ok: true, transaction_id: txId, username: target.username, amount });
       }
 
       if (action === "cancel_wallet_request") {
