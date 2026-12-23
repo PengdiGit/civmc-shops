@@ -4429,6 +4429,23 @@ a.guide-card span { color: var(--dim); font-size: .92rem; }
 .guide-article ol, .guide-article ul { padding-left: 1.2rem; }
 .guide-article li { margin: 0 0 6px; }
 .guide-article p { margin: 0 0 10px; }
+.guide-shot {
+  margin: 14px 0 16px;
+  padding: 0;
+}
+.guide-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.guide-shot figcaption {
+  margin-top: 6px;
+  color: var(--dim);
+  font-size: .86rem;
+}
 .guide-pager {
   display: flex;
   justify-content: space-between;
