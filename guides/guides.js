@@ -676,11 +676,11 @@ const GUIDES = [
     cover: "new-shop.jpg",
     body: `
       <p class="guide-lead">Connect Discord and Minecraft first. Then open <a href="../../dashboard/">My shops</a>. A shop is the page buyers open. Listings are added after the shop exists, unless you import the shop and listings together.</p>
-      ${shot("dashboard.jpg", "My shops page", "Import from a file is at the top. Shop settings and New shop are below.")}
+      ${shot("dashboard.jpg", "My shops page", "Shop settings are at the top. Import from a file sits below them, then New shop.")}
       ${toc([["ways", "Two ways to start"], ["form", "Fill in the shop"], ["after", "After the shop exists"]])}
       <h2 id="ways">Two ways to start</h2>
       <ul>
-        <li>To create the shop and every listing at once, use <a href="../import-a-shop/">Import a shop from a file</a>. The import panel is at the top of My shops.</li>
+        <li>To create the shop and every listing at once, use <a href="../import-a-shop/">Import a shop from a file</a>. The import panel is on My shops, below Shop settings.</li>
         <li>To create the shop by hand, press <b>New shop</b>.</li>
       </ul>
       ${shot("new-shop.jpg", "New shop form", "Set the search name, city, nation, and coords. A fancy name is optional.")}
@@ -741,7 +741,7 @@ const GUIDES = [
     icon: "file",
     cover: "import.jpg",
     body: `
-      <p class="guide-lead">Import creates the shop and the listings in one go. Discord and Minecraft must be connected. Start from the import panel on <a href="../../dashboard/">My shops</a>, or open <a href="../../import/">Import a shop</a>.</p>
+      <p class="guide-lead">Import creates the shop and the listings in one go. Discord and Minecraft must be connected. On <a href="../../dashboard/">My shops</a>, the import panel is below Shop settings. It opens <a href="../../import/">Import a shop</a>, which has the Gemini skill and the example file.</p>
       ${shot("import.jpg", "Import a shop page", "Open the skill, give it your store info, then upload or paste the JSON.")}
       ${toc([["before", "Before you start"], ["file", "Make the file"], ["upload", "Upload it"], ["after", "After the import"]])}
       <h2 id="before">Before you start</h2>
