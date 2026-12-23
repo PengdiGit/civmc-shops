@@ -418,7 +418,7 @@ function listingEmbed(listing: Record<string, unknown>, shop?: Record<string, un
     listing.group_name ? `Group: ${plainText(listing.group_name)}` : "",
   ].filter(Boolean);
   return civEmbed(
-    `${plainText(listing.sell_item) || "Listing"} · ${listing.id}`,
+    `${plainText(listing.sell_item) || "Listing"}`,
     `${tradeLine(listing)}\n${stockText(listing)} · ${plainText(shopRow.name) || "Shop"}${shopRow.city ? ` · ${plainText(shopRow.city)}` : ""}${extras.length ? `\n${extras.join("\n")}` : ""}\n[Open listing](${listingUrl(shopRow, listing.id)})`,
     listingUrl(shopRow, listing.id),
     [],
