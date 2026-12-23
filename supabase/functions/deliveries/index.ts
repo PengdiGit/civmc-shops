@@ -3038,7 +3038,7 @@ Deno.serve(async (req) => {
       if (action === "wallet_summary") {
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
         const [balRes, txRes, reqRes] = await Promise.all([
-          admin.from("monument_accounts").select("balance_diamonds").eq("id", acc).single(),
+          admin.from("monument_accounts").select("balance_diamonds, promo_diamonds").eq("id", acc).single(),
           admin
             .from("monument_transactions")
             .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at")
@@ -3066,8 +3066,12 @@ Deno.serve(async (req) => {
           .select("mb_sort_code")
           .eq("user_id", me.id)
           .maybeSingle();
+        const balance = Number(balRes.data?.balance_diamonds || 0);
+        const credit = Number(balRes.data?.promo_diamonds || 0);
         return json({
-          balance: Number(balRes.data?.balance_diamonds || 0),
+          balance,
+          promo_diamonds: credit,
+          withdrawable: round4(Math.max(0, balance - credit)),
           sort_code: WALLET_SORT_CODE,
           mb_sort_code: walletPrefs?.mb_sort_code || "",
           history,
@@ -3109,6 +3113,15 @@ Deno.serve(async (req) => {
         }
         if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort)) return json({ error: "Enter your Monument Bank sort code." }, 400);
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
+        const { data: walletBal } = await admin
+          .from("monument_accounts")
+          .select("balance_diamonds, promo_diamonds")
+          .eq("id", acc)
+          .single();
+        const withdrawable = round4(Math.max(0, Number(walletBal?.balance_diamonds || 0) - Number(walletBal?.promo_diamonds || 0)));
+        if (amount > withdrawable) {
+          return json({ error: `You can withdraw up to ${withdrawable} diamonds. Credit cannot be withdrawn.` }, 400);
+        }
         const escrow = await getEscrowAccount(admin);
         const reference = await newWalletReference(admin);
         const hold = await monumentTransfer(admin, {

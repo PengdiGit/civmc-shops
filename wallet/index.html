@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
 <link rel="stylesheet" href="../style.css?v=63">
 <style>
+  .wallet-totals { display:flex; gap:28px; flex-wrap:wrap; }
   .wallet-hero-bal {
     display:flex; align-items:center; gap:14px; margin-top:4px;
   }
@@ -45,7 +46,7 @@
   <header class="page-hero">
     <span class="page-eyebrow">Wallet</span>
     <h1>Wallet</h1>
-    <p class="sub">Diamonds here pay for deliveries. A head admin checks each deposit and withdrawal.</p>
+    <p class="sub">Credit pays for orders first and cannot be withdrawn. Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal.</p>
   </header>
   <div id="gate" class="panel" hidden>
     <p id="gate-text">Log in to use the wallet.</p>
@@ -53,9 +54,21 @@
   <div id="app" hidden>
     <div class="msg" id="msg"></div>
     <div class="panel" id="wallet-main">
-      <p class="meta" style="margin:0">Balance</p>
-      <div class="wallet-hero-bal">
-        <p class="wallet-balance" id="balance"><span class="wallet-skel">Loading…</span></p>
+      <div class="wallet-totals">
+        <div>
+          <p class="meta" style="margin:0">Diamonds</p>
+          <div class="wallet-hero-bal">
+            <p class="wallet-balance" id="balance"><span class="wallet-skel">Loading…</span></p>
+          </div>
+          <p class="meta" style="margin:4px 0 0">Can be withdrawn.</p>
+        </div>
+        <div>
+          <p class="meta" style="margin:0">Credit</p>
+          <div class="wallet-hero-bal">
+            <p class="wallet-balance" id="credit"><span class="wallet-skel">Loading…</span></p>
+          </div>
+          <p class="meta" style="margin:4px 0 0">Used first on orders. Cannot be withdrawn.</p>
+        </div>
       </div>
       <div class="wallet-actions" id="wallet-actions">
         <button type="button" class="primary" id="btn-deposit">Deposit money</button>
@@ -78,7 +91,7 @@
         <label>Your Monument Bank sort code
           <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
         </label>
-        <p class="meta">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
+        <p class="meta" id="wd-hint">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid. Credit cannot be withdrawn.</p>
         <button type="button" class="primary" id="wd-go">Request withdrawal</button>
       </div>
     </div>
@@ -128,12 +141,17 @@
     if (kind === "escrow") return "Delivery payment";
     if (kind === "payout") return "Delivery payout";
     if (kind === "refund") return "Delivery refund";
-    if (kind === "promo") return "Promo reward";
+    if (kind === "promo") return "Promo credit";
     return h.memo || "Wallet";
   }
 
   function paint(data) {
-    document.getElementById("balance").innerHTML = dia(data.balance || 0);
+    const credit = Number(data.promo_diamonds || 0);
+    const diamonds = data.withdrawable != null ? Number(data.withdrawable) : Math.max(0, Number(data.balance || 0) - credit);
+    document.getElementById("balance").innerHTML = dia(diamonds);
+    document.getElementById("credit").innerHTML = dia(credit);
+    const hint = document.getElementById("wd-hint");
+    if (hint) hint.innerHTML = `You can withdraw up to ${esc(String(diamonds))} diamonds. Credit cannot be withdrawn. Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
     const reqs = data.requests || [];
     document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
       const pending = r.status === "pending";
@@ -212,8 +230,8 @@
     panel.hidden = false;
     const left = tasks.filter(t => !t.paid).length;
     document.getElementById("promo-note").textContent = left
-      ? "For accounts created from 23 December, through 15 January. Finished tasks pay into this wallet automatically."
-      : "Every promo task is paid. The diamonds are already in this wallet.";
+      ? "For accounts created from 23 December, through 15 January. Finished tasks add credit to this wallet. Credit is used first on orders and cannot be withdrawn."
+      : "Every promo task is paid. The credit is already in this wallet.";
     document.getElementById("promo-tasks").innerHTML = tasks.map(t => {
       const progress = t.goal != null ? ` · ${esc(String(t.progress || 0))}/${esc(String(t.goal))}` : "";
       const state = t.paid ? "Paid" : (t.done ? "Paying…" : "Not done");
