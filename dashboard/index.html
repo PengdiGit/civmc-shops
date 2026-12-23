@@ -7,7 +7,7 @@
 <title>My shops - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=63">
+<link rel="stylesheet" href="../style.css?v=64">
 </head>
 <body class="dash-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -70,9 +70,19 @@
     </div>
   </div>
 
+  <section class="dash-import-card" id="import-shop-card" aria-labelledby="import-shop-title">
+    <div class="dash-import-copy">
+      <p class="dash-import-kicker">Create a shop and every listing at once</p>
+      <h2 id="import-shop-title">Import from a file</h2>
+      <p>Paste your Discord ad or price list into the Gemini skill, then upload the file it gives you. The import page has the skill and an example file.</p>
+    </div>
+    <div class="dash-import-actions">
+      <a class="dash-import-primary" id="import-shop-link" href="../import/">Import from file</a>
+    </div>
+  </section>
+
   <div class="dash-new-shop-bar">
     <button type="button" class="dash-new-shop-toggle" id="toggle-new-shop" data-ico="plus">New shop</button>
-    <a class="small" id="import-shop-link" href="../import/" title="Upload a file made with the Gemini helper to create a shop and all its listings at once" style="margin-left:8px">Import from file</a>
   </div>
   <div class="dash-new-shop-wrap" id="newshop-wrap" hidden>
   <h2>New shop</h2>
@@ -124,7 +134,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=86"></script>
+<script src="../app.js?v=88"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -260,8 +270,6 @@ function setNewShopOpen(open) {
   if (!wrap || !toggle) return;
   wrap.hidden = !open;
   toggle.hidden = open;
-  const impLink = document.getElementById("import-shop-link");
-  if (impLink) impLink.hidden = open;
   if (open) {
     const name = document.getElementById("s-name");
     if (name && !name.disabled) name.focus();
@@ -865,7 +873,7 @@ async function render(resetShop) {
   });
   paintOwnerAlerts(shopRows);
   if (!shopRows.length) {
-    box.innerHTML = emptyState("No shops yet. Press + New Shop to create one.");
+    box.innerHTML = emptyState('No shops yet. <a href="../import/">Import from a file</a> to create a shop and every listing at once, or press New shop.', "../import/", "Import from file");
     clearDashDirty();
     return;
   }

@@ -52,7 +52,8 @@ const UI_ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   basket: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
   delivery: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
-  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>'
+  wallet: '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15v-5"/><path d="M18 12h4v4h-4a2 2 0 0 1 0-4z"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'
 };
 function uiIcon(name, size) {
   const body = UI_ICONS[name];
@@ -181,7 +182,7 @@ function pickTimeoutDuration(opts) {
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
-  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod"
+  "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod", "guides"
 ]);
 const LEGACY_PAGE = {
   "index.html": "home",
@@ -563,7 +564,10 @@ function saveNavHint(uid, del, unread, drawer) {
   ensureNavChrome();
   paintNavDrawer(hint && hint.drawer ? hint.drawer : (
     navDrawerLink(pageHref("login"), "Log in", "logIn") +
-    navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary")
+    navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary") +
+    navDrawerSep() +
+    navDrawerSection("Help") +
+    navDrawerLink(pageHref("guides"), "Guides", "book")
   ));
   wireNavMenu();
 })();
@@ -928,7 +932,7 @@ function itemText(amount, name, unit, big) {
 function diamondPayHtml(amount, opts) {
   const o = opts || {};
   const n = Number(amount);
-  const s = Number.isFinite(n) ? String(n) : String(amount ?? "");
+  const s = Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(amount ?? "");
   const strong = o.strong ? "strong" : "span";
   const cls = o.big ? "dia-ico dia-ico-lg" : "dia-ico";
   return `<span class="dia-pay"><img class="${cls}" src="${esc(itemImg("diamond"))}" alt="" onerror="this.remove()"><${strong}>${esc(s)}d</${strong}></span>`;
@@ -1120,9 +1124,10 @@ function marketEnchantModesForItem(itemName) {
       ...swordMax, { name: "knockback", level: 2 }
     ], noMend));
   } else if (kind === "pickaxe") {
+    // Max tool book = Eff V + Unb III + Silk|Fortune (no Mending; silk/fortune exclusive).
     const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
-    modes.push(makeEnchantMode("silk", "Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
-    modes.push(makeEnchantMode("fortune", "Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
+    modes.push(makeEnchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
+    modes.push(makeEnchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
     const debris = [{ name: "efficiency", level: 3 }, { name: "unbreaking", level: 3 }];
     modes.push(makeEnchantMode("debris", "Debris miner", debris, [...noMend, "fortune", "silk touch"]));
     modes.push(makeEnchantMode("debris_silk", "Debris + Silk", [...debris, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
@@ -1130,16 +1135,16 @@ function marketEnchantModesForItem(itemName) {
   } else if (kind === "shovel") {
     const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
     modes.push(makeEnchantMode("max", "Max (no silk/fortune)", tools, [...noMend, "silk touch", "fortune"]));
-    modes.push(makeEnchantMode("silk", "Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
-    modes.push(makeEnchantMode("fortune", "Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
+    modes.push(makeEnchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
+    modes.push(makeEnchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
   } else if (kind === "hoe") {
     modes.push(makeEnchantMode("fortune", "Max + Fortune", [
       { name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }, { name: "fortune", level: 3 }
     ], noMend));
   } else if (kind === "axe") {
     const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
-    modes.push(makeEnchantMode("silk", "Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
-    modes.push(makeEnchantMode("fortune", "Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
+    modes.push(makeEnchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
+    modes.push(makeEnchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
   } else if (kind === "bow") {
     modes.push(makeEnchantMode("max", "Max enchants", [
       { name: "power", level: 5 }, { name: "unbreaking", level: 3 },
@@ -1147,18 +1152,18 @@ function marketEnchantModesForItem(itemName) {
     ], noMend));
   } else if (kind === "crossbow") {
     const base = [{ name: "quick charge", level: 3 }, { name: "unbreaking", level: 3 }];
-    modes.push(makeEnchantMode("multishot", "Multishot", [...base, { name: "multishot", level: 1 }], [...noMend, "piercing"]));
-    modes.push(makeEnchantMode("piercing", "Piercing", [...base, { name: "piercing", level: 4 }], [...noMend, "multishot"]));
+    modes.push(makeEnchantMode("multishot", "Max + Multishot", [...base, { name: "multishot", level: 1 }], [...noMend, "piercing"]));
+    modes.push(makeEnchantMode("piercing", "Max + Piercing", [...base, { name: "piercing", level: 4 }], [...noMend, "multishot"]));
   } else if (kind === "trident") {
     const base = [{ name: "impaling", level: 5 }, { name: "unbreaking", level: 3 }];
-    modes.push(makeEnchantMode("loyalty", "Loyalty", [
+    modes.push(makeEnchantMode("loyalty", "Max + Loyalty", [
       ...base, { name: "loyalty", level: 3 }, { name: "channeling", level: 1 }
     ], [...noMend, "riptide"]));
-    modes.push(makeEnchantMode("riptide", "Riptide", [...base, { name: "riptide", level: 3 }], [...noMend, "loyalty", "channeling"]));
+    modes.push(makeEnchantMode("riptide", "Max + Riptide", [...base, { name: "riptide", level: 3 }], [...noMend, "loyalty", "channeling"]));
   } else if (kind === "mace") {
     const base = [{ name: "unbreaking", level: 3 }, { name: "wind burst", level: 3 }];
-    modes.push(makeEnchantMode("density", "Density", [...base, { name: "density", level: 5 }], [...noMend, "breach"]));
-    modes.push(makeEnchantMode("breach", "Breach", [...base, { name: "breach", level: 4 }], [...noMend, "density"]));
+    modes.push(makeEnchantMode("density", "Max + Density", [...base, { name: "density", level: 5 }], [...noMend, "breach"]));
+    modes.push(makeEnchantMode("breach", "Max + Breach", [...base, { name: "breach", level: 4 }], [...noMend, "density"]));
   } else if (kind === "elytra" || kind === "shield") {
     modes.push(makeEnchantMode("max", "Max enchants", [{ name: "unbreaking", level: 3 }], noMend));
   } else if (kind === "fishing_rod") {
@@ -2935,6 +2940,9 @@ async function renderNav() {
       }
     }
     drawer += navDrawerSep();
+    drawer += navDrawerSection("Help");
+    drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
+    drawer += navDrawerSep();
     if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head))) {
       drawer += navDrawerBtn("Switch account", "userPlus", "", "switch-account");
     }
@@ -2946,6 +2954,9 @@ async function renderNav() {
   } else {
     drawer += navDrawerLink(pageHref("login"), "Log in", "logIn");
     drawer += navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary");
+    drawer += navDrawerSep();
+    drawer += navDrawerSection("Help");
+    drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
   }
 
   if (USE_MOCK) {
@@ -3851,6 +3862,8 @@ async function openStoreDeliveryOrderModal(opts) {
           <p class="meta" style="margin:10px 0 0">Distance: ${esc(String(quote.blocks))} blocks</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Item cost: ${diamondPayHtml(quote.item_cost)}</p>
           <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Delivery: ${diamondPayHtml(deliveryAllIn)} <span class="meta">(incl. PFA · max 25◆)</span></p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut: ${diamondPayHtml(quote.pfa_fee || 0)}</p>
+          <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA order cut: ${diamondPayHtml(quote.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
           <p style="margin:10px 0 0;font-size:1.15rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(quote.total_charged, { strong: true })}</p>
           <p class="meta" style="margin:8px 0 0">Drop-off: ${esc(dropPayload.dropoff_city)}${dropPayload.dropoff_po_box_id ? "" : ` @ ${dropPayload.dropoff_x},${dropPayload.dropoff_y},${dropPayload.dropoff_z}`}</p>
           ${slaBlock}
@@ -4044,16 +4057,20 @@ const MARKET_FILTERS_KEY = "civmc_market_filters";
 function loadMarketFilterPrefs() {
   try {
     const o = JSON.parse(localStorage.getItem(MARKET_FILTERS_KEY) || "null");
-    if (!o || typeof o !== "object") return { includeUnknown: false };
-    return { includeUnknown: !!o.includeUnknown };
+    if (!o || typeof o !== "object") return { excludeUnknown: false };
+    if (typeof o.excludeUnknown === "boolean") return { excludeUnknown: o.excludeUnknown };
+    // Older saves used includeUnknown, and the old default was off.
+    return { excludeUnknown: false };
   } catch (e) {
-    return { includeUnknown: false };
+    return { excludeUnknown: false };
   }
 }
 function saveMarketFilterPrefs(p) {
   try {
+    const excludeUnknown = !!(p && p.excludeUnknown);
     localStorage.setItem(MARKET_FILTERS_KEY, JSON.stringify({
-      includeUnknown: !!(p && p.includeUnknown)
+      excludeUnknown,
+      includeUnknown: !excludeUnknown
     }));
   } catch (e) {}
 }

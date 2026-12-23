@@ -27,12 +27,13 @@
       <div class="msg" id="msg"></div>
       <button class="primary" type="submit">Log in</button>
     </form>
+    <p class="meta" style="margin-top:14px"><a id="forgot-link" href="../forgot/">Forgot password?</a></p>
   </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=86"></script>
+<script src="../app.js?v=88"></script>
 <script>
 if (location.search.includes("timedout")) {
   setMsg(document.getElementById("msg"), "You were logged out. If your account was timed out, ask a mod or admin.", "err");
@@ -43,6 +44,8 @@ if (location.search.includes("timedout")) {
   if (safe) {
     const a = document.getElementById("signup-link");
     if (a) a.href = "../signup/?next=" + encodeURIComponent(safe);
+    const forgot = document.getElementById("forgot-link");
+    if (forgot) forgot.href = "../forgot/?next=" + encodeURIComponent(safe);
   }
 })();
 const addingAccount = new URLSearchParams(location.search).get("add") === "1";

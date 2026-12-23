@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Reset your CivShops password with a Discord message.">
+<title>Forgot password - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=63">
+</head>
+<body class="auth-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <div class="auth-wrap">
+    <span class="page-eyebrow">Account</span>
+    <h1>Forgot password</h1>
+    <p class="sub">Enter your login username. If Discord is linked, we send a reset button to your DMs.</p>
+    <form class="stack" id="form">
+      <label for="u">Username</label>
+      <input id="u" type="text" autocomplete="username" required>
+      <div class="msg" id="msg"></div>
+      <button class="primary" type="submit">Send Discord reset</button>
+    </form>
+    <p class="meta" style="margin-top:14px"><a id="login-link" href="../login/">Back to log in</a></p>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=88"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const safe = safeAuthReturn(q.get("next") || q.get("return") || q.get("redirect"));
+  if (safe) {
+    const a = document.getElementById("login-link");
+    if (a) a.href = "../login/?next=" + encodeURIComponent(safe);
+  }
+})();
+
+document.getElementById("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = document.getElementById("msg");
+  const username = document.getElementById("u").value.trim().toLowerCase();
+  setMsg(msg, "Checking that account...");
+  const r = await callFn("password-reset", { username });
+  if (!r.ok) {
+    setMsg(msg, r.message, "err");
+    return;
+  }
+  setMsg(msg, (r.data && r.data.message) || "We sent a password reset to your Discord. Check your DMs, press Reset password, and type your new password.", "ok");
+});
+</script>
+</body>
+</html>

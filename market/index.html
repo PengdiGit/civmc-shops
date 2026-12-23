@@ -99,9 +99,9 @@
       <div class="filter-group">
         <span class="meta">Data sources</span>
         <div class="find-filter-toggles">
-          <label class="find-filter-check"><input type="checkbox" id="m-include-unknown"> include unknown listings (may skew data!)</label>
+          <label class="find-filter-check"><input type="checkbox" id="m-exclude-unknown"> Exclude unknown listings</label>
         </div>
-        <p class="meta" style="margin:8px 0 0">Off by default: rates use public shop listings only. Unknowns apply server-wide (not nation/city scoped). Daily history charts stay shop-only.</p>
+        <p class="meta" style="margin:8px 0 0">Unknown listings are included by default and may skew the rate. They apply server-wide, not to a nation or city. Daily history charts stay shop-only.</p>
       </div>
     </div>
     <div class="find-overlay-actions">
@@ -113,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=86"></script>
+<script src="../app.js?v=89"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -131,10 +131,10 @@ let allShops = [];
 let allListings = [];
 let allUnknown = [];
 let allProfiles = [];
-let includeUnknownMarket = false;
+let includeUnknownMarket = true;
 const marketFilterOverlay = document.getElementById("market-filter-overlay");
 const marketFilterBadge = document.getElementById("market-filter-badge");
-const mIncludeUnknown = document.getElementById("m-include-unknown");
+const mExcludeUnknown = document.getElementById("m-exclude-unknown");
 let enchantModeId = "plain"; // URL ?enchant=… for enchantable items
 let enchantModes = [];       // modes for selected item
 
@@ -201,7 +201,7 @@ function paintMarketScopeNote() {
   if (nation && (!city || !placeEquals(nation, city))) bits.push(nation);
   if (!bits.length) {
     note.textContent = "Unenchanted rates from all public shops server-wide"
-      + (includeUnknownMarket ? " (includes unknown listings)." : ".")
+      + (includeUnknownMarket ? ", including unknown listings." : ", shop listings only.")
       + " Pick a nation or city to see local market prices.";
     return;
   }
@@ -225,14 +225,21 @@ function syncMarketScopeUrl() {
   else u.searchParams.delete("nation");
   if (city) u.searchParams.set("city", city);
   else u.searchParams.delete("city");
-  if (selected && enchantModes.length && enchantModeId) u.searchParams.set("enchant", enchantModeId);
-  else if (!selected) u.searchParams.delete("enchant");
+  if (selected && enchantModes.length && enchantModeId) {
+    u.searchParams.set("enchant", enchantModeId);
+  } else if (!selected) u.searchParams.delete("enchant");
   if (selected) u.searchParams.set("item", selected);
   window.history.replaceState(null, "", u.pathname + u.search + u.hash);
 }
 
 function currentEnchantMode() {
   return enchantModes.find(m => m.id === enchantModeId) || enchantModes[0] || null;
+}
+
+/** First known mode from ?enchant=. Older multi-select links used commas. */
+function parseEnchantModeParam(raw) {
+  const ids = String(raw || "").split(",").map(s => s.trim()).filter(Boolean);
+  return ids.find(id => enchantModes.some(m => m.id === id)) || "plain";
 }
 
 /** Listings for the selected item that match the active enchant mode (and are live). */
@@ -255,11 +262,34 @@ function itemListingsForMode(item) {
   });
 }
 
+/** Unknown listings for one item. Place filters hide them, same as the market table. */
+function unknownListingsForItemMode(item) {
+  if (!includeUnknownMarket) return [];
+  const { nation, city } = marketPlaceFilter();
+  if (nation || city) return [];
+  const mode = enchantModes.length ? currentEnchantMode() : null;
+  return (allUnknown || []).map(mapUnknownListingForMarket).filter(l => {
+    if (!l || l.in_stock === false) return false;
+    if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return false;
+    if (l.sell_item !== item && l.want_item !== item) return false;
+    if (enchantModes.length) {
+      if (mode && !listingMatchesEnchantMode(l, mode)) return false;
+    } else if (String(l.enchants || "").trim()) {
+      return false;
+    }
+    return true;
+  });
+}
+
 /** Recompute sell/buy rates for one item under the active enchant mode. */
 function itemRatesForMode(item) {
   const filtered = itemListingsForMode(item);
-  // Caller already applied enchant mode (plain/max/silk/…); do not re-drop enchanted
-  const rows = computeMarketNow(filtered, allShops, allProfiles, marketPlaceFilter(), { unenchantedOnly: false, ...marketComputeOpts() });
+  // Unknowns must use the same item and enchant filter. Passing every unknown
+  // mixes Efficiency III picks into Max + Fortune rates.
+  const rows = computeMarketNow(filtered, allShops, allProfiles, marketPlaceFilter(), {
+    unenchantedOnly: false,
+    unknownListings: unknownListingsForItemMode(item)
+  });
   const out = { sell: null, buy: null };
   (rows || []).forEach(m => { if (m.item === item) out[m.side] = m; });
   return out;
@@ -279,9 +309,7 @@ function paintEnchantModes() {
   ).join("");
 }
 
-function enchantFindQuery() {
-  // Find page uses substring enchant filter; map modes to useful needles
-  const id = enchantModeId;
+function enchantFindQueryForId(id) {
   if (!id || id === "plain") return { enchant: "", hasEnchants: false };
   if (id === "silk" || id === "debris_silk") return { enchant: "silk touch", hasEnchants: true };
   if (id === "fortune" || id === "debris_fortune") return { enchant: "fortune", hasEnchants: true };
@@ -296,6 +324,14 @@ function enchantFindQuery() {
   return { enchant: "", hasEnchants: true };
 }
 
+function enchantFindQuery() {
+  // Find page uses substring enchant filter; map modes to useful needles.
+  // Unenchanted opens Find with unenchanted_only so enchanted listings stay hidden.
+  const id = enchantModeId;
+  if (!id || id === "plain") return { enchant: "", hasEnchants: false, unenchantedOnly: true };
+  return { ...enchantFindQueryForId(id), unenchantedOnly: false };
+}
+
 function findHref(mode, item) {
   const q = new URLSearchParams();
   q.set("mode", mode);
@@ -307,7 +343,7 @@ function findHref(mode, item) {
     const ef = enchantFindQuery();
     if (ef.enchant) q.set("enchant", ef.enchant);
     if (ef.hasEnchants) q.set("has_enchants", "1");
-    else if (enchantModeId === "plain") { /* unenchanted: Find has no "no enchants" flag */ }
+    if (ef.unenchantedOnly) q.set("unenchanted_only", "1");
   }
   return "../home/?" + q.toString();
 }
@@ -349,8 +385,8 @@ async function recompute() {
 }
 
 function updateMarketFilterChrome() {
-  if (mIncludeUnknown) mIncludeUnknown.checked = !!includeUnknownMarket;
-  const n = includeUnknownMarket ? 1 : 0;
+  if (mExcludeUnknown) mExcludeUnknown.checked = !includeUnknownMarket;
+  const n = includeUnknownMarket ? 0 : 1;
   if (marketFilterBadge) {
     marketFilterBadge.hidden = !n;
     marketFilterBadge.textContent = String(n);
@@ -388,7 +424,7 @@ async function loadUnknownListings() {
 
 async function load() {
   const prefs = loadMarketFilterPrefs();
-  includeUnknownMarket = !!prefs.includeUnknown;
+  includeUnknownMarket = !prefs.excludeUnknown;
   updateMarketFilterChrome();
   // One parallel wave: the core tables plus the crowd-scanned unknowns, sparkline and intel history.
   const unknownP = loadUnknownListings();
@@ -504,7 +540,10 @@ async function openItem(item, opts) {
   selected = item;
   enchantModes = typeof marketEnchantModesForItem === "function" ? marketEnchantModesForItem(item) : [];
   const prefer = (opts && opts.enchant) || new URLSearchParams(location.search).get("enchant") || "plain";
-  enchantModeId = enchantModes.some(m => m.id === prefer) ? prefer : (enchantModes[0] ? enchantModes[0].id : "plain");
+  enchantModeId = parseEnchantModeParam(prefer);
+  if (enchantModes.length && !enchantModes.some(m => m.id === enchantModeId)) {
+    enchantModeId = enchantModes[0].id;
+  }
   renderList();
   const d = document.getElementById("detail");
   d.hidden = false;
@@ -543,20 +582,22 @@ function stat(label, m, color) {
 function renderItemListings(item) {
   const box = document.getElementById("d-listings");
   if (!box) return;
-  const rows = itemListingsForMode(item);
+  const rows = itemListingsForMode(item).concat(unknownListingsForItemMode(item));
   if (!enchantModes.length) { box.hidden = true; box.innerHTML = ""; return; }
-  const mode = currentEnchantMode();
-  const label = mode ? mode.label : "";
-  // Compact rate chips: up to 12 live offers matching this enchant mode
+  const label = (currentEnchantMode() || {}).label || enchantModeId;
+  // Compact rate chips: up to 12 live offers matching the selected enchant mode
   const chips = rows.slice(0, 12).map(l => {
     const selling = l.sell_item === item;
     const rate = dealRate(l, !selling);
-    const shop = (allShops || []).find(s => String(s.id) === String(l.shop_id));
-    const shopName = shop ? shop.name : "Shop";
+    const unknown = String(l.shop_id || "").startsWith("unk:");
+    const shop = unknown ? null : (allShops || []).find(s => String(s.id) === String(l.shop_id));
+    const shopName = unknown ? "Unknown" : (shop ? shop.name : "Shop");
+    const unknownId = unknown ? String(l.shop_id).slice(4) : "";
+    const href = unknown ? ("../unknown/?id=" + encodeURIComponent(unknownId)) : (l.shops ? shopPath(l.shops) : pageHref("shops", { id: l.shop_id }));
     const side = selling ? "sells" : "buys";
     const ench = normalizeListingEnchants(l.enchants);
     const tip = [shopName, side, ench || "no enchants"].filter(Boolean).join(" · ");
-    return `<a class="chip" href="${l.shops ? shopPath(l.shops) : pageHref("shops", { id: l.shop_id })}" title="${esc(tip)}">${esc(shopName)} · ${rate != null ? fmtD(rate * k()) + " d" : "-"}</a>`;
+    return `<a class="chip" href="${href}" title="${esc(tip)}">${esc(shopName)} · ${rate != null ? fmtD(rate * k()) + " d" : "-"}</a>`;
   }).join("");
   box.hidden = false;
   box.innerHTML = `<div class="meta" style="margin:0 0 6px">${rows.length} listing${rows.length === 1 ? "" : "s"} · ${esc(label)}</div>
@@ -591,7 +632,7 @@ function renderDetail() {
     : "";
   const unkNote = includeUnknownMarket
     ? " Live table includes unknown listings; history chart is still shop listings only."
-    : "";
+    : " Live table uses shop listings only; history chart is still shop listings only.";
   document.getElementById("d-note").textContent = (days < 7
     ? `Only ${days} day${days === 1 ? "" : "s"} of history so far. The graph fills in as days pass.`
     : "Prices are saved once a day. Shops with odd prices are left out of both the line and the shading.") + scopeNote + enchNote + unkNote;
@@ -707,11 +748,11 @@ marketFilterOverlay.querySelectorAll("[data-close-market-filters]").forEach(el =
   el.addEventListener("click", () => closeMarketFilters());
 });
 document.getElementById("market-save-filter-defaults").onclick = () => {
-  saveMarketFilterPrefs({ includeUnknown: includeUnknownMarket });
+  saveMarketFilterPrefs({ excludeUnknown: !includeUnknownMarket });
   setMsg(msg, "Saved market filter default.", "ok");
 };
-mIncludeUnknown.addEventListener("change", async () => {
-  includeUnknownMarket = mIncludeUnknown.checked;
+mExcludeUnknown.addEventListener("change", async () => {
+  includeUnknownMarket = !mExcludeUnknown.checked;
   updateMarketFilterChrome();
   await loadUnknownListings();
   await recompute();

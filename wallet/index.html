@@ -35,6 +35,8 @@
   a.wallet-row:hover .wallet-title { text-decoration:underline; }
   .wallet-title { font-weight:650; }
   .wallet-amt { display:flex; align-items:center; gap:6px; font-weight:700; white-space:nowrap; }
+  .wallet-fees { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:4px; }
+  .wallet-fees img { width:14px; height:14px; }
   .wallet-amt img { width:18px; height:18px; image-rendering:pixelated; }
   .wallet-amt.in { color:var(--accent); }
   .wallet-queue-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
@@ -70,8 +72,9 @@
         </div>
       </div>
       <div class="wallet-actions" id="wallet-actions">
-        <button type="button" class="primary" id="btn-deposit">Deposit money</button>
+        <button type="button" class="primary" id="btn-deposit">Deposit</button>
         <button type="button" id="btn-withdraw">Withdraw</button>
+        <button type="button" id="btn-transfer">Transfer</button>
       </div>
       <div class="wallet-form" id="deposit-form" hidden>
         <div class="wallet-note" id="dep-steps">
@@ -79,13 +82,13 @@
           <p class="meta">A head admin checks the payment and adds the diamonds to your wallet shortly.</p>
         </div>
         <label style="margin-top:12px">Diamonds to deposit
-          <input id="dep-amount" type="number" min="1" step="1" inputmode="numeric">
+          <input id="dep-amount" type="number" min="1" step="0.01" inputmode="decimal">
         </label>
         <button type="button" class="primary" id="dep-go">Request deposit</button>
       </div>
       <div class="wallet-form" id="withdraw-form" hidden>
         <label>Diamonds to withdraw
-          <input id="wd-amount" type="number" min="1" step="1" inputmode="numeric">
+          <input id="wd-amount" type="number" min="1" step="0.01" inputmode="decimal">
         </label>
         <label>Your Monument Bank sort code
           <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
@@ -93,12 +96,22 @@
         <p class="meta" id="wd-hint">Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.</p>
         <button type="button" class="primary" id="wd-go">Request withdrawal</button>
       </div>
+      <div class="wallet-form" id="transfer-form" hidden>
+        <label>CivShops username
+          <input id="tf-user" type="text" maxlength="32" autocomplete="off" placeholder="username">
+        </label>
+        <label>Diamonds to send
+          <input id="tf-amount" type="number" min="1" step="0.01" inputmode="decimal">
+        </label>
+        <p class="meta" id="tf-hint">Diamonds move to that wallet straight away. Credit cannot be transferred.</p>
+        <button type="button" class="primary" id="tf-go">Send diamonds</button>
+      </div>
     </div>
 
     <div class="panel" id="promo-panel" hidden>
       <h2 style="margin-top:0;font-size:1.1rem">Free diamonds</h2>
       <p class="meta" id="promo-note" style="margin:0 0 10px">For accounts created from 23 December, through 15 January. Finished tasks pay into this wallet automatically.</p>
-      <p class="meta" style="margin:0 0 10px">Scan task: <a href="../mod/CivShops-1.1.4-1.21.11.jar" download>download CivShops mod 1.1.4</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+      <p class="meta" style="margin:0 0 10px">Scan task: <a href="../mod/CivShops-1.1.5-1.21.11.jar" download>download CivShops mod 1.1.5</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
       <div id="promo-tasks"></div>
     </div>
 
@@ -120,7 +133,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=86"></script>
+<script src="../app.js?v=88"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -136,12 +149,32 @@
     const kind = h.kind || "";
     if (kind === "deposit") return "Deposit";
     if (kind === "withdraw") return h.direction === "out" ? "Withdrawal" : "Withdrawal returned";
+    if (kind === "transfer") return h.direction === "out" ? "Transfer sent" : "Transfer received";
     if (kind === "test") return "Test funds";
     if (kind === "escrow") return "Delivery payment";
     if (kind === "payout") return "Delivery payout";
     if (kind === "refund") return "Delivery refund";
     if (kind === "promo") return "Promo credit";
+    if (kind === "pfa") {
+      const memo = String(h.memo || "");
+      if (memo.startsWith("PFA delivery cut")) return "PFA delivery cut";
+      if (memo.startsWith("PFA order cut")) return "PFA order cut";
+      return "PFA fee";
+    }
     return h.memo || "Wallet";
+  }
+
+  function feeAmount(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return "0";
+    return String(Math.round(v * 10000) / 10000);
+  }
+
+  function pfaFeeHtml(h) {
+    if (h.pfa_delivery_cut == null && h.pfa_order_cut == null) return "";
+    const goods = h.item_cost != null ? `Goods ${dia(feeAmount(h.item_cost))} · ` : "";
+    const delivery = h.delivery_fee != null ? `Delivery ${dia(feeAmount(h.delivery_fee))} · ` : "";
+    return `<div class="meta wallet-fees">${goods}${delivery}PFA delivery cut ${dia(feeAmount(h.pfa_delivery_cut))} · PFA order cut ${dia(feeAmount(h.pfa_order_cut))}</div>`;
   }
 
   function paint(data) {
@@ -158,6 +191,8 @@
       : "Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal.";
     const hint = document.getElementById("wd-hint");
     if (hint) hint.innerHTML = `You can withdraw up to ${esc(String(diamonds))} diamonds.${hasCredit ? " Credit cannot be withdrawn." : ""} Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
+    const transferHint = document.getElementById("tf-hint");
+    if (transferHint) transferHint.textContent = `You can send up to ${diamonds} diamonds.${hasCredit ? " Credit cannot be transferred." : ""} Diamonds move to that wallet straight away.`;
     const reqs = data.requests || [];
     document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
       const pending = r.status === "pending";
@@ -186,6 +221,7 @@
       const inner = `<div>
           <div class="wallet-title">${esc(historyTitle(h))}</div>
           <div class="meta">${esc(h.memo || "")}</div>
+          ${pfaFeeHtml(h)}
           <div class="meta">${esc(when(h.created_at))}</div>
         </div>
         <div class="wallet-amt ${h.direction}">${sign}${dia(h.amount)}</div>`;
@@ -254,7 +290,7 @@
   async function refresh() {
     const jobs = [];
     jobs.push(sb.rpc("promo_status"));
-    if (isLinked(me)) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
+    if (isLinked(me) || me.is_head || me.is_business || me.is_nation) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
     if (me && me.is_head) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
     const results = await Promise.all(jobs);
     const promo = results.find(r => r && r.data && Array.isArray(r.data.tasks));
@@ -271,22 +307,60 @@
     else if (queue && !queue.ok) setMsg(msg, queue.message, "err");
   }
 
+  function walletAmountOk(n) {
+    if (!Number.isFinite(n) || n < 1 || n > 100000) return false;
+    return Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+  }
+
+  function walletAmountText(n) {
+    return String(Math.round(n * 100) / 100);
+  }
+
   document.getElementById("dep-amount").addEventListener("input", () => {
     const n = Number(document.getElementById("dep-amount").value);
-    document.getElementById("dep-n").textContent = Number.isInteger(n) && n > 0 ? n + " diamonds" : "the diamonds";
+    document.getElementById("dep-n").textContent = walletAmountOk(n) ? walletAmountText(n) + " diamonds" : "the diamonds";
   });
+  function showWalletForm(which) {
+    document.getElementById("deposit-form").hidden = which !== "deposit";
+    document.getElementById("withdraw-form").hidden = which !== "withdraw";
+    document.getElementById("transfer-form").hidden = which !== "transfer";
+  }
   document.getElementById("btn-deposit").onclick = () => {
-    document.getElementById("deposit-form").hidden = false;
-    document.getElementById("withdraw-form").hidden = true;
+    showWalletForm("deposit");
     document.getElementById("dep-amount").focus();
   };
   document.getElementById("btn-withdraw").onclick = () => {
-    document.getElementById("withdraw-form").hidden = false;
-    document.getElementById("deposit-form").hidden = true;
+    showWalletForm("withdraw");
     document.getElementById("wd-amount").focus();
+  };
+  document.getElementById("btn-transfer").onclick = () => {
+    showWalletForm("transfer");
+    document.getElementById("tf-user").focus();
+  };
+  document.getElementById("tf-go").onclick = async () => {
+    const username = document.getElementById("tf-user").value.trim();
+    const amount = Number(document.getElementById("tf-amount").value);
+    if (!username) {
+      setMsg(msg, "Enter a CivShops username.", "err");
+      document.getElementById("tf-user").focus();
+      return;
+    }
+    if (!walletAmountOk(amount)) {
+      setMsg(msg, "Enter a diamond amount from 1 to 100000, with up to 2 decimal places.", "err");
+      return;
+    }
+    const r = await callFn("deliveries", { action: "wallet_transfer", username, amount });
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    setMsg(msg, `Sent ${walletAmountText(amount)} diamonds to ${r.data.username || username}.`, "ok");
+    document.getElementById("tf-amount").value = "";
+    await refresh();
   };
   document.getElementById("dep-go").onclick = async () => {
     const amount = Number(document.getElementById("dep-amount").value);
+    if (!walletAmountOk(amount)) {
+      setMsg(msg, "Enter a diamond amount from 1 to 100000, with up to 2 decimal places.", "err");
+      return;
+    }
     const r = await callFn("deliveries", { action: "deposit_request", amount });
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }
     setMsg(msg, "Deposit request saved. Send the diamonds, then wait for a head admin to credit them.", "ok");
@@ -294,6 +368,10 @@
   };
   document.getElementById("wd-go").onclick = async () => {
     const amount = Number(document.getElementById("wd-amount").value);
+    if (!walletAmountOk(amount)) {
+      setMsg(msg, "Enter a diamond amount from 1 to 100000, with up to 2 decimal places.", "err");
+      return;
+    }
     const sort_code = document.getElementById("wd-sort").value.trim().toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9-]{1,15}$/.test(sort_code)) {
       setMsg(msg, "Enter your Monument Bank sort code.", "err");
@@ -346,14 +424,15 @@
       return;
     }
     const linked = isLinked(me);
-    if (!linked && !me.is_head) {
+    const sharedWallet = !!(me.is_business || me.is_nation);
+    if (!linked && !me.is_head && !sharedWallet) {
       document.getElementById("gate").hidden = false;
       document.getElementById("gate-text").innerHTML = `Link your Discord and Minecraft accounts to use the wallet. <a href="${pageHref("verify")}">Verify account</a>`;
       if (typeof pageReady === "function") pageReady();
       return;
     }
     document.getElementById("app").hidden = false;
-    if (!linked) {
+    if (!linked && !sharedWallet) {
       document.getElementById("wallet-main").hidden = true;
       document.getElementById("requests-panel").hidden = true;
       document.getElementById("history-panel").hidden = true;

@@ -63,6 +63,8 @@ type Profile = {
   discord_username?: string | null;
   is_head?: boolean;
   is_admin?: boolean;
+  is_business?: boolean;
+  is_nation?: boolean;
   is_courier?: boolean;
   deliveries_beta?: boolean;
   monument_account_id?: string | null;
@@ -148,6 +150,13 @@ function assertOrderableListing(
   return null;
 }
 
+const PFA_ORDER_CUT_RATE = 0.05;
+const PFA_WALLET_USERNAME = "pfa";
+
+function pfaOrderCut(itemCost: number) {
+  return round4(Math.max(0, itemCost) * PFA_ORDER_CUT_RATE);
+}
+
 function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
   const { distance_pay: distancePay, delivery_fee: deliveryAllIn } = courierDeliveryFee(settings, blocks);
   const rate = Number(settings.pfa_fee_rate) || 0;
@@ -155,14 +164,16 @@ function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = 
   const pfaFee = round4(deliveryAllIn * rate);
   const courierDelivery = round4(Math.max(0, deliveryAllIn - pfaFee));
   const item = round4(itemCost);
+  const orderCut = pfaOrderCut(item);
   return {
     blocks,
     distance_pay: round4(distancePay),
-    // Courier receives delivery share (+ item reimbursement on network STORE_BUY).
-    courier_payout: round4(courierDelivery + (storeBuy ? item : 0)),
+    // Courier receives delivery share. Network STORE_BUY also reimburses goods, minus the order cut.
+    courier_payout: round4(courierDelivery + (storeBuy ? item - orderCut : 0)),
     item_cost: item,
     pfa_fee: pfaFee,
-    // Buyer pays items + all-in delivery (≤25◆). No second PFA add-on.
+    pfa_order_cut: orderCut,
+    // Buyer pays items + all-in delivery (≤25◆). The order cut comes out of the goods payment.
     total_charged: round4(item + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: deliveryAllIn,
@@ -201,6 +212,7 @@ function quoteOwnerDelivery(
     courier_payout: courierDelivery,
     item_cost: item,
     pfa_fee: pfaFee,
+    pfa_order_cut: pfaOrderCut(item),
     total_charged: round4(item + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: round4(deliveryAllIn),
@@ -271,6 +283,16 @@ function round4(n: number) {
 async function getSettings(admin: Admin): Promise<Settings> {
   const { data } = await admin.from("delivery_settings").select("*").eq("id", 1).single();
   return data as Settings;
+}
+
+async function getPfaWallet(admin: Admin) {
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("id, username, monument_account_id")
+    .eq("username", PFA_WALLET_USERNAME)
+    .maybeSingle();
+  if (!profile) throw new Error("PFA business account is missing.");
+  return ensureMonumentAccount(admin, profile as Profile, "PFA");
 }
 
 async function getEscrowAccount(admin: Admin) {
@@ -396,8 +418,11 @@ const WALLET_SORT_CODE = "HS-1885";
 
 function walletAmount(raw: unknown) {
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1 || n > 100000) throw new Error("Enter a whole number of diamonds (1 to 100000).");
-  return n;
+  const cents = Math.round(n * 100);
+  if (!Number.isFinite(n) || n < 1 || n > 100000 || Math.abs(n * 100 - cents) > 1e-6) {
+    throw new Error("Enter a diamond amount from 1 to 100000, with up to 2 decimal places.");
+  }
+  return cents / 100;
 }
 
 async function newWalletReference(admin: Admin) {
@@ -416,6 +441,73 @@ function walletWho(p: { username?: string | null; mc_username?: string | null; d
   const mc = p.mc_username || "not linked";
   const dc = p.discord_username || (p.discord_id ? String(p.discord_id) : "not linked");
   return `${site}\nMinecraft: ${mc}\nDiscord: ${dc}`;
+}
+
+/** DM one head admin and return the message ids so a button can be updated later. */
+async function discordDmPayload(
+  discordId: string,
+  content: string,
+  components?: unknown[]
+): Promise<{ channel_id: string; message_id: string } | null> {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN");
+  if (!token || !discordId) return null;
+  try {
+    const dm = await fetch("https://discord.com/api/v10/users/@me/channels", {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ recipient_id: discordId }),
+    });
+    if (!dm.ok) {
+      console.warn("DM channel open failed", discordId, await dm.text());
+      return null;
+    }
+    const ch = await dm.json();
+    const payload: Record<string, unknown> = { content: content.slice(0, 1900) };
+    if (components?.length) payload.components = components;
+    const msg = await fetch(`https://discord.com/api/v10/channels/${ch.id}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bot ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!msg.ok) {
+      console.warn("DM send failed", discordId, await msg.text());
+      return null;
+    }
+    const sent = await msg.json();
+    return { channel_id: String(ch.id), message_id: String(sent.id) };
+  } catch (e) {
+    console.warn("DM exception", discordId, e);
+    return null;
+  }
+}
+
+async function dmHeadsCancelReview(cancelId: string, content: string) {
+  const sent: Array<{ channel_id: string; message_id: string }> = [];
+  const components = [
+    {
+      type: 1,
+      components: [
+        {
+          type: 2,
+          style: 4,
+          label: "Lower rating",
+          custom_id: `courier_rating:${cancelId}`,
+        },
+      ],
+    },
+  ];
+  for (const staff of STAFF_DISCORD_ALERTS) {
+    const row = await discordDmPayload(staff.discordId, content, components);
+    if (row) sent.push(row);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return sent;
 }
 
 /** DM the head admins only. No channel ping. Does not hold up the player's request. */
@@ -1273,7 +1365,7 @@ Deno.serve(async (req) => {
   const { data: me } = await admin
     .from("profiles")
     .select(
-      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
+      "id, username, mc_username, mc_uuid, discord_id, discord_username, is_head, is_admin, is_business, is_nation, is_courier, deliveries_beta, monument_account_id, courier_strikes, timed_out, default_dropoff_city, default_dropoff_po_box_id, default_dropoff_label, default_dropoff_x, default_dropoff_y, default_dropoff_z, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct, auto_stock_all_shops, last_mod_heartbeat_at"
     )
     .eq("id", callerAuth.user.id)
     .single();
@@ -1288,6 +1380,121 @@ Deno.serve(async (req) => {
   const action = String(body.action || "");
 
   try {
+    if (action === "admin_money") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data: accounts } = await admin
+        .from("monument_accounts")
+        .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system");
+      const ownerIds = [...new Set((accounts || []).map((a) => a.owner_profile_id).filter(Boolean))];
+      const names: Record<string, string> = {};
+      if (ownerIds.length) {
+        const { data: people } = await admin.from("profiles").select("id, username").in("id", ownerIds);
+        for (const p of people || []) names[p.id] = p.username || p.id;
+      }
+      const accountById = new Map((accounts || []).map((a) => [a.id, a]));
+      const who = (accountId: string | null) => {
+        if (!accountId) return "—";
+        const acc = accountById.get(accountId);
+        if (!acc) return accountId;
+        if (acc.owner_profile_id && names[acc.owner_profile_id]) return names[acc.owner_profile_id];
+        return acc.label || acc.external_ref || accountId;
+      };
+
+      const { data: txs } = await admin
+        .from("monument_transactions")
+        .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at, promo_amount")
+        .order("created_at", { ascending: false })
+        .limit(300);
+
+      const { data: jobs } = await admin
+        .from("deliveries")
+        .select("id, type, status, sender_id, seller_id, courier_id, receiver_id, item_cost, fulfilled_item_cost, courier_payout, pfa_fee, pfa_order_cut, total_charged, self_delivery, created_at, delivered_at")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      const jobPeople = [...new Set((jobs || []).flatMap((j) => [j.sender_id, j.seller_id, j.courier_id, j.receiver_id]).filter(Boolean))];
+      if (jobPeople.length) {
+        const { data: people } = await admin.from("profiles").select("id, username").in("id", jobPeople);
+        for (const p of people || []) names[p.id] = p.username || p.id;
+      }
+
+      const paidByDelivery: Record<string, { courier: number; seller: number; pfa: number; refund: number }> = {};
+      const { data: jobTx } = await admin
+        .from("monument_transactions")
+        .select("delivery_id, amount, memo, kind")
+        .not("delivery_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      for (const tx of jobTx || []) {
+        const id = String(tx.delivery_id);
+        if (!paidByDelivery[id]) paidByDelivery[id] = { courier: 0, seller: 0, pfa: 0, refund: 0 };
+        const memo = String(tx.memo || "");
+        const amount = Number(tx.amount) || 0;
+        if (memo.startsWith("Courier payout")) paidByDelivery[id].courier += amount;
+        else if (memo.startsWith("Seller item payment")) paidByDelivery[id].seller += amount;
+        else if (memo.startsWith("PFA ")) paidByDelivery[id].pfa += amount;
+        else if (memo.startsWith("Refund") || memo.startsWith("Short-stock refund")) paidByDelivery[id].refund += amount;
+      }
+
+      let pfaBalance = 0;
+      try {
+        const pfaId = await getPfaWallet(admin);
+        const pfaAcc = (accounts || []).find((a) => a.id === pfaId) || (await admin.from("monument_accounts").select("balance_diamonds").eq("id", pfaId).maybeSingle()).data;
+        pfaBalance = Number(pfaAcc?.balance_diamonds) || 0;
+      } catch (_) {
+        pfaBalance = 0;
+      }
+
+      return json({
+        pfa_balance: pfaBalance,
+        accounts: (accounts || []).map((a) => ({
+          id: a.id,
+          label: a.owner_profile_id ? (names[a.owner_profile_id] || a.label) : a.label,
+          balance: a.balance_diamonds,
+          system: !!a.is_system,
+        })).sort((a, b) => {
+          const diff = (Number(b.balance) || 0) - (Number(a.balance) || 0);
+          if (diff) return diff;
+          return String(a.label || "").localeCompare(String(b.label || ""));
+        }),
+        transactions: (txs || []).map((tx) => ({
+          id: tx.id,
+          created_at: tx.created_at,
+          amount: tx.amount,
+          promo_amount: tx.promo_amount,
+          kind: tx.kind,
+          memo: tx.memo,
+          delivery_id: tx.delivery_id,
+          from: who(tx.from_account_id),
+          to: who(tx.to_account_id),
+        })),
+        orders: (jobs || []).map((j) => {
+          const paid = paidByDelivery[j.id] || { courier: 0, seller: 0, pfa: 0, refund: 0 };
+          return {
+            id: j.id,
+            type: j.type,
+            status: j.status,
+            created_at: j.created_at,
+            delivered_at: j.delivered_at,
+            buyer: j.sender_id ? names[j.sender_id] || j.sender_id : "—",
+            seller: j.seller_id ? names[j.seller_id] || j.seller_id : "—",
+            courier: j.courier_id ? names[j.courier_id] || j.courier_id : "—",
+            receiver: j.receiver_id ? names[j.receiver_id] || j.receiver_id : "—",
+            item_cost: j.item_cost,
+            fulfilled_item_cost: j.fulfilled_item_cost,
+            total_charged: j.total_charged,
+            courier_payout: j.courier_payout,
+            pfa_delivery_cut: j.pfa_fee,
+            pfa_order_cut: j.pfa_order_cut,
+            courier_received: round4(paid.courier),
+            seller_received: round4(paid.seller),
+            pfa_received: round4(paid.pfa),
+            refunded: round4(paid.refund),
+            self_delivery: !!j.self_delivery,
+          };
+        }),
+      });
+    }
+
     // Public-to-beta: list PO boxes / quote / settings can run for beta users
     if (action === "settings" || action === "delivery_capacity") {
       if (!canUseDeliveries(me) && !me.is_admin) return json({ error: "Log in to use deliveries." }, 403);
@@ -1415,6 +1622,7 @@ Deno.serve(async (req) => {
           item_cost: 0,
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
+          pfa_order_cut: q.pfa_order_cut,
           total_charged: q.total_charged,
           items_summary: String(body.items_summary || "").slice(0, 500) || null,
           expires_at: expires.toISOString(),
@@ -1574,6 +1782,7 @@ Deno.serve(async (req) => {
           item_cost: round4(itemCost),
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
+          pfa_order_cut: q.pfa_order_cut,
           total_charged: q.total_charged,
           order_quantity: orderQty,
           items_summary: itemsSummary.slice(0, 500),
@@ -1890,6 +2099,7 @@ Deno.serve(async (req) => {
           jobQuotes.reduce((s, j) => s + Number((j.quote as { courier_payout: number }).courier_payout), 0)
         ),
         pfa_fee: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_fee: number }).pfa_fee), 0)),
+        pfa_order_cut: round4(jobQuotes.reduce((s, j) => s + Number((j.quote as { pfa_order_cut?: number }).pfa_order_cut || 0), 0)),
         delivery_fee: round4(
           jobQuotes.reduce((s, j) => s + Number((j.quote as { delivery_fee?: number }).delivery_fee || 0), 0)
         ),
@@ -1917,6 +2127,7 @@ Deno.serve(async (req) => {
         const q = jq.quote as {
           courier_payout: number;
           pfa_fee: number;
+          pfa_order_cut?: number;
           total_charged: number;
           item_cost: number;
         };
@@ -1968,6 +2179,7 @@ Deno.serve(async (req) => {
             item_cost: round4(q.item_cost),
             courier_payout: q.courier_payout,
             pfa_fee: q.pfa_fee,
+            pfa_order_cut: round4(Number(q.pfa_order_cut) || 0),
             total_charged: q.total_charged,
             items_summary: jq.items_summary,
             expires_at: expires.toISOString(),
@@ -2071,7 +2283,7 @@ Deno.serve(async (req) => {
         .eq("courier_id", me.id)
         .maybeSingle();
       if (banned) {
-        return json({ error: "You can’t reclaim this job (missed pickup window earlier)." }, 403);
+        return json({ error: "You can’t reclaim this job." }, 403);
       }
       const now = new Date();
       const finishH = d.self_delivery
@@ -2193,13 +2405,16 @@ Deno.serve(async (req) => {
 
       // Network STORE_BUY: courier gets delivery fee + goods they actually bought.
       // Self-delivery / STORE_DROP: courier gets delivery fee only; seller gets goods.
+      // PFA keeps 5% of the goods payment. The buyer is not charged extra for that cut.
+      const orderCut = pfaOrderCut(fulfilledItemCost);
+      const goodsPaid = round4(Math.max(0, fulfilledItemCost - orderCut));
       const paySellerItems =
         d.seller_id &&
         fulfilledItemCost > 0 &&
         (d.type === "STORE_DROP" || (d.type === "STORE_BUY" && !!d.self_delivery));
       const courierDisburse = paySellerItems
         ? deliveryFee
-        : round4(deliveryFee + (d.type === "STORE_BUY" ? fulfilledItemCost : 0));
+        : round4(deliveryFee + (d.type === "STORE_BUY" ? goodsPaid : 0));
 
       if (courierDisburse > 0) {
         await monumentTransfer(admin, {
@@ -2215,13 +2430,15 @@ Deno.serve(async (req) => {
         const { data: seller } = await admin.from("profiles").select("*").eq("id", d.seller_id).single();
         if (seller) {
           const sellerAcc = await ensureMonumentAccount(admin, seller, seller.username || seller.id);
-          await monumentTransfer(admin, {
-            from: escrow.id,
-            to: sellerAcc,
-            amount: fulfilledItemCost,
-            memo: isPartial ? `Seller item payment (partial) ${id}` : `Seller item payment ${id}`,
-            deliveryId: id,
-          });
+          if (goodsPaid > 0) {
+            await monumentTransfer(admin, {
+              from: escrow.id,
+              to: sellerAcc,
+              amount: goodsPaid,
+              memo: isPartial ? `Seller item payment (partial) ${id}` : `Seller item payment ${id}`,
+              deliveryId: id,
+            });
+          }
         }
       }
 
@@ -2238,7 +2455,30 @@ Deno.serve(async (req) => {
           });
         }
       }
-      // PFA fee on the original charge remains in escrow (system keeps it)
+      const deliveryCut = round4(Number(d.pfa_fee) || 0);
+      if (deliveryCut > 0 || orderCut > 0) {
+        const pfaAcc = await getPfaWallet(admin);
+        if (deliveryCut > 0) {
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: pfaAcc,
+            amount: deliveryCut,
+            memo: `PFA delivery cut ${id}`,
+            deliveryId: id,
+            kind: "pfa",
+          });
+        }
+        if (orderCut > 0) {
+          await monumentTransfer(admin, {
+            from: escrow.id,
+            to: pfaAcc,
+            amount: orderCut,
+            memo: `PFA order cut ${id}`,
+            deliveryId: id,
+            kind: "pfa",
+          });
+        }
+      }
 
       const summaryNote = isPartial
         ? ` · short stock: goods ${fulfilledItemCost}d / ${itemCost}d (refund ${itemRefund}d)`
@@ -2249,6 +2489,7 @@ Deno.serve(async (req) => {
           status: "DELIVERED",
           delivered_at: new Date().toISOString(),
           fulfilled_item_cost: round4(fulfilledItemCost),
+          pfa_order_cut: orderCut,
           items_summary: d.items_summary
             ? String(d.items_summary).slice(0, 420) + summaryNote
             : summaryNote.trim() || null,
@@ -2329,6 +2570,99 @@ Deno.serve(async (req) => {
         `Update stock on CivShops or reply in Discord if you can fill it.`;
       await notifyUser(admin, String(shop.owner_id), "Bulk order request", bodyDm, { dm: true });
       return json({ ok: true });
+    }
+
+    if (action === "courier_cancel") {
+      const id = String(body.delivery_id || "");
+      const reason = String(body.reason || "").trim();
+      const note = String(body.note || "").trim().slice(0, 500);
+      if (reason !== "no_items" && reason !== "other") {
+        return json({ error: "Choose a cancel reason: no items at pickup, or other." }, 400);
+      }
+      if (reason === "other" && note.length < 3) {
+        return json({ error: "Say why you are cancelling." }, 400);
+      }
+      const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
+      if (error || !d) return json({ error: "Delivery not found." }, 404);
+      if (d.courier_id !== me.id) return json({ error: "Only the courier on this job can cancel it." }, 403);
+      if (!["CLAIMED", "IN_TRANSIT"].includes(String(d.status))) {
+        return json({ error: "You can only cancel a job you are doing." }, 400);
+      }
+      const claimedAt = d.claimed_at ? new Date(String(d.claimed_at)) : null;
+      const late = !claimedAt || Date.now() - claimedAt.getTime() > 15 * 60_000;
+      const now = new Date().toISOString();
+      const { data: released, error: relErr } = await admin
+        .from("deliveries")
+        .update({
+          status: "OPEN_FOR_CLAIM",
+          courier_id: null,
+          claimed_at: null,
+          started_at: null,
+          pickup_arrived_at: null,
+          dropoff_arrived_at: null,
+          sla_start_deadline: null,
+          sla_finish_deadline: null,
+          last_courier_x: null,
+          last_courier_y: null,
+          last_courier_z: null,
+          last_courier_at: null,
+          discord_notified_at: null,
+          updated_at: now,
+        })
+        .eq("id", id)
+        .eq("courier_id", me.id)
+        .in("status", ["CLAIMED", "IN_TRANSIT"])
+        .select("*")
+        .maybeSingle();
+      if (relErr) return json({ error: relErr.message }, 400);
+      if (!released) return json({ error: "That job is no longer yours to cancel." }, 400);
+      await admin.from("delivery_reclaim_bans").upsert({
+        delivery_id: id,
+        courier_id: me.id,
+        reason: reason === "no_items" ? "Cancelled: no items at pickup" : `Cancelled: ${note}`,
+      });
+      const { data: cancelRow, error: cancelErr } = await admin
+        .from("courier_job_cancels")
+        .insert({
+          delivery_id: id,
+          courier_id: me.id,
+          reason,
+          note: reason === "other" ? note : null,
+          claimed_at: d.claimed_at,
+          late,
+        })
+        .select("id")
+        .single();
+      if (cancelErr) return json({ error: cancelErr.message }, 400);
+      await notifyUsersOnce(
+        admin,
+        [d.sender_id, d.receiver_id],
+        "Courier cancelled",
+        `The courier cancelled job ${id}. It is open for another courier.`
+      );
+      await notifyOpenJob(admin, { ...released, status: "OPEN_FOR_CLAIM", courier_id: null, discord_notified_at: null });
+      if (late && reason === "other") {
+        const { data: rated } = await admin.from("profiles").select("courier_rating").eq("id", me.id).maybeSingle();
+        const rating = rated?.courier_rating == null ? 5 : Number(rated.courier_rating);
+        const reasonLabel = "Other";
+        const content =
+          `**Courier cancelled a job**\n` +
+          `${walletWho(me)}\n` +
+          `Job: ${id}\n` +
+          `Items: ${d.items_summary || "—"}\n` +
+          `Pickup (${d.pickup_x}, ${d.pickup_y}, ${d.pickup_z}) → Drop-off (${d.dropoff_x}, ${d.dropoff_y}, ${d.dropoff_z})\n` +
+          `Claimed: ${d.claimed_at || "unknown"}\n` +
+          `Cancelled more than 15 minutes after claim.\n` +
+          `Reason: ${reasonLabel}\n` +
+          `Note: ${note}\n` +
+          `Courier rating: ${rating} / 5\n` +
+          `Open job: ${siteBase()}/deliveries/?job=${id}`;
+        const sent = await dmHeadsCancelReview(String(cancelRow.id), content);
+        if (sent.length) {
+          await admin.from("courier_job_cancels").update({ dm_messages: sent }).eq("id", cancelRow.id);
+        }
+      }
+      return json({ delivery: released });
     }
 
     if (action === "cancel") {
@@ -2415,48 +2749,7 @@ Deno.serve(async (req) => {
     if (action === "apply_courier") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use deliveries." }, 403);
       if (me.is_courier) return json({ error: "You are already a courier." }, 400);
-      const reason = String(body.reason || "").trim();
-      const residence = String(body.residence || "").trim();
-      const otherInfo = String(body.other_info || "").trim();
-      // Back-compat: old clients sent `statement` only
-      const legacy = String(body.statement || "").trim();
-      if (!reason && legacy) {
-        // fall through with legacy as reason
-      } else if (!reason) {
-        return json({ error: "Why do you want to be a courier?" }, 400);
-      }
-      if (!residence && !legacy) {
-        return json({ error: "Where do you primarily reside?" }, 400);
-      }
-      const reasonFinal = (reason || legacy).slice(0, 2000);
-      const residenceFinal = residence.slice(0, 200);
-      const otherFinal = otherInfo.slice(0, 2000);
-      const statement = [
-        `Why: ${reasonFinal}`,
-        `Reside: ${residenceFinal || "(not given)"}`,
-        otherFinal ? `Other: ${otherFinal}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n")
-        .slice(0, 4000);
-      const { data, error } = await admin
-        .from("courier_applications")
-        .insert({
-          applicant_id: me.id,
-          statement,
-          reason: reasonFinal,
-          residence: residenceFinal || null,
-          other_info: otherFinal || null,
-        })
-        .select("*")
-        .single();
-      if (error) {
-        if (String(error.message).includes("courier_applications_one_pending")) {
-          return json({ error: "You already have a pending application." }, 400);
-        }
-        return json({ error: error.message }, 400);
-      }
-      return json({ application: data });
+      return json({ error: "Courier applications are done on the PFA Discord." }, 400);
     }
 
     if (action === "list_applications") {
@@ -2496,6 +2789,17 @@ Deno.serve(async (req) => {
         await notifyUser(admin, app.applicant_id, "Courier application denied", "You can apply again later.");
       }
       return json({ ok: true });
+    }
+
+    if (action === "list_couriers") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data, error } = await admin
+        .from("profiles")
+        .select("id, username, mc_username, discord_username, courier_rating, courier_strikes, timed_out")
+        .eq("is_courier", true)
+        .order("username", { ascending: true });
+      if (error) return json({ error: error.message }, 400);
+      return json({ couriers: data || [] });
     }
 
     if (action === "set_courier") {
@@ -3047,12 +3351,13 @@ Deno.serve(async (req) => {
       return json({ ok: true, auto_stock_all_shops: enabled });
     }
 
-    if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request") {
+    if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request" || action === "wallet_transfer") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use the wallet." }, 403);
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
       if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
       const linked = !!(me.discord_id && me.mc_uuid);
-      if (!staffOnly.has(action) && !linked) {
+      const sharedWallet = !!(me.is_business || me.is_nation);
+      if (!staffOnly.has(action) && !linked && !sharedWallet && !me.is_head) {
         return json({ error: "Link your Discord and Minecraft accounts to use the wallet." }, 403);
       }
 
@@ -3073,15 +3378,45 @@ Deno.serve(async (req) => {
             .order("created_at", { ascending: false })
             .limit(20),
         ]);
-        const history = (txRes.data || []).map((t) => ({
-          id: t.id,
-          amount: Number(t.amount),
-          direction: t.to_account_id === acc ? "in" : "out",
-          kind: t.kind,
-          memo: t.memo,
-          delivery_id: t.delivery_id,
-          created_at: t.created_at,
-        }));
+        const deliveryIds = [...new Set((txRes.data || []).map((t) => t.delivery_id).filter(Boolean))];
+        const feeByDelivery = new Map<string, {
+          item_cost: number;
+          delivery_fee: number;
+          pfa_delivery_cut: number;
+          pfa_order_cut: number;
+        }>();
+        if (deliveryIds.length) {
+          const { data: feeRows } = await admin
+            .from("deliveries")
+            .select("id, item_cost, fulfilled_item_cost, total_charged, pfa_fee, pfa_order_cut")
+            .in("id", deliveryIds);
+          for (const row of feeRows || []) {
+            const item = Number(row.fulfilled_item_cost ?? row.item_cost) || 0;
+            const charged = Number(row.total_charged) || 0;
+            feeByDelivery.set(String(row.id), {
+              item_cost: round4(item),
+              delivery_fee: round4(Math.max(0, charged - (Number(row.item_cost) || 0))),
+              pfa_delivery_cut: round4(Number(row.pfa_fee) || 0),
+              pfa_order_cut: round4(Number(row.pfa_order_cut) || 0),
+            });
+          }
+        }
+        const history = (txRes.data || []).map((t) => {
+          const fees = t.delivery_id ? feeByDelivery.get(String(t.delivery_id)) : null;
+          return {
+            id: t.id,
+            amount: Number(t.amount),
+            direction: t.to_account_id === acc ? "in" : "out",
+            kind: t.kind,
+            memo: t.memo,
+            delivery_id: t.delivery_id,
+            created_at: t.created_at,
+            item_cost: fees ? fees.item_cost : null,
+            delivery_fee: fees ? fees.delivery_fee : null,
+            pfa_delivery_cut: fees ? fees.pfa_delivery_cut : null,
+            pfa_order_cut: fees ? fees.pfa_order_cut : null,
+          };
+        });
         const { data: walletPrefs } = await admin
           .from("wallet_settings")
           .select("mb_sort_code")
@@ -3179,6 +3514,38 @@ Deno.serve(async (req) => {
         );
         await dmHeadTexts(`/transfer sort-code:${sort} amount:${amount} recurrence:One time message:CivShops Withdraw`);
         return json({ request: reqRow });
+      }
+
+      if (action === "wallet_transfer") {
+        const amount = walletAmount(body.amount);
+        const rawName = String(body.username || "").trim();
+        if (!rawName || rawName.length > 32) return json({ error: "Enter a CivShops username." }, 400);
+        const safeName = rawName.replace(/[%_\\]/g, "\\$&");
+        const { data: byName } = await admin.from("profiles").select("*").ilike("username", safeName).maybeSingle();
+        let target = byName as Profile | null;
+        if (!target) {
+          const { data: byMc } = await admin.from("profiles").select("*").ilike("mc_username", safeName).limit(2);
+          if ((byMc || []).length === 1) target = byMc![0] as Profile;
+        }
+        if (!target) return json({ error: "No CivShops user with that name." }, 404);
+        if (target.id === me.id) return json({ error: "You cannot transfer diamonds to yourself." }, 400);
+        if (target.timed_out) return json({ error: "That account cannot receive diamonds right now." }, 400);
+        const fromAcc = await ensureMonumentAccount(admin, me, me.username || me.id);
+        const toAcc = await ensureMonumentAccount(admin, target, target.username || target.id);
+        const { data: txId, error } = await admin.rpc("wallet_user_transfer", {
+          p_from: fromAcc,
+          p_to: toAcc,
+          p_amount: amount,
+          p_memo: `Transfer from ${me.username || "player"} to ${target.username || rawName}`,
+        });
+        if (error) return json({ error: error.message }, 400);
+        await notifyUser(
+          admin,
+          target.id,
+          "Wallet transfer received",
+          `${me.username || "A player"} sent you ${amount} diamonds.`
+        );
+        return json({ ok: true, transaction_id: txId, username: target.username, amount });
       }
 
       if (action === "cancel_wallet_request") {
