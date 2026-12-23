@@ -1496,7 +1496,11 @@ async function loadMoneyPage() {
     <td>${esc(tx.kind || "—")}</td>
     <td>${esc(tx.memo || "")}</td>
   </tr>`).join("") : `<tr><td colspan="6">No transactions yet.</td></tr>`;
-  const balances = data.accounts || [];
+  const balances = [...(data.accounts || [])].sort((a, b) => {
+    const diff = (Number(b.balance) || 0) - (Number(a.balance) || 0);
+    if (diff) return diff;
+    return String(a.label || "").localeCompare(String(b.label || ""));
+  });
   document.getElementById("money-balances").innerHTML = balances.length ? balances.map(a => `<tr>
     <td>${esc(a.label || "—")}${a.system ? " · system" : ""}</td>
     <td>${esc(moneyAmt(a.balance))}</td>
