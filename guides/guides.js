@@ -486,7 +486,7 @@ const GUIDES = [
       ${shot("verify.jpg", "CivShops verify page", "Connect Discord and Minecraft on Verify. The wallet unlocks after both are connected.")}
       ${steps([
         "Press <b>Deposit money</b>.",
-        "Enter a whole number of diamonds.",
+        "Enter the diamond amount. Decimals up to 2 places are fine.",
         "Press <b>Request deposit</b>.",
         "Send that many diamonds in Monument Bank to sort code <b>HS-1885</b>.",
         "Wait for a head admin to check the payment. The request stays waiting until then.",
@@ -500,7 +500,7 @@ const GUIDES = [
       ${shot("settings-lower.jpg", "Monument Bank sort code on Settings", "A sort code saved in Settings fills in when you withdraw.")}
       ${steps([
         "Press <b>Withdraw</b>.",
-        "Enter the amount, up to your diamond balance. Credit cannot be withdrawn.",
+        "Enter the amount, up to your diamond balance. Decimals up to 2 places are fine. Credit cannot be withdrawn.",
         "Enter your Monument Bank sort code. A sort code saved in Settings fills in here. If you have not saved one, type it each time.",
         "Press <b>Request withdrawal</b>.",
         "The diamonds are held until a head admin sends them and marks the withdrawal paid."
