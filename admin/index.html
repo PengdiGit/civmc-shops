@@ -7,7 +7,7 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=64">
+<link rel="stylesheet" href="../style.css?v=70">
 </head>
 <body class="admin-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -401,6 +401,32 @@
     </section>
   </div>
 
+  <section class="mod-section" id="analytics-wrap" data-admin-page="analytics" hidden>
+    <div class="mod-section-head">
+      <h2>Analytics</h2>
+    </div>
+    <p class="meta">Visits are page loads. A person counts as active when their page checked in during the last 5 minutes. Visit counts start when this tracking went live. Days are UTC.</p>
+    <div class="msg" id="analyticsmsg"></div>
+    <p style="margin:0 0 12px"><button type="button" class="small" id="analytics-refresh">Refresh</button></p>
+    <div class="admin-money-grid" id="analytics-summary"></div>
+    <h3>On the site now</h3>
+    <div class="bulk-table-wrap">
+      <table class="admin-money-table">
+        <thead><tr><th>Who</th><th>Page</th><th>Last seen</th></tr></thead>
+        <tbody id="analytics-here"></tbody>
+      </table>
+    </div>
+    <h3>Visits by day</h3>
+    <div id="analytics-days"></div>
+    <h3>Top pages, last 7 days</h3>
+    <div class="bulk-table-wrap">
+      <table class="admin-money-table">
+        <thead><tr><th>Page</th><th>Visits</th><th>Visitors</th></tr></thead>
+        <tbody id="analytics-pages"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="mod-section" id="money-wrap" data-admin-page="money" hidden>
     <div class="mod-section-head">
       <h2>Money</h2>
@@ -460,7 +486,7 @@
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=88"></script>
+<script src="../app.js?v=92"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -510,6 +536,8 @@ function showHeadAdminPanels() {
   document.getElementById("scan-players-wrap").style.display = "block";
   const money = document.getElementById("money-wrap");
   if (money) money.hidden = false;
+  const analytics = document.getElementById("analytics-wrap");
+  if (analytics) analytics.hidden = false;
   setupSalesUi();
   setupDeliveriesAdmin();
   showDirectoryAdsPanel();
@@ -1455,6 +1483,7 @@ const ADMIN_PAGES = [
   ["deliveries", "Deliveries"],
   ["sales", "Sales"],
   ["ads", "Ads"],
+  ["analytics", "Analytics"],
   ["money", "Money"],
   ["unknowns", "Unknowns"],
   ["stale", "Stale shops"],
@@ -1471,7 +1500,7 @@ function adminPageAvailable(id) {
   if (!el) return false;
   if (el.style.display === "none") return false;
   if (id === "ads" && el.hidden) return false;
-  if (id === "money" && !me?.is_head) return false;
+  if ((id === "money" || id === "analytics") && !me?.is_head) return false;
   return true;
 }
 
@@ -1489,6 +1518,8 @@ function showAdminPage(id) {
   });
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
   if (page === "money") loadMoneyPage();
+  if (page === "analytics") loadAnalyticsPage();
+  else stopAnalyticsRefresh();
 }
 
 function setupAdminPages() {
@@ -1567,6 +1598,83 @@ async function loadMoneyPage() {
   </tr>`).join("") : `<tr><td colspan="2">No wallets yet.</td></tr>`;
   setMsg(msgEl, "");
 }
+
+let analyticsTimer = null;
+function stopAnalyticsRefresh() {
+  if (analyticsTimer) {
+    clearInterval(analyticsTimer);
+    analyticsTimer = null;
+  }
+}
+function analyticsNum(n) {
+  const v = Number(n);
+  return Number.isFinite(v) ? v.toLocaleString() : "0";
+}
+function analyticsWhen(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
+}
+async function loadAnalyticsPage(quiet) {
+  const msgEl = document.getElementById("analyticsmsg");
+  if (!me?.is_head) return;
+  if (!quiet) setMsg(msgEl, "Loading analytics…");
+  const { data, error } = await sb.rpc("admin_analytics");
+  if (error) { setMsg(msgEl, error.message || "Could not load analytics.", "err"); return; }
+  const accounts = data.accounts || {};
+  const visits = data.visits || {};
+  const active = data.active || {};
+  const site = data.site || {};
+  document.getElementById("analytics-summary").innerHTML = [
+    ["Active now", analyticsNum(active.people)],
+    ["Signed in now", analyticsNum(active.signed_in)],
+    ["Guests now", analyticsNum(active.guests)],
+    ["Mod online", analyticsNum(active.mod_online)],
+    ["Accounts", analyticsNum(accounts.total)],
+    ["Verified", analyticsNum(accounts.verified)],
+    ["Discord and Minecraft linked", analyticsNum(accounts.linked)],
+    ["New accounts today", analyticsNum(accounts.new_today)],
+    ["New accounts, 7 days", analyticsNum(accounts.new_7d)],
+    ["Accounts seen today", analyticsNum(accounts.seen_1d)],
+    ["Timed out", analyticsNum(accounts.timed_out)],
+    ["Visits today", analyticsNum(visits.today)],
+    ["Visitors today", analyticsNum(visits.today_unique)],
+    ["Signed-in visits today", analyticsNum(visits.today_signed_in)],
+    ["Guest visits today", analyticsNum(visits.today_guest)],
+    ["Visits, 7 days", analyticsNum(visits.d7)],
+    ["Visitors, 7 days", analyticsNum(visits.d7_unique)],
+    ["Visits, 30 days", analyticsNum(visits.d30)],
+    ["Visitors, 30 days", analyticsNum(visits.d30_unique)],
+    ["Shops", analyticsNum(site.shops)],
+    ["Listings", analyticsNum(site.listings)],
+  ].map(row => `<div class="card"><div class="meta">${esc(row[0])}</div><strong>${esc(row[1])}</strong></div>`).join("");
+  const here = data.here || [];
+  document.getElementById("analytics-here").innerHTML = here.length ? here.map(row => `<tr>
+    <td>${esc(row.name || "Guest")}${row.signed_in ? "" : " · guest"}</td>
+    <td>${esc(row.path || "/")}</td>
+    <td>${esc(analyticsWhen(row.last_seen_at))}</td>
+  </tr>`).join("") : `<tr><td colspan="3">Nobody has checked in during the last 5 minutes.</td></tr>`;
+  const days = data.days || [];
+  const maxVisits = days.reduce((m, d) => Math.max(m, Number(d.visits) || 0), 0);
+  document.getElementById("analytics-days").innerHTML = days.length ? days.map(d => {
+    const visitsN = Number(d.visits) || 0;
+    const width = maxVisits ? Math.max(2, Math.round(visitsN / maxVisits * 100)) : 2;
+    return `<div class="admin-analytics-day"><span>${esc(d.day || "")}</span><span class="admin-analytics-bar" style="width:${width}%"></span><span>${esc(analyticsNum(visitsN))} visits · ${esc(analyticsNum(d.visitors))} visitors</span></div>`;
+  }).join("") : `<p class="meta">No visits recorded yet.</p>`;
+  const pages = data.pages || [];
+  document.getElementById("analytics-pages").innerHTML = pages.length ? pages.map(p => `<tr>
+    <td>${esc(p.path || "/")}</td>
+    <td>${esc(analyticsNum(p.visits))}</td>
+    <td>${esc(analyticsNum(p.visitors))}</td>
+  </tr>`).join("") : `<tr><td colspan="3">No page visits in the last 7 days.</td></tr>`;
+  const since = visits.first_at ? " Tracking since " + analyticsWhen(visits.first_at) + "." : "";
+  setMsg(msgEl, "Updated " + analyticsWhen(data.generated_at) + "." + since);
+  stopAnalyticsRefresh();
+  analyticsTimer = setInterval(() => {
+    if (location.hash === "#analytics") loadAnalyticsPage(true);
+  }, 20000);
+}
+document.getElementById("analytics-refresh").addEventListener("click", () => loadAnalyticsPage());
 
 load().finally(pageReady);
 </script>

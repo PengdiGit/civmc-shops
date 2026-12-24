@@ -4757,3 +4757,44 @@ function pageReady() {
   const m = document.querySelector("main.is-loading");
   if (m) m.classList.remove("is-loading");
 }
+
+const SITE_VISITOR_KEY = "civshops_visitor";
+function siteVisitorId() {
+  try {
+    let id = localStorage.getItem(SITE_VISITOR_KEY);
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      id = crypto.randomUUID();
+      localStorage.setItem(SITE_VISITOR_KEY, id);
+    }
+    return id;
+  } catch (e) {
+    return null;
+  }
+}
+function siteVisitPath() {
+  let path = location.pathname || "/";
+  if (path.length > 180) path = path.slice(0, 180);
+  return path;
+}
+async function pingSiteVisit(visit) {
+  if (USE_MOCK || !sb) return;
+  const visitor = siteVisitorId();
+  if (!visitor) return;
+  try {
+    await sb.rpc("record_site_visit", {
+      p_visitor_id: visitor,
+      p_path: siteVisitPath(),
+      p_visit: !!visit
+    });
+  } catch (e) {}
+}
+function startSiteAnalytics() {
+  pingSiteVisit(true);
+  setInterval(() => {
+    if (document.visibilityState === "visible") pingSiteVisit(false);
+  }, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") pingSiteVisit(false);
+  });
+}
+startSiteAnalytics();

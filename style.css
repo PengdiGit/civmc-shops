@@ -3204,6 +3204,20 @@ body.admin-page {
   border-bottom: 1px solid var(--line, #2a3328);
   vertical-align: top;
 }
+.admin-analytics-bar {
+  display: block;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--accent);
+  min-width: 2px;
+}
+.admin-analytics-day {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+}
 body.admin-page > main {
   max-width: min(1280px, 100%);
 }
