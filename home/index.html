@@ -67,6 +67,7 @@
         </button>
       </div>
       <div class="citychips find-enchant-chips" id="enchant-chips" hidden></div>
+      <p class="meta find-enchant-help" id="enchant-help" hidden>Click several enchants to require all of them. Max enchanted keeps only fully maxed gear.</p>
       <p class="find-active-filters meta" id="active-filters" hidden></p>
       <div class="find-quick-chips" id="quick-chips">
         <button type="button" class="chip-btn" id="near-me" title="Sort by Closest using your saved coords">Near me</button>
@@ -167,10 +168,12 @@
       </div>
       <div class="filter-group" id="fg-enchant">
         <span class="meta">Enchants (item search)</span>
-        <p class="meta" id="fg-enchant-hint" style="margin:0 0 6px">Prefer the Enchants mode in the search bar for named enchant lookup.</p>
+        <p class="meta" id="fg-enchant-hint" style="margin:0 0 6px">Click several enchants to require all of them. A level such as Fortune III must be at least that level. Max enchanted keeps fully maxed gear for the item you searched. CivMC has no Mending.</p>
         <div class="find-filter-toggles" style="flex-direction:column;align-items:stretch;gap:8px">
+          <label class="find-filter-check"><input type="checkbox" id="f-max-enchanted"> Max enchanted</label>
+          <div class="citychips find-enchant-chips" id="f-enchant-chips"></div>
           <label class="find-filter-check" id="fg-enchant-contains"><span class="find-filter-check-label">Contains</span>
-            <input type="search" id="f-enchant" placeholder="protection, silk touch…" maxlength="80" style="width:min(100%,220px)" title="Comma-separated = must include all"></label>
+            <input type="search" id="f-enchant" placeholder="efficiency v, fortune iii" maxlength="120" style="width:min(100%,280px)" title="Comma-separated = must include all"></label>
           <label class="find-filter-check"><input type="checkbox" id="f-has-enchants"> Enchanted only</label>
           <label class="find-filter-check"><input type="checkbox" id="f-unenchanted"> Unenchanted only</label>
         </div>
@@ -188,7 +191,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js?v=2"></script>
-<script src="../app.js?v=88"></script>
+<script src="../app.js?v=90"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -218,6 +221,9 @@ const fMinRate = document.getElementById("f-min-rate");
 const fMaxRate = document.getElementById("f-max-rate");
 const fUnit = document.getElementById("f-unit");
 const fEnchant = document.getElementById("f-enchant");
+const fMaxEnchanted = document.getElementById("f-max-enchanted");
+const fEnchantChips = document.getElementById("f-enchant-chips");
+const enchantHelp = document.getElementById("enchant-help");
 const fHasEnchants = document.getElementById("f-has-enchants");
 const fUnenchanted = document.getElementById("f-unenchanted");
 const fExcludeUnknown = document.getElementById("f-exclude-unknown");
@@ -237,6 +243,8 @@ let unitFilter = ""; // "" | each | ci | cs
 let enchantFilter = ""; // comma-separated AND needles on listings.enchants (sell/want)
 let hasEnchantsOnly = false;
 let unenchantedOnly = false;
+let maxEnchantedOnly = false;
+let enchantModeFilter = ""; // market mode id, such as fortune
 let excludeUnknown = false;
 let findMe = null; // { session, profile } when logged in
 
@@ -346,27 +354,44 @@ function fillSorts(preferClose, kind) {
   else if (isEnchantMode() && SORTS[k].some(([v]) => v === "enchant")) sortSel.value = "enchant";
   else if (prev && [...sortSel.options].some(o => o.value === prev)) sortSel.value = prev;
 }
+function searchedEnchantItem() {
+  const term = norm(q.value || "");
+  if (!term || typeof isEnchantableItem !== "function" || !isEnchantableItem(term)) return "";
+  return term;
+}
+function enchantChipButtons(selectedSet, catalog) {
+  return catalog.map(name =>
+    `<button type="button" data-enchant-pick="${esc(name)}" class="${selectedSet.has(norm(name)) ? "on" : ""}">${esc(name)}</button>`
+  ).join("");
+}
 function renderEnchantChips() {
   if (!enchantChipsEl) return;
-  if (!isEnchantMode()) {
+  const item = searchedEnchantItem();
+  const sellWant = mode.value === "sell" || mode.value === "want";
+  if (!isEnchantMode() && !(sellWant && item)) {
     enchantChipsEl.hidden = true;
     enchantChipsEl.innerHTML = "";
+    if (enchantHelp) enchantHelp.hidden = true;
+    if (fEnchantChips) fEnchantChips.innerHTML = "";
     return;
   }
   enchantChipsEl.hidden = false;
-  const selectedSet = new Set(parseEnchantList(enchantPick.value).map(norm));
-  const raw = enchantPick.value || "";
-  const typeNeedle = raw.includes(",") ? norm(raw.split(",").pop()) : norm(raw);
+  if (enchantHelp) enchantHelp.hidden = false;
+  const selectedRaw = isEnchantMode() ? enchantPick.value : enchantFilter;
+  const selectedSet = new Set(parseEnchantList(selectedRaw).map(norm));
+  const raw = selectedRaw || "";
+  const typeNeedle = raw.includes(",") ? norm(raw.split(",").pop()) : (isEnchantMode() ? norm(raw) : "");
   const catalog = (typeof filterEnchantSuggestions === "function")
     ? filterEnchantSuggestions(typeNeedle, 28)
     : (typeof COMMON_MC_ENCHANTS !== "undefined" ? COMMON_MC_ENCHANTS.slice(0, 28) : []);
-  if (!catalog.length) {
-    enchantChipsEl.innerHTML = `<span class="meta">No enchant matches</span>`;
-    return;
-  }
-  enchantChipsEl.innerHTML = catalog.map(name =>
-    `<button type="button" data-enchant-pick="${esc(name)}" class="${selectedSet.has(norm(name)) ? "on" : ""}">${esc(name)}</button>`
+  const modes = item && typeof marketEnchantModesForItem === "function" ? marketEnchantModesForItem(item).filter(m => m.id !== "plain") : [];
+  const maxBtn = `<button type="button" data-max-enchanted class="${maxEnchantedOnly ? "on" : ""}">Max enchanted</button>`;
+  const modeBtns = modes.map(m =>
+    `<button type="button" data-find-enchant-mode="${esc(m.id)}" class="${enchantModeFilter === m.id ? "on" : ""}">${esc(m.label)}</button>`
   ).join("");
+  const chips = catalog.length ? enchantChipButtons(selectedSet, catalog) : `<span class="meta">No enchant matches</span>`;
+  enchantChipsEl.innerHTML = maxBtn + modeBtns + chips;
+  if (fEnchantChips) fEnchantChips.innerHTML = maxBtn + modeBtns + enchantChipButtons(selectedSet, catalog);
 }
 function syncModeUi() {
   const enchantMode = isEnchantMode();
@@ -439,6 +464,8 @@ function saveFilterDefaults() {
       enchant: enchantFilter || "",
       hasEnchants: !!hasEnchantsOnly,
       unenchantedOnly: !!unenchantedOnly,
+      maxEnchanted: !!maxEnchantedOnly,
+      enchantMode: enchantModeFilter || "",
       excludeUnknown: !!excludeUnknown
     }));
   } catch (e) {}
@@ -455,6 +482,7 @@ function syncFilterControls() {
   fMaxRate.value = maxDealRate != null ? String(maxDealRate) : "";
   fUnit.value = unitFilter || "";
   fEnchant.value = enchantFilter || "";
+  if (fMaxEnchanted) fMaxEnchanted.checked = !!maxEnchantedOnly;
   fHasEnchants.checked = !!hasEnchantsOnly;
   if (fUnenchanted) fUnenchanted.checked = !!unenchantedOnly;
   const itemMode = isItemMode();
@@ -465,7 +493,7 @@ function syncFilterControls() {
   document.getElementById("fg-enchant").hidden = !sellWant;
   const containsRow = document.getElementById("fg-enchant-contains");
   const enchantHint = document.getElementById("fg-enchant-hint");
-  if (containsRow) containsRow.hidden = true; // prefer Enchants mode picker
+  if (containsRow) containsRow.hidden = !sellWant;
   if (enchantHint) enchantHint.hidden = !sellWant;
   const unkRow = document.getElementById("fg-exclude-unknown");
   if (unkRow) unkRow.hidden = !unknownListingsUi() || !itemMode;
@@ -481,6 +509,8 @@ function activeFilterCount() {
     + (listingMode && maxDealRate != null ? 1 : 0)
     + (listingMode && unitFilter ? 1 : 0)
     + (sellWant && enchantFilter ? 1 : 0)
+    + (sellWant && maxEnchantedOnly ? 1 : 0)
+    + (sellWant && enchantModeFilter ? 1 : 0)
     + (sellWant && hasEnchantsOnly ? 1 : 0)
     + (sellWant && unenchantedOnly ? 1 : 0)
     + (unknownListingsUi() && listingMode && excludeUnknown ? 1 : 0);
@@ -509,6 +539,8 @@ function updateFilterChrome() {
   if (isItemMode() && maxDealRate != null) bits.push("Max " + maxDealRate + " d/item");
   if (isItemMode() && unitFilter) bits.push("Unit: " + (unitFilter === "each" ? "each" : unitFilter.toUpperCase()));
   if ((mode.value === "sell" || mode.value === "want") && enchantFilter) bits.push("Enchant: " + enchantFilter);
+  if ((mode.value === "sell" || mode.value === "want") && maxEnchantedOnly) bits.push("Max enchanted");
+  if ((mode.value === "sell" || mode.value === "want") && enchantModeFilter) bits.push("Enchant set: " + enchantModeFilter);
   if ((mode.value === "sell" || mode.value === "want") && hasEnchantsOnly) bits.push("Enchanted only");
   if ((mode.value === "sell" || mode.value === "want") && unenchantedOnly) bits.push("Unenchanted only");
   if (unknownListingsUi() && isItemMode() && excludeUnknown) bits.push("No unknowns");
@@ -594,6 +626,8 @@ function syncUrl() {
     if (maxDealRate != null) sp.set("max_rate", String(maxDealRate));
     if (unitFilter) sp.set("unit", unitFilter);
     if ((mode.value === "sell" || mode.value === "want") && enchantFilter) sp.set("enchant", enchantFilter);
+    if ((mode.value === "sell" || mode.value === "want") && maxEnchantedOnly) sp.set("max_enchanted", "1");
+    if ((mode.value === "sell" || mode.value === "want") && enchantModeFilter) sp.set("enchant_mode", enchantModeFilter);
     if ((mode.value === "sell" || mode.value === "want") && hasEnchantsOnly) sp.set("has_enchants", "1");
     if ((mode.value === "sell" || mode.value === "want") && unenchantedOnly) sp.set("unenchanted_only", "1");
     if (unknownListingsUi() && excludeUnknown) sp.set("no_unknown", "1");
@@ -685,13 +719,20 @@ function applyFindFilters(rows, shopOf, kind) {
         if (minDealRate != null && rate < minDealRate) return false;
         if (maxDealRate != null && rate > maxDealRate) return false;
       }
-      if (sellWant) {
+      if (sellWant || isEnchantMode()) {
         const ench = String(r.enchants || "").toLowerCase();
-        if (hasEnchantsOnly && !ench.trim()) return false;
-        if (unenchantedOnly && ench.trim()) return false;
-        if (enchantFilter) {
-          const needles = enchantNeedlesFrom(enchantFilter);
-          if (!needles.every(w => ench.includes(w))) return false;
+        if (sellWant && hasEnchantsOnly && !ench.trim()) return false;
+        if (sellWant && unenchantedOnly && ench.trim()) return false;
+        if (sellWant && enchantFilter && typeof listingMatchesEnchantNeedles === "function" && !listingMatchesEnchantNeedles(r, enchantFilter)) return false;
+        if (maxEnchantedOnly || enchantModeFilter) {
+          const itemName = isEnchantMode()
+            ? (typeof isEnchantableItem === "function" && isEnchantableItem(r.sell_item) ? r.sell_item : r.want_item)
+            : (mode.value === "want" ? r.want_item : r.sell_item);
+          if (maxEnchantedOnly && !(typeof listingIsMaxEnchanted === "function" && listingIsMaxEnchanted(r, itemName))) return false;
+          if (enchantModeFilter && typeof marketEnchantModesForItem === "function") {
+            const preset = marketEnchantModesForItem(itemName).find(m => m.id === enchantModeFilter);
+            if (!preset || !listingMatchesEnchantMode(r, preset)) return false;
+          }
         }
       }
     }
@@ -757,10 +798,31 @@ function parseRateInput(el) {
 fMinRate.addEventListener("change", () => { minDealRate = parseRateInput(fMinRate); reapplyFindFilters(); });
 fMaxRate.addEventListener("change", () => { maxDealRate = parseRateInput(fMaxRate); reapplyFindFilters(); });
 fUnit.addEventListener("change", () => { unitFilter = fUnit.value || ""; reapplyFindFilters(); });
-fEnchant.addEventListener("change", () => { enchantFilter = norm(fEnchant.value); reapplyFindFilters(); });
-fEnchant.addEventListener("keydown", e => {
-  if (e.key === "Enter") { e.preventDefault(); enchantFilter = norm(fEnchant.value); reapplyFindFilters(); }
+fEnchant.addEventListener("change", () => {
+  enchantFilter = String(fEnchant.value || "").trim();
+  enchantModeFilter = "";
+  reapplyFindFilters({ refetchItems: true });
 });
+fEnchant.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    enchantFilter = String(fEnchant.value || "").trim();
+    enchantModeFilter = "";
+    reapplyFindFilters({ refetchItems: true });
+  }
+});
+if (fMaxEnchanted) {
+  fMaxEnchanted.addEventListener("change", () => {
+    maxEnchantedOnly = fMaxEnchanted.checked;
+    if (maxEnchantedOnly) {
+      unenchantedOnly = false;
+      enchantModeFilter = "";
+      hasEnchantsOnly = true;
+    }
+    syncFilterControls();
+    reapplyFindFilters();
+  });
+}
 fHasEnchants.addEventListener("change", () => {
   hasEnchantsOnly = fHasEnchants.checked;
   if (hasEnchantsOnly) unenchantedOnly = false;
@@ -799,6 +861,8 @@ document.getElementById("clear-filters").addEventListener("click", () => {
   enchantFilter = "";
   hasEnchantsOnly = false;
   unenchantedOnly = false;
+  maxEnchantedOnly = false;
+  enchantModeFilter = "";
   excludeUnknown = false;
   reapplyFindFilters({ refetchItems: true });
 });
@@ -831,19 +895,69 @@ document.getElementById("recent-searches").addEventListener("click", e => {
   search(false);
 });
 
-enchantChipsEl.addEventListener("click", e => {
+function onEnchantChipClick(e) {
+  const maxBtn = e.target.closest("[data-max-enchanted]");
+  if (maxBtn) {
+    maxEnchantedOnly = !maxEnchantedOnly;
+    if (maxEnchantedOnly) {
+      unenchantedOnly = false;
+      enchantModeFilter = "";
+      hasEnchantsOnly = true;
+    }
+    renderEnchantChips();
+    reapplyFindFilters();
+    return;
+  }
+  const modeBtn = e.target.closest("[data-find-enchant-mode]");
+  if (modeBtn) {
+    const id = modeBtn.dataset.findEnchantMode || "";
+    enchantModeFilter = enchantModeFilter === id ? "" : id;
+    if (enchantModeFilter) {
+      maxEnchantedOnly = false;
+      unenchantedOnly = false;
+      hasEnchantsOnly = true;
+      const item = searchedEnchantItem();
+      const preset = item && typeof marketEnchantModesForItem === "function"
+        ? marketEnchantModesForItem(item).find(m => m.id === enchantModeFilter)
+        : null;
+      if (preset && typeof enchantModeFindNeedles === "function") enchantFilter = enchantModeFindNeedles(preset).join(", ");
+    } else {
+      enchantFilter = "";
+    }
+    renderEnchantChips();
+    reapplyFindFilters({ refetchItems: true });
+    return;
+  }
   const b = e.target.closest("[data-enchant-pick]");
   if (!b) return;
   const name = b.dataset.enchantPick || "";
-  const cur = parseEnchantList(enchantPick.value);
+  if (isEnchantMode()) {
+    const cur = parseEnchantList(enchantPick.value);
+    const n = norm(name);
+    const idx = cur.findIndex(x => norm(x) === n);
+    if (idx >= 0) cur.splice(idx, 1);
+    else cur.push(name);
+    setSearchTerm(joinEnchantList(cur));
+    renderEnchantChips();
+    search(false);
+    return;
+  }
+  const cur = parseEnchantList(enchantFilter);
   const n = norm(name);
   const idx = cur.findIndex(x => norm(x) === n);
   if (idx >= 0) cur.splice(idx, 1);
   else cur.push(name);
-  setSearchTerm(joinEnchantList(cur));
+  enchantFilter = joinEnchantList(cur);
+  enchantModeFilter = "";
+  if (enchantFilter) {
+    unenchantedOnly = false;
+    hasEnchantsOnly = true;
+  }
   renderEnchantChips();
-  search(false);
-});
+  reapplyFindFilters({ refetchItems: true });
+}
+enchantChipsEl.addEventListener("click", onEnchantChipClick);
+if (fEnchantChips) fEnchantChips.addEventListener("click", onEnchantChipClick);
 
 mode.addEventListener("change", () => {
   q.setAttribute("list", ""); // custom autocomplete for all modes
@@ -1217,7 +1331,8 @@ function mapUnknownListing(u) {
 async function showItems(term) {
   const enchantMode = isEnchantMode();
   const enchantNeedles = enchantMode ? enchantNeedlesFrom(term) : [];
-  const apiEnchantTerm = enchantNeedles[0] || term;
+  const firstNeedle = enchantNeedles[0] || term;
+  const apiEnchantTerm = typeof enchantApiTerm === "function" ? enchantApiTerm(firstNeedle) : firstNeedle;
   let title;
   if (enchantMode) {
     heading.textContent = enchantNeedles.length > 1
@@ -1247,7 +1362,8 @@ async function showItems(term) {
 
   const safeTerm = String(enchantMode ? apiEnchantTerm : term).replace(/[%*,()]/g, " ").replace(/\s+/g, " ").trim();
   const filterNeedles = !enchantMode && enchantFilter ? enchantNeedlesFrom(enchantFilter) : [];
-  const safeEnchApi = filterNeedles[0] ? String(filterNeedles[0]).replace(/[%*,()]/g, " ").replace(/\s+/g, " ").trim() : "";
+  const firstFilter = filterNeedles[0] || "";
+  const safeEnchApi = (typeof enchantApiTerm === "function" ? enchantApiTerm(firstFilter) : firstFilter).replace(/[%*,()]/g, " ").replace(/\s+/g, " ").trim();
   let query = sb
     .from("listings")
     .select("*, shops(id, owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), reviews(rating, traded, timed_out, created_at))")
@@ -1271,7 +1387,9 @@ async function showItems(term) {
     const sh = l.shops;
     return sh && !l.timed_out && shopListedPublicly(sh, sh.profiles);
   });
-  if (enchantMode && enchantNeedles.length > 1) {
+  if (enchantMode && typeof listingMatchesEnchantNeedles === "function") {
+    data = data.filter(l => listingMatchesEnchantNeedles(l, enchantNeedles.join(", ")));
+  } else if (enchantMode && enchantNeedles.length > 1) {
     data = data.filter(l => {
       const ench = String(l.enchants || "").toLowerCase();
       return enchantNeedles.every(n => ench.includes(n));
@@ -1298,7 +1416,9 @@ async function showItems(term) {
       if (unkErr) console.warn("unknown_listings find", unkErr);
       else {
         let unkRows = (unknowns || []).map(mapUnknownListing);
-        if (enchantMode && enchantNeedles.length > 1) {
+        if (enchantMode && typeof listingMatchesEnchantNeedles === "function") {
+          unkRows = unkRows.filter(l => listingMatchesEnchantNeedles(l, enchantNeedles.join(", ")));
+        } else if (enchantMode && enchantNeedles.length > 1) {
           unkRows = unkRows.filter(l => {
             const ench = String(l.enchants || "").toLowerCase();
             return enchantNeedles.every(n => ench.includes(n));
@@ -1346,6 +1466,7 @@ function search(quiet) {
 
 document.getElementById("go").onclick = () => search(false);
 q.addEventListener("keydown", e => { if (e.key === "Enter") search(false); });
+q.addEventListener("input", () => { if (!isEnchantMode()) renderEnchantChips(); });
 enchantPick.addEventListener("keydown", e => {
   if (e.key === "Enter") {
     // place-combo may consume Enter when a suggestion is highlighted
@@ -1434,7 +1555,10 @@ syncModeUi();
   enchantFilter = ps.has("enchant") ? String(ps.get("enchant") || "").trim() : String(defaults.enchant || "").trim();
   hasEnchantsOnly = ps.has("has_enchants") ? ps.get("has_enchants") === "1" : !!defaults.hasEnchants;
   unenchantedOnly = ps.has("unenchanted_only") ? ps.get("unenchanted_only") === "1" : !!defaults.unenchantedOnly;
+  maxEnchantedOnly = ps.has("max_enchanted") ? ps.get("max_enchanted") === "1" : !!defaults.maxEnchanted;
+  enchantModeFilter = ps.has("enchant_mode") ? String(ps.get("enchant_mode") || "").trim() : String(defaults.enchantMode || "").trim();
   if (hasEnchantsOnly && unenchantedOnly) unenchantedOnly = false;
+  if (unenchantedOnly) { maxEnchantedOnly = false; enchantModeFilter = ""; }
   updateFilterChrome();
   const hasCmp = /#cmp=/.test(location.hash);
   const hasStoredCmp = loadCompareSpecs().length > 0;
