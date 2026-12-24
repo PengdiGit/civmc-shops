@@ -71,6 +71,7 @@
       <p class="find-active-filters meta" id="active-filters" hidden></p>
       <div class="find-quick-chips" id="quick-chips">
         <button type="button" class="chip-btn" id="near-me" title="Sort by Closest using your saved coords">Near me</button>
+        <button type="button" class="chip-btn" id="diamonds-only" aria-pressed="false" title="Only listings that involve diamonds">Diamonds only</button>
         <span class="meta find-recent-label" id="recent-label" hidden>Recent</span>
         <span class="find-recent" id="recent-searches"></span>
       </div>
@@ -229,6 +230,7 @@ const fHasEnchants = document.getElementById("f-has-enchants");
 const fUnenchanted = document.getElementById("f-unenchanted");
 const fExcludeUnknown = document.getElementById("f-exclude-unknown");
 const fDiamonds = document.getElementById("f-diamonds");
+const diamondsChip = document.getElementById("diamonds-only");
 const resultCountEl = document.getElementById("result-count");
 const findBoard = document.querySelector(".find-board");
 let cityFilter = "";
@@ -483,6 +485,11 @@ function syncFilterControls() {
   fDirections.checked = !!hasDirectionsOnly;
   fExcludeUnknown.checked = !!excludeUnknown;
   if (fDiamonds) fDiamonds.checked = !!diamondsOnly;
+  if (diamondsChip) {
+    diamondsChip.hidden = !isItemMode();
+    diamondsChip.classList.toggle("on", !!diamondsOnly);
+    diamondsChip.setAttribute("aria-pressed", diamondsOnly ? "true" : "false");
+  }
   fMinRate.value = minDealRate != null ? String(minDealRate) : "";
   fMaxRate.value = maxDealRate != null ? String(maxDealRate) : "";
   fUnit.value = unitFilter || "";
@@ -853,6 +860,12 @@ fExcludeUnknown.addEventListener("change", () => {
 if (fDiamonds) {
   fDiamonds.addEventListener("change", () => {
     diamondsOnly = fDiamonds.checked;
+    reapplyFindFilters();
+  });
+}
+if (diamondsChip) {
+  diamondsChip.addEventListener("click", () => {
+    diamondsOnly = !diamondsOnly;
     reapplyFindFilters();
   });
 }
