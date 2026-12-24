@@ -114,7 +114,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=89"></script>
+<script src="../app.js?v=90"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -311,27 +311,14 @@ function paintEnchantModes() {
   ).join("");
 }
 
-function enchantFindQueryForId(id) {
-  if (!id || id === "plain") return { enchant: "", hasEnchants: false };
-  if (id === "silk" || id === "debris_silk") return { enchant: "silk touch", hasEnchants: true };
-  if (id === "fortune" || id === "debris_fortune") return { enchant: "fortune", hasEnchants: true };
-  if (id === "kb") return { enchant: "knockback", hasEnchants: true };
-  if (id === "debris") return { enchant: "efficiency", hasEnchants: true };
-  if (id === "density") return { enchant: "density", hasEnchants: true };
-  if (id === "breach") return { enchant: "breach", hasEnchants: true };
-  if (id === "multishot") return { enchant: "multishot", hasEnchants: true };
-  if (id === "piercing") return { enchant: "piercing", hasEnchants: true };
-  if (id === "loyalty") return { enchant: "loyalty", hasEnchants: true };
-  if (id === "riptide") return { enchant: "riptide", hasEnchants: true };
-  return { enchant: "", hasEnchants: true };
-}
-
 function enchantFindQuery() {
-  // Find page uses substring enchant filter; map modes to useful needles.
+  // Find uses the full max set, and enchant_mode so Efficiency III stays off the max chips.
   // Unenchanted opens Find with unenchanted_only so enchanted listings stay hidden.
   const id = enchantModeId;
-  if (!id || id === "plain") return { enchant: "", hasEnchants: false, unenchantedOnly: true };
-  return { ...enchantFindQueryForId(id), unenchantedOnly: false };
+  if (!id || id === "plain") return { enchant: "", hasEnchants: false, unenchantedOnly: true, enchantMode: "" };
+  const mode = typeof currentEnchantMode === "function" ? currentEnchantMode() : null;
+  const needles = typeof enchantModeFindNeedles === "function" ? enchantModeFindNeedles(mode) : [];
+  return { enchant: needles.join(", "), hasEnchants: true, unenchantedOnly: false, enchantMode: id };
 }
 
 function findHref(mode, item) {
@@ -344,6 +331,7 @@ function findHref(mode, item) {
   if (enchantModes.length) {
     const ef = enchantFindQuery();
     if (ef.enchant) q.set("enchant", ef.enchant);
+    if (ef.enchantMode) q.set("enchant_mode", ef.enchantMode);
     if (ef.hasEnchants) q.set("has_enchants", "1");
     if (ef.unenchantedOnly) q.set("unenchanted_only", "1");
   }

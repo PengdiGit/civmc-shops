@@ -1005,10 +1005,58 @@ function listingEnchantMap(listing) {
   return map;
 }
 
-function listingHasEnchant(map, name, minLevel) {
+function listingHasEnchant(map, name, minLevel, exact) {
   const lv = map.get(String(name).toLowerCase());
   if (lv == null) return false;
+  if (exact) return lv === (minLevel || 1);
   return minLevel == null || minLevel <= 1 ? true : lv >= minLevel;
+}
+
+/** True when the needle names a level, such as "Fortune III" or "efficiency 5". */
+function enchantNeedleSpecifiesLevel(needle) {
+  return /\s(?:[ivxlcdm]+|\d+)\s*$/i.test(String(needle || "").trim());
+}
+
+/**
+ * Every comma-separated needle must be present.
+ * A bare name matches any level. A named level must be at least that level.
+ */
+function listingMatchesEnchantNeedles(listing, raw) {
+  const text = String(raw || "").trim();
+  if (!text) return true;
+  const needles = text.includes(",")
+    ? text.split(",").map(s => s.trim()).filter(Boolean)
+    : [text];
+  const map = listingEnchantMap(listing);
+  return needles.every(needle => {
+    const parsed = parseEnchantEntry(needle);
+    if (!parsed || !parsed.name) return false;
+    const min = enchantNeedleSpecifiesLevel(needle) ? parsed.level : 1;
+    return listingHasEnchant(map, parsed.name, min);
+  });
+}
+
+function enchantTitleCase(name) {
+  return String(name || "").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function enchantLevelLabel(level) {
+  return ["", "", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][level] || String(level || "");
+}
+
+/** Base enchant name for an API search. Levels are checked after the rows load. */
+function enchantApiTerm(needle) {
+  const parsed = typeof parseEnchantEntry === "function" ? parseEnchantEntry(needle) : null;
+  return (parsed && parsed.name) || String(needle || "").trim();
+}
+
+/** Find query text for a market mode, with the required levels. */
+function enchantModeFindNeedles(mode) {
+  return ((mode && mode.required) || []).map(r => {
+    const name = enchantTitleCase(r.name);
+    if (!r.level || r.level <= 1) return name;
+    return name + " " + enchantLevelLabel(r.level);
+  });
 }
 
 function listingHasAnyEnchant(map, names) {
@@ -1021,7 +1069,9 @@ function listingHasAnyEnchant(map, names) {
  */
 function makeEnchantMode(id, label, required, forbidden) {
   const req = (required || []).map(r =>
-    typeof r === "string" ? { name: r.toLowerCase(), level: 1 } : { name: String(r.name).toLowerCase(), level: r.level || 1 }
+    typeof r === "string"
+      ? { name: r.toLowerCase(), level: 1, exact: false }
+      : { name: String(r.name).toLowerCase(), level: r.level || 1, exact: !!r.exact }
   );
   const forbid = (forbidden || []).map(n => String(n).toLowerCase());
   return {
@@ -1031,7 +1081,7 @@ function makeEnchantMode(id, label, required, forbidden) {
     forbidden: forbid,
     match(listing) {
       const map = listingEnchantMap(listing);
-      if (!req.every(r => listingHasEnchant(map, r.name, r.level))) return false;
+      if (!req.every(r => listingHasEnchant(map, r.name, r.level, r.exact))) return false;
       if (listingHasAnyEnchant(map, forbid)) return false;
       return true;
     }
@@ -1128,7 +1178,8 @@ function marketEnchantModesForItem(itemName) {
     const tools = [{ name: "efficiency", level: 5 }, { name: "unbreaking", level: 3 }];
     modes.push(makeEnchantMode("silk", "Max + Silk Touch", [...tools, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
     modes.push(makeEnchantMode("fortune", "Max + Fortune", [...tools, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
-    const debris = [{ name: "efficiency", level: 3 }, { name: "unbreaking", level: 3 }];
+    // Debris picks are Efficiency III. Efficiency V stays on the max chips.
+    const debris = [{ name: "efficiency", level: 3, exact: true }, { name: "unbreaking", level: 3 }];
     modes.push(makeEnchantMode("debris", "Debris miner", debris, [...noMend, "fortune", "silk touch"]));
     modes.push(makeEnchantMode("debris_silk", "Debris + Silk", [...debris, { name: "silk touch", level: 1 }], [...noMend, "fortune"]));
     modes.push(makeEnchantMode("debris_fortune", "Debris + Fortune", [...debris, { name: "fortune", level: 3 }], [...noMend, "silk touch"]));
@@ -1188,6 +1239,18 @@ function listingMatchesEnchantMode(listing, mode) {
   return true;
 }
 
+/** Max presets for an item, excluding unenchanted and debris-miner modes. */
+function maxEnchantModesForItem(itemName) {
+  return marketEnchantModesForItem(itemName).filter(m => m.id !== "plain" && !String(m.id).startsWith("debris"));
+}
+
+/** True when the listing matches any max preset for that item. */
+function listingIsMaxEnchanted(listing, itemName) {
+  const modes = maxEnchantModesForItem(itemName);
+  if (!modes.length) return false;
+  return modes.some(m => listingMatchesEnchantMode(listing, m));
+}
+
 /** Common Minecraft enchant names (base + frequent levels) so Find has options even on an empty DB. */
 const COMMON_MC_ENCHANTS = [
   "Aqua Affinity", "Bane of Arthropods", "Bane of Arthropods V", "Binding Curse", "Blast Protection",
@@ -1195,12 +1258,12 @@ const COMMON_MC_ENCHANTS = [
   "Efficiency", "Efficiency V", "Feather Falling", "Feather Falling IV", "Fire Aspect", "Fire Aspect II",
   "Fire Protection", "Fire Protection IV", "Flame", "Fortune", "Fortune III", "Frost Walker",
   "Impaling", "Infinity", "Knockback", "Knockback II", "Looting", "Looting III", "Loyalty",
-  "Luck of the Sea", "Lure", "Mending", "Multishot", "Piercing", "Power", "Power V",
+  "Luck of the Sea", "Lure", "Multishot", "Piercing", "Power", "Power V",
   "Projectile Protection", "Projectile Protection IV", "Protection", "Protection IV", "Punch",
   "Quick Charge", "Respiration", "Respiration III", "Riptide", "Sharpness", "Sharpness V",
   "Silk Touch", "Smite", "Smite V", "Soul Speed", "Sweeping Edge", "Swift Sneak", "Thorns",
   "Thorns III", "Unbreaking", "Unbreaking III", "Vanishing Curse", "Wind Burst"
-];
+].filter(e => !/^(mending|frost walker)\b/i.test(e));
 
 let _enchantCatalog = null;
 
@@ -1209,7 +1272,7 @@ function mergeEnchantCatalog(extraTokens) {
   COMMON_MC_ENCHANTS.forEach(e => map.set(e.toLowerCase(), e));
   (extraTokens || []).forEach(tok => {
     const t = String(tok || "").trim().replace(/\s+/g, " ");
-    if (!t) return;
+    if (!t || /^(mending|frost walker)\b/i.test(t)) return;
     const k = t.toLowerCase();
     if (!map.has(k)) map.set(k, t);
   });
