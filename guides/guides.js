@@ -212,7 +212,8 @@ const GUIDES = [
         "Pick the mode.",
         "Type the item, enchant, or shop name.",
         "Press <b>Search</b>.",
-        "Open Filters if you want to narrow the list. The home page starts with <b>In stock only</b> on."
+        "Open Filters if you want to narrow the list. The home page starts with <b>In stock only</b> on.",
+        "Press <b>Diamonds only</b> next to <b>Near me</b> to hide trades that do not involve diamonds. The same choice is in Filters."
       ])}
       ${shot("search.jpg", "Search results for diamond", "An item search lists matching exchanges. After you search, sort changes to Best deal.")}
       <h2 id="results">Read a result</h2>
@@ -254,7 +255,7 @@ const GUIDES = [
       <h2 id="deal">Deal, unit, and enchants</h2>
       <p>These filters apply to item searches.</p>
       <ul>
-        <li><b>Only listings that involve diamonds</b> hides trades that use some other item instead of diamonds.</li>
+        <li><b>Only listings that involve diamonds</b> hides trades that use some other item instead of diamonds. <b>Diamonds only</b> next to <b>Near me</b> turns on the same filter.</li>
         <li><b>Min d/item</b> and <b>Max d/item</b> set a deal-rate range in diamonds per item.</li>
         <li><b>Unit</b> limits results to each, CI, or CS.</li>
         <li><b>Contains</b> keeps listings whose enchants include the text you type.</li>
