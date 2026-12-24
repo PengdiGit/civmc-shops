@@ -2587,6 +2587,12 @@ svg.chart text { fill: var(--dim); font-size: 11px; font-family: system-ui, sans
   position: absolute; top: 6px; pointer-events: none; background: var(--panel);
   border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px;
   font-size: .8rem; line-height: 1.5; white-space: nowrap; z-index: 2;
+  max-width: min(280px, 70%);
+}
+.chartwrap .tip { white-space: normal; }
+.legend i.market-main-swatch {
+  background: #7fb35a;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: .82rem; color: var(--dim); margin-top: 4px; }
 .legend i {
