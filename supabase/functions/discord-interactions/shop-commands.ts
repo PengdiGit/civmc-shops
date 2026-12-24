@@ -420,8 +420,8 @@ function statusLabel(status: unknown) {
   return map[String(status || "")] || String(status || "Unknown");
 }
 
-function walletAmountOk(n: number) {
-  if (!Number.isFinite(n) || n < 1 || n > 100000) return false;
+function walletAmountOk(n: number, min = 1) {
+  if (!Number.isFinite(n) || n < min || n > 100000) return false;
   return Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 }
 
@@ -1611,7 +1611,8 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const gate = walletGate(profile);
       if (gate) return message(gate);
       const amount = Number(option(body, "amount"));
-      if (!walletAmountOk(amount)) return message(`Enter a diamond amount from 1 to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
+      const min = name === "withdraw" ? 0.01 : 1;
+      if (!walletAmountOk(amount, min)) return message(`Enter a diamond amount from ${min} to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
       if (name === "transfer") {
         const username = String(option(body, "user") || "").trim();
         const id = await putSession(admin, discordId, { kind: "transfer", username, amount }, 2 * 60_000);
@@ -1990,7 +1991,8 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     const gate = walletGate(profile);
     if (gate) return message(gate);
     const amount = Number(modalValue(body, "amount"));
-    if (!walletAmountOk(amount)) return message(`Enter a diamond amount from 1 to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
+    const min = customId === "waw" ? 0.01 : 1;
+    if (!walletAmountOk(amount, min)) return message(`Enter a diamond amount from ${min} to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
     if (customId === "wad") {
       const id = await putSession(admin, discordId, { kind: "deposit", amount }, 2 * 60_000);
       return message(`Request a deposit of **${diamonds(amount)}**?\nAfter you confirm, send that many diamonds in Monument Bank to **HS-1885**.\n${site("/wallet/")}`, [confirmRow(id), row([button("hm:wallet", "Wallet")])]);
