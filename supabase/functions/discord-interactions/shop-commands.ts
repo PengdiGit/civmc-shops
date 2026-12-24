@@ -312,7 +312,7 @@ export async function syncItemEmojis(admin: Admin, limit = 40) {
   const names = new Set(["diamond", "chest", "minecart", "chest minecart", "player head", "ender eye"]);
   const [{ data: listings }, { data: unknown }, { data: market }] = await Promise.all([
     admin.from("listings").select("sell_item, want_item").eq("timed_out", false).limit(1000),
-    admin.from("unknown_listings").select("sell_item, want_item").limit(500),
+    admin.from("unknown_listings").select("sell_item, want_item").limit(5000),
     admin.rpc("market_now", { include_unknown: true }),
   ]);
   for (const row of [...(listings || []), ...(unknown || [])]) {
@@ -908,7 +908,7 @@ async function enchantedMarketRows(admin: Admin, item: string, mode: EnchantMode
   const [{ data: listings }, { data: shops }, { data: unknown }] = await Promise.all([
     admin.from("listings").select("shop_id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, in_stock, timed_out, enchants").eq("timed_out", false).eq("in_stock", true).or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(400),
     admin.from("shops").select("id, archived, timed_out, is_open, owner_id, profiles!shops_owner_id_fkey(timed_out)").eq("archived", false).eq("timed_out", false).eq("is_open", true),
-    admin.from("unknown_listings").select("id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, in_stock, enchants").or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(200),
+    admin.from("unknown_listings").select("id, sell_item, sell_amount, sell_unit, want_item, want_amount, want_unit, in_stock, enchants").or(`sell_item.ilike.${exact},want_item.ilike.${exact}`).limit(2000),
   ]);
   const open = new Set((shops || []).filter((shop) => {
     const owner = shopOwner(shop as Record<string, unknown>);

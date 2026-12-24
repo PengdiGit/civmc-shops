@@ -191,7 +191,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js?v=2"></script>
-<script src="../app.js?v=90"></script>
+<script src="../app.js?v=91"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -1398,21 +1398,22 @@ async function showItems(term) {
 
   if (unknownListingsUi() && !excludeUnknown) {
     try {
-      let uq = sb.from("unknown_listings")
-        .select("id, want_item, want_amount, want_unit, sell_item, sell_amount, sell_unit, stock, in_stock, enchants, notes, x, z, updated_at")
-        .order("updated_at", { ascending: false })
-        .limit(100);
-      if (enchantMode) {
-        uq = uq.ilike("enchants", "%" + safeTerm + "%");
-      } else {
-        const col = mode.value === "sell" ? "sell_item" : "want_item";
-        uq = uq.or(`${col}.ilike.%${safeTerm}%,enchants.ilike.%${safeTerm}%`);
-      }
-      // Unknowns are discoveries - show even when out of stock (common for /cti punches).
-      if (!enchantMode && safeEnchApi) {
-        uq = uq.ilike("enchants", "%" + safeEnchApi + "%");
-      }
-      const { data: unknowns, error: unkErr } = await uq;
+      const { data: unknowns, error: unkErr } = await fetchUnknownListingPages(
+        "id, want_item, want_amount, want_unit, sell_item, sell_amount, sell_unit, stock, in_stock, enchants, notes, x, z, updated_at",
+        (uq) => {
+          if (enchantMode) {
+            uq = uq.ilike("enchants", "%" + safeTerm + "%");
+          } else {
+            const col = mode.value === "sell" ? "sell_item" : "want_item";
+            uq = uq.or(`${col}.ilike.%${safeTerm}%,enchants.ilike.%${safeTerm}%`);
+          }
+          // Unknowns are discoveries - show even when out of stock (common for /cti punches).
+          if (!enchantMode && safeEnchApi) {
+            uq = uq.ilike("enchants", "%" + safeEnchApi + "%");
+          }
+          return uq;
+        }
+      );
       if (unkErr) console.warn("unknown_listings find", unkErr);
       else {
         let unkRows = (unknowns || []).map(mapUnknownListing);
