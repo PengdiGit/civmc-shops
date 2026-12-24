@@ -75,13 +75,31 @@
     </section>
   </div>
 
+  <div id="lists-wrap" data-admin-page="accounts">
+  <section class="mod-section mod-section--stale collapse-section admin-collapse" data-collapse="stale" aria-labelledby="admin-stale-h">
+    <div class="mod-section-head">
+      <h2 id="admin-stale-h">
+        <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-stale">
+          <span class="collapse-chevron" aria-hidden="true"></span>
+          <span class="mod-section-head-text">
+            <span class="mod-section-title">Stale shops</span>
+            <span class="meta">Newest in-stock listing untouched for 30+ days.</span>
+          </span>
+        </button>
+      </h2>
+    </div>
+    <div class="collapse-body" id="collapse-stale">
+      <div class="mod-stack" id="stale"></div>
+    </div>
+  </section>
+
   <div class="mod-tools">
     <div class="stickybar mod-filterbar">
       <label class="mod-filter-label" for="filter">Filter tools</label>
       <input type="search" id="filter" placeholder="Filter accounts, shops, listings, unknowns by name or item">
     </div>
 
-    <section class="mod-section mod-section--list collapse-section" data-admin-page="accounts" data-collapse="accounts" aria-labelledby="admin-users-h">
+    <section class="mod-section mod-section--list collapse-section" data-collapse="accounts" aria-labelledby="admin-users-h">
       <div class="mod-section-head">
         <h2 id="admin-users-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-accounts">
@@ -97,7 +115,7 @@
       </div>
     </section>
 
-    <section class="mod-section mod-section--list collapse-section" data-admin-page="shops" data-collapse="shops" aria-labelledby="admin-shops-h">
+    <section class="mod-section mod-section--list collapse-section" data-collapse="shops" aria-labelledby="admin-shops-h">
       <div class="mod-section-head">
         <h2 id="admin-shops-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-shops">
@@ -111,7 +129,7 @@
       </div>
     </section>
 
-    <section class="mod-section mod-section--list collapse-section" data-admin-page="listings" data-collapse="listings" aria-labelledby="admin-listings-h">
+    <section class="mod-section mod-section--list collapse-section" data-collapse="listings" aria-labelledby="admin-listings-h">
       <div class="mod-section-head">
         <h2 id="admin-listings-h">
           <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-listings">
@@ -125,8 +143,10 @@
       </div>
     </section>
   </div>
+  </div>
 
-  <section class="mod-section mod-section--create collapse-section admin-collapse" data-admin-page="create" data-collapse="create" aria-labelledby="admin-create-h">
+  <div id="create-wrap" data-admin-page="create">
+  <section class="mod-section mod-section--create collapse-section admin-collapse" data-collapse="create" aria-labelledby="admin-create-h">
     <div class="mod-section-head">
       <h2 id="admin-create-h">
         <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-create">
@@ -163,7 +183,7 @@
     </div>
   </section>
 
-  <section class="mod-section mod-section--alias collapse-section admin-collapse" data-admin-page="alias" data-collapse="alias" aria-labelledby="admin-alias-h">
+  <section class="mod-section mod-section--alias collapse-section admin-collapse" data-collapse="alias" aria-labelledby="admin-alias-h">
     <div class="mod-section-head">
       <h2 id="admin-alias-h">
         <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-alias">
@@ -197,6 +217,7 @@
       </div>
     </div>
   </section>
+  </div>
 
   <div id="deliveries-wrap" data-admin-page="deliveries" style="display:none">
     <section class="mod-section collapse-section admin-collapse" data-collapse="deliveries" aria-labelledby="admin-del-h">
@@ -309,28 +330,6 @@
     </section>
   </div>
 
-  <div id="ads-wrap" class="admin-ads-panel ads-visible" data-admin-page="ads">
-    <section class="mod-section mod-section--ads collapse-section admin-collapse" id="directory-ads" data-collapse="directory-ads" aria-labelledby="admin-ads-h">
-      <div class="mod-section-head">
-        <h2 id="admin-ads-h"><button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-directory-ads"><span class="collapse-chevron" aria-hidden="true"></span><span class="mod-section-head-text"><span class="mod-section-title">Directory ads</span><span class="meta">Head admin. Promotions in the Find Directory board (web + in-game).</span></span></button></h2>
-      </div>
-      <div class="collapse-body directory-ad-admin" id="collapse-directory-ads">
-        <div class="directory-ad-admin-grid">
-          <form class="stack directory-ad-form" id="ad-form">
-            <label for="ad-title">Title</label><input id="ad-title" type="text" maxlength="80" required placeholder="Brunswick market weekend">
-            <div class="row" style="gap:10px;flex-wrap:wrap"><label class="field-inline" for="ad-start">Starts<input id="ad-start" type="datetime-local" required></label><label class="field-inline" for="ad-end">Ends<input id="ad-end" type="datetime-local" required></label><label class="field-inline" for="ad-priority">Priority<input id="ad-priority" type="number" step="1" value="0"></label><label class="find-filter-check"><input id="ad-enabled" type="checkbox" checked> Enabled</label></div>
-            <div class="directory-ad-tabs" role="tablist"><button type="button" class="small primary" data-ad-view="web">Web layout</button><button type="button" class="small" data-ad-view="mod">In-game layout</button></div>
-            <div class="directory-ad-tools"><button type="button" class="small" data-ad-add="bg">Background</button><button type="button" class="small" data-ad-add="text">Text</button><button type="button" class="small" data-ad-add="box">Box</button><button type="button" class="small" data-ad-add="button">Button</button><button type="button" class="small" data-ad-add="image">Image</button><button type="button" class="small" id="ad-duplicate">Duplicate</button><button type="button" class="small" id="ad-delete-el">Delete element</button></div>
-            <div class="directory-ad-editor-wrap"><div id="ad-editor" class="directory-ad-editor" aria-label="Visual ad editor"></div></div>
-            <div class="directory-ad-props" id="ad-props"><p class="meta">Select an element to edit its text, colors, link, and size.</p></div>
-            <div class="msg" id="admsg"></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="primary" type="submit" id="ad-save">Save ad</button><button class="small" type="button" id="ad-new">New</button></div>
-          </form>
-          <div><h3 style="margin-top:0">Preview</h3><div class="directory-ad-preview" id="ad-preview"></div><h3>Existing ads</h3><div class="mod-stack" id="ads-list"></div></div>
-        </div>
-      </div>
-    </section>
-  </div>
-
   <div id="unknowns-wrap" data-admin-page="unknowns" style="display:none">
     <section class="mod-section mod-section--list collapse-section admin-collapse" data-collapse="unknowns" aria-labelledby="admin-unknowns-h">
       <div class="mod-section-head">
@@ -347,56 +346,6 @@
       <div class="collapse-body" id="collapse-unknowns">
         <div class="msg" id="unknownmsg"></div>
         <div class="mod-stack" id="unknowns"></div>
-      </div>
-    </section>
-  </div>
-
-  <section class="mod-section mod-section--stale collapse-section admin-collapse" data-admin-page="stale" data-collapse="stale" aria-labelledby="admin-stale-h">
-    <div class="mod-section-head">
-      <h2 id="admin-stale-h">
-        <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-stale">
-          <span class="collapse-chevron" aria-hidden="true"></span>
-          <span class="mod-section-head-text">
-            <span class="mod-section-title">Stale shops</span>
-            <span class="meta">Newest in-stock listing untouched for 30+ days.</span>
-          </span>
-        </button>
-      </h2>
-    </div>
-    <div class="collapse-body" id="collapse-stale">
-      <div class="mod-stack" id="stale"></div>
-    </div>
-  </section>
-
-  <div id="scan-players-wrap" data-admin-page="scans" style="display:none">
-    <section class="mod-section mod-section--list collapse-section admin-collapse" data-collapse="scan-players" aria-labelledby="admin-scan-players-h">
-      <div class="mod-section-head">
-        <h2 id="admin-scan-players-h">
-          <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="collapse-scan-players">
-            <span class="collapse-chevron" aria-hidden="true"></span>
-            <span class="mod-section-head-text">
-              <span class="mod-section-title">Scan contributors</span>
-              <span class="meta">Head admin only. Minecraft players who triggered an accepted shop scan (mod ingest).</span>
-            </span>
-          </button>
-        </h2>
-      </div>
-      <div class="collapse-body" id="collapse-scan-players">
-        <p class="meta" id="scan-players-summary">Loading…</p>
-        <div class="msg" id="scan-players-msg"></div>
-        <div class="bulk-table-wrap">
-          <table class="bulk-table" id="scan-players-table">
-            <thead>
-              <tr>
-                <th>Player</th>
-                <th>Scans</th>
-                <th>First seen</th>
-                <th>Last seen</th>
-              </tr>
-            </thead>
-            <tbody id="scan-players-body"></tbody>
-          </table>
-        </div>
       </div>
     </section>
   </div>
@@ -424,6 +373,25 @@
         <thead><tr><th>Page</th><th>Visits</th><th>Visitors</th></tr></thead>
         <tbody id="analytics-pages"></tbody>
       </table>
+    </div>
+    <div id="scan-players-wrap">
+      <h3>Scan contributors</h3>
+      <p class="meta">Minecraft players who triggered an accepted shop scan.</p>
+      <p class="meta" id="scan-players-summary">Loading…</p>
+      <div class="msg" id="scan-players-msg"></div>
+      <div class="bulk-table-wrap">
+        <table class="bulk-table" id="scan-players-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Scans</th>
+              <th>First seen</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody id="scan-players-body"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -487,7 +455,6 @@
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
 <script src="../app.js?v=92"></script>
-<script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
 const usermsg = document.getElementById("usermsg");
@@ -504,22 +471,17 @@ let scanPlayerRows = [];
 let scanPlayerTotal = 0;
 let aliasPreviewRows = [];
 
-function updateAdsDebugNote(p, head, adsOn) {
+function updateAdsDebugNote(p, head) {
   const el = document.getElementById("headnote");
   if (!el) return;
   const id = profileIdentity(p);
-  const salesVisible = !!document.getElementById("sales-wrap") && document.getElementById("sales-wrap").style.display === "block";
   const bits = [
     "Signed in as " + (id.display || id.username || "?"),
     id.login && id.login !== id.username ? "login " + id.login : null,
     id.username ? "user " + id.username : null,
     id.mc ? "mc " + id.mc : null,
-    "head " + (head ? "yes" : "no"),
-    "ads " + (adsOn ? "on" : "off")
+    "head " + (head ? "yes" : "no")
   ].filter(Boolean);
-  if (!adsOn && salesVisible) {
-    bits.push("sales visible but ads hidden — hard refresh");
-  }
   el.textContent = bits.join(" · ");
 }
 
@@ -533,33 +495,12 @@ function showHeadAdminPanels() {
   const delWrap = document.getElementById("deliveries-wrap");
   if (delWrap) delWrap.style.display = "block";
   document.getElementById("unknowns-wrap").style.display = "block";
-  document.getElementById("scan-players-wrap").style.display = "block";
   const money = document.getElementById("money-wrap");
   if (money) money.hidden = false;
   const analytics = document.getElementById("analytics-wrap");
   if (analytics) analytics.hidden = false;
   setupSalesUi();
   setupDeliveriesAdmin();
-  showDirectoryAdsPanel();
-}
-
-function showDirectoryAdsPanel() {
-  const wrap = document.getElementById("ads-wrap");
-  if (!wrap) return;
-  wrap.hidden = false;
-  wrap.classList.add("ads-visible");
-  wrap.style.display = "block";
-  const section = document.getElementById("directory-ads");
-  if (section && typeof setCollapseOpen === "function") {
-    setCollapseOpen(section, true);
-  }
-  try {
-    setupDirectoryAdsUi();
-  } catch (e) {
-    console.error("Directory ads UI failed", e);
-    const admsg = document.getElementById("admsg");
-    if (admsg) setMsg(admsg, "Ads editor failed to start — hard refresh (Ctrl+F5). " + (e.message || e), "err");
-  }
 }
 
 async function load() {
@@ -567,18 +508,11 @@ async function load() {
   if (!ctx) return;
   me = ctx.profile;
   const head = await resolveIsHead(me);
-  const adsOk = canEditDirectoryAds(me, head);
-  const adsWrap = document.getElementById("ads-wrap");
   if (head) {
     me.is_head = true;
     showHeadAdminPanels();
-  } else if (adsOk) {
-    showDirectoryAdsPanel();
-  } else if (adsWrap) {
-    adsWrap.hidden = true;
-    adsWrap.classList.remove("ads-visible");
   }
-  updateAdsDebugNote(me, head, adsOk || head);
+  updateAdsDebugNote(me, head);
   setupAdminPages();
   const dl = document.getElementById("alias-from-list");
   if (dl) dl.innerHTML = Object.keys(PLACE_ALIASES).map(k => `<option value="${esc(k)}">`).join("");
@@ -1476,20 +1410,21 @@ document.getElementById("form").addEventListener("submit", async e => {
 
 const ADMIN_PAGES = [
   ["review", "Review"],
-  ["accounts", "Accounts"],
-  ["shops", "Shops"],
-  ["listings", "Listings"],
+  ["accounts", "Accounts & shops"],
   ["create", "Create account"],
   ["deliveries", "Deliveries"],
   ["sales", "Sales"],
-  ["ads", "Ads"],
   ["analytics", "Analytics"],
   ["money", "Money"],
   ["unknowns", "Unknowns"],
-  ["stale", "Stale shops"],
-  ["scans", "Scans"],
-  ["alias", "Place names"],
 ];
+const ADMIN_PAGE_ALIAS = {
+  shops: "accounts",
+  listings: "accounts",
+  stale: "accounts",
+  alias: "create",
+  scans: "analytics"
+};
 
 function adminPageEl(id) {
   return document.querySelector('[data-admin-page="' + id + '"]');
@@ -1499,20 +1434,22 @@ function adminPageAvailable(id) {
   const el = adminPageEl(id);
   if (!el) return false;
   if (el.style.display === "none") return false;
-  if (id === "ads" && el.hidden) return false;
   if ((id === "money" || id === "analytics") && !me?.is_head) return false;
   return true;
 }
 
 function showAdminPage(id) {
+  if (id === "ads") {
+    location.replace("../ads/");
+    return;
+  }
+  id = ADMIN_PAGE_ALIAS[id] || id;
   const available = ADMIN_PAGES.map(p => p[0]).filter(adminPageAvailable);
   const page = available.includes(id) ? id : (available[0] || "accounts");
   document.querySelectorAll("[data-admin-page]").forEach(el => {
     const mine = el.getAttribute("data-admin-page") === page;
     el.hidden = !mine || !adminPageAvailable(el.getAttribute("data-admin-page"));
   });
-  const tools = document.querySelector(".mod-tools");
-  if (tools) tools.hidden = !["accounts", "shops", "listings"].includes(page);
   document.querySelectorAll("#admin-nav [data-page]").forEach(btn => {
     btn.classList.toggle("is-on", btn.getAttribute("data-page") === page);
   });
