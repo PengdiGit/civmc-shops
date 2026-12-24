@@ -88,7 +88,7 @@
       </div>
       <div class="wallet-form" id="withdraw-form" hidden>
         <label>Diamonds to withdraw
-          <input id="wd-amount" type="number" min="1" step="0.01" inputmode="decimal">
+          <input id="wd-amount" type="number" min="0.01" step="0.01" inputmode="decimal">
         </label>
         <label>Your Monument Bank sort code
           <input id="wd-sort" type="text" maxlength="16" autocomplete="off" placeholder="AB-1234">
@@ -307,8 +307,9 @@
     else if (queue && !queue.ok) setMsg(msg, queue.message, "err");
   }
 
-  function walletAmountOk(n) {
-    if (!Number.isFinite(n) || n < 1 || n > 100000) return false;
+  function walletAmountOk(n, min) {
+    const floor = min == null ? 1 : min;
+    if (!Number.isFinite(n) || n < floor || n > 100000) return false;
     return Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
   }
 
@@ -368,8 +369,8 @@
   };
   document.getElementById("wd-go").onclick = async () => {
     const amount = Number(document.getElementById("wd-amount").value);
-    if (!walletAmountOk(amount)) {
-      setMsg(msg, "Enter a diamond amount from 1 to 100000, with up to 2 decimal places.", "err");
+    if (!walletAmountOk(amount, 0.01)) {
+      setMsg(msg, "Enter a diamond amount from 0.01 to 100000, with up to 2 decimal places.", "err");
       return;
     }
     const sort_code = document.getElementById("wd-sort").value.trim().toUpperCase();

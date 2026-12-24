@@ -451,11 +451,11 @@ function linkedAccount(p: Profile | null) {
 
 const WALLET_SORT_CODE = "HS-1885";
 
-function walletAmount(raw: unknown) {
+function walletAmount(raw: unknown, min = 1) {
   const n = Number(raw);
   const cents = Math.round(n * 100);
-  if (!Number.isFinite(n) || n < 1 || n > 100000 || Math.abs(n * 100 - cents) > 1e-6) {
-    throw new Error("Enter a diamond amount from 1 to 100000, with up to 2 decimal places.");
+  if (!Number.isFinite(n) || n < min || n > 100000 || Math.abs(n * 100 - cents) > 1e-6) {
+    throw new Error(`Enter a diamond amount from ${min} to 100000, with up to 2 decimal places.`);
   }
   return cents / 100;
 }
@@ -3519,7 +3519,7 @@ Deno.serve(async (req) => {
       }
 
       if (action === "withdraw_request") {
-        const amount = walletAmount(body.amount);
+        const amount = walletAmount(body.amount, 0.01);
         let sort = String(body.sort_code || "").trim().toUpperCase();
         if (!sort) {
           const { data: walletPrefs } = await admin.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
