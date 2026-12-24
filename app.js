@@ -4099,6 +4099,21 @@ function marketQuantile(sorted, q) {
   const pos = (sorted.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
+/** Read every unknown listing page. Supabase caps one response at 1000 rows. */
+async function fetchUnknownListingPages(select, tweak) {
+  const page = 1000;
+  const out = [];
+  for (let from = 0; from < 20000; from += page) {
+    let q = sb.from("unknown_listings").select(select).order("updated_at", { ascending: false }).range(from, from + page - 1);
+    if (typeof tweak === "function") q = tweak(q);
+    const { data, error } = await q;
+    if (error) return { data: out, error };
+    out.push(...(data || []));
+    if (!data || data.length < page) break;
+  }
+  return { data: out, error: null };
+}
+
 /** Map unknown_listings row for computeMarketNow (synthetic shop_id). */
 function mapUnknownListingForMarket(u) {
   if (!u) return null;
