@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market lists - CivShops</title>
+<meta name="description" content="Wide spreads, thin markets, and price movers on CivShops.">
+<meta name="theme-color" content="#7fb35a">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../../style.css?v=66">
+</head>
+<body class="market-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <header class="page-hero">
+    <a class="back" href="../">&larr; Market</a>
+    <span class="page-eyebrow">Prices</span>
+    <h1>Market lists</h1>
+    <p class="sub meta" id="lists-note">Wide spreads, thin markets, and the full movers list.</p>
+  </header>
+  <div class="msg" id="msg"></div>
+  <div class="intel-grid" id="lists" hidden></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../../config.js"></script>
+<script src="../../app.js?v=91"></script>
+<script>
+const msg = document.getElementById("msg");
+const DAYMS = 86400000;
+let byItem = {};
+let allShops = [];
+let allListings = [];
+let allProfiles = [];
+let allUnknown = [];
+
+function itemHref(item) {
+  const q = new URLSearchParams(location.search);
+  q.set("item", item);
+  q.delete("enchant");
+  return "../?" + q.toString();
+}
+
+function line(label, rows, render, empty) {
+  return `<div class="intel-card"><h3>${label}</h3>${
+    rows.length ? rows.map(render).join("") : `<p class="meta" style="margin:0">${empty || "Nothing notable yet."}</p>`
+  }</div>`;
+}
+
+async function load() {
+  if (typeof renderNav === "function") renderNav();
+  const prefs = typeof loadMarketFilterPrefs === "function" ? loadMarketFilterPrefs() : { excludeUnknown: false };
+  const includeUnknown = !prefs.excludeUnknown;
+  const ps = new URLSearchParams(location.search);
+  const nation = ps.get("nation") || "";
+  const city = ps.get("city") || "";
+  const place = { nation, city };
+  const scoped = !!(nation || city);
+
+  const unknownP = includeUnknown && !scoped
+    ? fetchUnknownListingPages("id, want_item, want_amount, want_unit, sell_item, sell_amount, sell_unit, stock, in_stock, enchants, notes, updated_at")
+    : Promise.resolve({ data: [] });
+  const [{ data: shops }, { data: listings }, { data: profiles }, unknownRes, histRes] = await Promise.all([
+    sb.from("shops").select("id, name, nation, city, timed_out, archived, is_open, owner_id"),
+    sb.from("listings").select("*"),
+    sb.from("profiles").select("id, timed_out"),
+    unknownP,
+    sb.from("market_history").select("day, item, side, median").eq("side", "sell").order("day", { ascending: false }).limit(400)
+  ]);
+  allShops = shops || [];
+  allListings = listings || [];
+  allProfiles = profiles || [];
+  if (unknownRes && unknownRes.error) console.warn("unknown_listings lists", unknownRes.error);
+  allUnknown = (unknownRes && unknownRes.data) || [];
+
+  const unk = includeUnknown && !scoped
+    ? allUnknown.map(mapUnknownListingForMarket).filter(Boolean)
+    : [];
+  const rows = computeMarketNow(allListings, allShops, allProfiles, place, { unknownListings: unk });
+  byItem = {};
+  (rows || []).forEach(m => { (byItem[m.item] = byItem[m.item] || { sell: null, buy: null })[m.side] = m; });
+
+  const bits = [city, nation].filter(Boolean);
+  document.getElementById("lists-note").textContent = bits.length
+    ? "Lists for " + bits.join(" · ") + ". Wide spreads, thin markets, and movers."
+    : "Wide spreads, thin markets, and the full movers list.";
+
+  const items = Object.keys(byItem);
+  if (!items.length) {
+    setMsg(msg, "No prices yet.");
+    return;
+  }
+
+  const thin = items.map(i => ({ i, m: byItem[i].sell })).filter(x => x.m && x.m.n > 0 && x.m.n < 3)
+    .sort((a, b) => a.m.n - b.m.n || a.i.localeCompare(b.i));
+  const spreads = items.map(i => {
+    const m = byItem[i].sell;
+    if (!m || !m.low || m.n < 2) return null;
+    return { i, m, ratio: m.high / m.low };
+  }).filter(Boolean).sort((a, b) => b.ratio - a.ratio);
+
+  const target = Date.now() - 7 * DAYMS;
+  const older = {};
+  (histRes.data || []).forEach(h => {
+    if (h.side !== "sell") return;
+    const t = Date.parse(h.day);
+    const age = (Date.now() - t) / DAYMS;
+    if (age < 5 || age > 10) return;
+    const d = Math.abs(t - target);
+    if (!older[h.item] || d < older[h.item].d) older[h.item] = { t, d, median: Number(h.median) };
+  });
+  const haveBaseline = Object.keys(older).length > 0;
+  const movers = items.map(i => {
+    const now = byItem[i].sell;
+    const old = older[i];
+    if (!now || !old || !old.median) return null;
+    const pct = ((now.median - old.median) / old.median) * 100;
+    return { i, pct };
+  }).filter(x => x && Math.abs(x.pct) >= 5).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+
+  const box = document.getElementById("lists");
+  box.hidden = false;
+  box.innerHTML =
+    line("Wide spreads", spreads, s =>
+      `<div class="rowline"><a href="${esc(itemHref(s.i))}">${esc(s.i)}</a>
+        <span class="meta">\u00d7${s.ratio >= 10 ? s.ratio.toFixed(0) : s.ratio.toFixed(1)} range \u00b7 ${s.m.n} shops</span></div>`,
+      "No wide spreads right now.") +
+    line("Thin markets", thin, t =>
+      `<div class="rowline"><a href="${esc(itemHref(t.i))}">${esc(t.i)}</a>
+        <span class="tag warn">${t.m.n} shop${t.m.n === 1 ? "" : "s"}</span></div>`,
+      "No thin markets right now.") +
+    line("Movers (~7 days)", movers, m =>
+      `<div class="rowline"><a href="${esc(itemHref(m.i))}">${esc(m.i)}</a>
+        <span class="delta ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "+" : ""}${m.pct.toFixed(0)}%</span></div>`,
+      haveBaseline ? "No big moves this week." : "Collecting price history. Check back soon.");
+}
+
+load().catch(err => setMsg(msg, err.message || "Couldn't load market lists.", "err"));
+</script>
+</body>
+</html>
