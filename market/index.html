@@ -70,6 +70,8 @@
       <button class="small" data-range="30">30 days</button>
       <button class="small" data-range="90">90 days</button>
       <button class="small" data-range="0">All</button>
+      <button type="button" class="small" data-side="sell">Selling for</button>
+      <button type="button" class="small" data-side="buy">Buying at</button>
       <button type="button" class="small" id="d-compare-listings" aria-pressed="false">Compare listings</button>
     </div>
     <div class="chartwrap" id="chart"></div>
@@ -102,7 +104,7 @@
         <div class="find-filter-toggles">
           <label class="find-filter-check"><input type="checkbox" id="m-exclude-unknown"> Exclude unknown listings</label>
         </div>
-        <p class="meta" style="margin:8px 0 0">Unknown listings are included by default and may skew the rate. They apply server-wide, not to a nation or city. Daily history charts stay shop-only.</p>
+        <p class="meta" style="margin:8px 0 0">Unknown listings are included by default and may skew the rate. They apply server-wide, not to a nation or city. Today's graph point follows this filter. Earlier saved days stay as they were recorded.</p>
       </div>
     </div>
     <div class="find-overlay-actions">
@@ -129,6 +131,7 @@ let selected = null;
 let itemHistory = { sell: [], buy: [] };
 let rangeDays = 30;
 let compareListings = false;
+let chartSide = "sell";
 let allShops = [];
 let allListings = [];
 let allUnknown = [];
@@ -555,6 +558,8 @@ async function openItem(item, opts) {
   const { data, error } = await sb.from("market_history").select("*").eq("item", item).order("day", { ascending: true });
   if (error) { document.getElementById("chart").innerHTML = '<p class="meta">Couldn\'t load history.</p>'; return; }
   itemHistory = { sell: (data || []).filter(h => h.side === "sell"), buy: (data || []).filter(h => h.side === "buy") };
+  const opened = enchantModes.length ? itemRatesForMode(item) : (byItem[item] || {});
+  chartSide = (!opened.sell && (opened.buy || itemHistory.buy.length) && !itemHistory.sell.length) ? "buy" : "sell";
   renderDetail();
 }
 
@@ -692,6 +697,35 @@ function paintCompareToggle() {
   btn.classList.toggle("on", compareListings);
   btn.setAttribute("aria-pressed", compareListings ? "true" : "false");
 }
+function paintChartSide() {
+  document.querySelectorAll("#ranges button[data-side]").forEach(b => {
+    const on = b.dataset.side === chartSide;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+function chartSideName() {
+  return chartSide === "buy" ? "Buying at" : "Selling for";
+}
+/** Saved days for one side, with today replaced by the live rate shown above the graph. */
+function historyPointsForSide(side, rates, cut) {
+  const pts = (itemHistory[side] || []).filter(h => Date.parse(h.day) >= cut)
+    .map(h => ({ d: h.day, m: Number(h.median), lo: Number(h.low), hi: Number(h.high), n: h.n }));
+  const { nation, city } = marketPlaceFilter();
+  const enchantHistory = enchantModes.length && enchantModeId !== "plain";
+  const live = rates && rates[side];
+  const today = new Date().toISOString().slice(0, 10);
+  if (nation || city) return pts;
+  // Enchant views are not in the saved daily history, so the graph uses today's live rate.
+  if (enchantHistory) {
+    if (!live || (rangeDays && Date.parse(today) < cut)) return [];
+    return [{ d: today, m: Number(live.median), lo: Number(live.low), hi: Number(live.high), n: live.n }];
+  }
+  const withoutToday = pts.filter(p => p.d !== today);
+  if (!live || (rangeDays && Date.parse(today) < cut)) return withoutToday;
+  withoutToday.push({ d: today, m: Number(live.median), lo: Number(live.low), hi: Number(live.high), n: live.n });
+  return withoutToday.sort((a, b) => a.d.localeCompare(b.d));
+}
 
 function renderDetail() {
   if (!selected) return;
@@ -703,36 +737,38 @@ function renderDetail() {
   const e = enchantModes.length ? itemRatesForMode(selected) : (byItem[selected] || {});
   document.getElementById("d-stats").innerHTML = stat("Shops are selling for", e.sell, SELL) + stat("Shops are buying at", e.buy, BUY);
   renderItemListings(selected);
+  paintChartSide();
   document.querySelectorAll("#ranges button[data-range]").forEach(b => b.classList.toggle("on", Number(b.dataset.range) === rangeDays));
   const cut = rangeDays ? Date.now() - rangeDays * DAYMS : 0;
-  const pick = rows => rows.filter(h => Date.parse(h.day) >= cut)
-    .map(h => ({ d: h.day, m: Number(h.median), lo: Number(h.low), hi: Number(h.high), n: h.n }));
-  const sellPts = pick(itemHistory.sell);
-  const buyPts = pick(itemHistory.buy);
+  const sidePts = historyPointsForSide(chartSide, e, cut);
   let series;
   const enchantHistory = enchantModes.length && enchantModeId !== "plain";
+  const sideColor = chartSide === "buy" ? BUY : SELL;
   if (compareListings) {
     const today = new Date().toISOString().slice(0, 10);
-    const days = [...new Set(sellPts.concat(buyPts).map(p => p.d).concat(today))]
+    const days = [...new Set(sidePts.map(p => p.d).concat(today))]
       .filter(d => !rangeDays || Date.parse(d) >= cut)
       .sort();
-    const listingLines = compareListingSeries(selected, days);
+    const wantSide = chartSide === "buy" ? "buys" : "sells";
+    const listingLines = compareListingSeries(selected, days).filter(s => s.side === wantSide);
     // Saved history is not split by enchant. Enchant views use today's live market rate instead.
-    let mainPts = sellPts.length ? sellPts : buyPts;
+    let mainPts = sidePts;
     if (enchantHistory) {
-      const live = e.sell || e.buy;
+      const live = e[chartSide];
       mainPts = live && days.length
         ? days.map(d => ({ d, m: live.median, lo: live.median, hi: live.median, n: live.n }))
         : [];
     }
     series = listingLines.concat(mainPts.length
-      ? [{ name: "Market price", color: SELL, outline: "#ffffff", shade: false, main: true, pts: mainPts }]
+      ? [{ name: "Market price", color: sideColor, outline: "#ffffff", shade: false, main: true, pts: mainPts }]
       : []);
   } else {
-    series = [{ name: "Selling for", color: SELL, pts: sellPts }, { name: "Buying at", color: BUY, pts: buyPts }]
-      .filter(s => s.pts.length);
+    series = sidePts.length ? [{ name: chartSideName(), color: sideColor, pts: sidePts }] : [];
   }
-  drawChart(document.getElementById("chart"), series);
+  const emptyChart = chartSide === "buy"
+    ? "No buying prices in this range yet."
+    : "No selling prices in this range yet.";
+  drawChart(document.getElementById("chart"), series, emptyChart);
   document.getElementById("legend").innerHTML = compareListings
     ? series.map(s => {
       const swatch = s.main
@@ -743,34 +779,39 @@ function renderDetail() {
       return `<span>${swatch}${label}</span>`;
     }).join("")
     : series.map(s => `<span><i style="background:${s.color}"></i>${s.name} (line = typical, shading = usual range)</span>`).join("");
-  const days = new Set([...itemHistory.sell, ...itemHistory.buy].map(h => h.day)).size;
+  const days = new Set(sidePts.map(p => p.d)).size;
   const { nation, city } = marketPlaceFilter();
   const scopeBits = [city, nation].filter(Boolean);
   const scopeNote = scopeBits.length
     ? ` Live rates above are for ${scopeBits.join(" \u00b7 ")} only; history chart is still server-wide.`
-    : "";
+    : " Today's point is the live rate above.";
+  const enchLabel = (currentEnchantMode() || {}).label || enchantModeId;
   const enchNote = enchantModes.length
-    ? (compareListings && enchantHistory
-      ? ` Listing lines and the market price use the “${(currentEnchantMode() || {}).label || enchantModeId}” enchant filter. Saved history is not split by enchant, so the market price line is today's rate.`
-      : ` Live rates and listing chips use the “${(currentEnchantMode() || {}).label || enchantModeId}” enchant filter; history is all enchants.`)
+    ? (enchantHistory
+      ? ` The graph uses today's “${enchLabel}” rate. Saved daily history is not split by enchant.`
+      : ` Live rates and listing chips use the “${enchLabel}” enchant filter.`)
     : "";
   const unkNote = compareListings
     ? (includeUnknownMarket ? " Listing lines include unknown listings." : " Listing lines use shop listings only.")
     : (includeUnknownMarket
-      ? " Live table includes unknown listings; history chart is still shop listings only."
-      : " Live table uses shop listings only; history chart is still shop listings only.");
+      ? " Today's point includes unknown listings. Earlier saved days stay as they were recorded."
+      : " Today's point uses shop listings only. Earlier saved days stay as they were recorded.");
   const compareNote = compareListings
     ? " Listing lines use each available listing's current price, from its last update. Shops at the same price share a line. Hover a line to see the stores."
     : "";
-  document.getElementById("d-note").textContent = (days < 7
+  document.getElementById("d-note").textContent = (enchantHistory
+    ? ""
+    : days < 1
+    ? "No history for this graph yet."
+    : days < 7
     ? `Only ${days} day${days === 1 ? "" : "s"} of history so far. The graph fills in as days pass.`
     : "Prices are saved once a day. Shops with odd prices are left out of both the line and the shading.") + scopeNote + enchNote + unkNote + compareNote;
 }
 
-function drawChart(el, series) {
+function drawChart(el, series, emptyText) {
   const kk = k();
   const all = series.flatMap(s => s.pts);
-  if (!all.length) { el.innerHTML = '<p class="meta">No history in this range yet.</p>'; return; }
+  if (!all.length) { el.innerHTML = `<p class="meta">${emptyText || "No history in this range yet."}</p>`; return; }
   const W = 720, H = 290, R = 14, T = 12, B = 28;
   const days = [...new Set(all.map(p => p.d))].sort();
   let lo = Math.min(...all.map(p => (p.lo != null ? p.lo : p.m) * kk)), hi = Math.max(...all.map(p => (p.hi != null ? p.hi : p.m) * kk));
@@ -851,6 +892,8 @@ document.getElementById("list").addEventListener("click", e => { const r = e.tar
 document.getElementById("ranges").addEventListener("click", e => {
   const b = e.target.closest("button[data-range]");
   if (b) { rangeDays = Number(b.dataset.range); renderDetail(); return; }
+  const sideBtn = e.target.closest("button[data-side]");
+  if (sideBtn) { chartSide = sideBtn.dataset.side === "buy" ? "buy" : "sell"; renderDetail(); return; }
   if (e.target.closest("#d-compare-listings")) {
     compareListings = !compareListings;
     renderDetail();
