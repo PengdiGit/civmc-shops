@@ -1,6 +1,7 @@
 // Live Discord slash commands. The Discord app sends interactions here,
 // so these handlers run on the interactions endpoint, not in the Node bot.
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { historyPoints, renderMarketChart } from "./market-chart.ts";
 
 type Admin = SupabaseClient;
 
@@ -986,6 +987,32 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
   return { embed, components };
 }
 
+async function withMarketChart(admin: Admin, rendered: Rendered, rows: Array<Record<string, unknown>>, item: string, enchant = "") {
+  const focus = marketFocusItem(rows, item);
+  if (!focus || !rendered.embed) return rendered;
+  const { data, error } = await admin.from("market_history").select("day, side, median, low, high").eq("item", focus).order("day");
+  if (error) return rendered;
+  const sell = historyPoints(data || [], "sell");
+  const buy = historyPoints(data || [], "buy");
+  const png = await renderMarketChart(sell, buy);
+  const description = String(rendered.embed.description || "");
+  if (!png) {
+    rendered.embed.description = `${description}\n\nNo daily price history for this item yet.`;
+    return rendered;
+  }
+  const path = `discord-charts/${focus.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item"}.png`;
+  const uploaded = await admin.storage.from("uploads").upload(path, png, { contentType: "image/png", upsert: true });
+  if (uploaded.error) return rendered;
+  rendered.embed.image = { url: `${storageUrl(path)}?v=${Date.now()}` };
+  const days = new Set([...sell, ...buy].map((point) => point.day)).size;
+  const note = days < 2
+    ? "Price history has one saved day so far."
+    : "Daily shop prices. The line is the typical price, and the shading is the usual range.";
+  const enchantNote = enchant && enchant !== "plain" ? " History is not split by enchant mode." : "";
+  rendered.embed.description = `${description}\n\n${note}${enchantNote}`;
+  return rendered;
+}
+
 async function loadMarket(admin: Admin, item: string, enchant: string) {
   const text = item.trim();
   const enchantText = enchant.trim();
@@ -1554,7 +1581,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       if (loaded.error) return message(loaded.error);
       const item = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
       const sessionId = await putSession(admin, discordId, { kind: "market", rows: loaded.rows, item, enchant: loaded.enchant });
-      return show(renderMarket(loaded.rows, 0, sessionId, item, loaded.enchant));
+      return show(await withMarketChart(admin, renderMarket(loaded.rows, 0, sessionId, item, loaded.enchant), loaded.rows, item, loaded.enchant));
     }
     if (name === "code") {
       const action = String(option(body, "action") || "");
@@ -1744,7 +1771,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     const page = Number(pageRaw) || 0;
     let rendered;
     if (payload.kind === "shops") rendered = renderShops(payload.rows, page, sessionId);
-    else if (payload.kind === "market") rendered = renderMarket(payload.rows, page, sessionId, payload.item, payload.enchant);
+    else if (payload.kind === "market") rendered = await withMarketChart(admin, renderMarket(payload.rows, page, sessionId, payload.item, payload.enchant), payload.rows, payload.item, payload.enchant);
     else if (payload.kind === "orders") rendered = renderOrders(payload.rows, page, sessionId);
     else rendered = renderListings(payload.title || payload.shop?.name || "Listings", payload.rows, page, sessionId, payload.shop, payload.back);
     return show(withPanel(rendered, !!payload.panel), true);
@@ -1787,7 +1814,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     if (loaded.error) return message(loaded.error);
     const item = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
     const next = await putSession(admin, discordId, { kind: "market", rows: loaded.rows, item, enchant: "plain", panel: !!session.payload.panel, back: { sessionId: customId.slice(3), page: 0 } });
-    return show(withPanel(renderMarket(loaded.rows, 0, next, item, "plain"), !!session.payload.panel), true);
+    return show(withPanel(await withMarketChart(admin, renderMarket(loaded.rows, 0, next, item, "plain"), loaded.rows, item, "plain"), !!session.payload.panel), true);
   }
   if (type === 3 && customId.startsWith("me:")) {
     const [, sessionId, modeId] = customId.split(":");
@@ -1798,7 +1825,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     if (loaded.error) return message(loaded.error);
     const shown = marketFocusItem(loaded.rows, loaded.item) || loaded.item;
     await admin.from("discord_interaction_sessions").update({ payload: { ...session.payload, rows: loaded.rows, item: shown, enchant: loaded.enchant } }).eq("id", sessionId);
-    return show(withPanel(renderMarket(loaded.rows, 0, sessionId, shown, loaded.enchant), !!session.payload.panel), true);
+    return show(withPanel(await withMarketChart(admin, renderMarket(loaded.rows, 0, sessionId, shown, loaded.enchant), loaded.rows, shown, loaded.enchant), !!session.payload.panel), true);
   }
   if (type === 3 && customId.startsWith("ms:")) {
     const [, sessionId] = customId.split(":");
