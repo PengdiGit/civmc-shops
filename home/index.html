@@ -272,6 +272,19 @@ function unknownListingsUi() {
 }
 let lastItemRows = [];
 let lastShopRows = [];
+let findPaintGen = 0;
+
+function repaintWhenCourierCapacityReady(gen) {
+  if (typeof refreshCourierCapacity !== "function") return;
+  const before = typeof courierOrdersReady === "function" && courierOrdersReady();
+  refreshCourierCapacity().then(() => {
+    if (gen !== findPaintGen) return;
+    const after = typeof courierOrdersReady === "function" && courierOrdersReady();
+    if (after === before) return;
+    if (mode.value === "shop" && results.classList.contains("shop-grid") && lastShopRows.length) paintShopResults(lastShopRows);
+    else if (results.classList.contains("offers") && lastItemRows.length) paintItemResults(lastItemRows);
+  }).catch(() => {});
+}
 let lastResultFocus = -1;
 let searchRan = false;
 let shopNameCache = []; // for autocomplete
@@ -1188,7 +1201,8 @@ async function ensureTipCounts(shops) {
   } catch (e) { tipCountByShop = tipCountByShop || {}; }
 }
 
-async function showShops(term) {
+async function showShops(term, prefetched) {
+  const paintGen = ++findPaintGen;
   heading.textContent = term ? 'Shops matching "' + term + '"' : "All shops";
   const title = (term ? term + " shops" : "Find a shop") + " - CivShops";
   setPageMeta({
@@ -1200,7 +1214,6 @@ async function showShops(term) {
   setMsg(msg, "Loading...");
   results.innerHTML = "";
   syncUrl();
-  if (typeof refreshCourierCapacity === "function") await refreshCourierCapacity();
   if (term) { pushRecentSearch("shop", term); renderRecentChips(); setFindCompact(true); }
   else setFindCompact(searchRan && !!norm(q.value));
 
@@ -1208,7 +1221,7 @@ async function showShops(term) {
     .select("id, owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, avatar_path, is_business, is_nation)), listings(id, updated_at, stock, in_stock, timed_out), reviews(rating, traded, timed_out, created_at)")
     .order("name", { ascending: true });
   if (term) query = query.ilike("name", "%"+term+"%");
-  const { data: all, error } = await query;
+  const { data: all, error } = await (prefetched || query);
 
   if (error) { setMsg(msg, "Couldn't load shops: " + error.message, "err"); return; }
   const data = (all || []).filter(s => shopListedPublicly(s, s.profiles));
@@ -1232,6 +1245,7 @@ async function showShops(term) {
     return;
   }
   await paintShopResults(data);
+  repaintWhenCourierCapacityReady(paintGen);
 }
 
 function paintItemResults(data) {
@@ -1365,6 +1379,7 @@ function mapUnknownListing(u) {
 }
 
 async function showItems(term) {
+  const paintGen = ++findPaintGen;
   const enchantMode = isEnchantMode();
   const enchantNeedles = enchantMode ? enchantNeedlesFrom(term) : [];
   const firstNeedle = enchantNeedles[0] || term;
@@ -1391,7 +1406,6 @@ async function showItems(term) {
   results.innerHTML = "";
   results.className = "offers";
   syncUrl();
-  if (typeof refreshCourierCapacity === "function") await refreshCourierCapacity();
   pushRecentSearch(mode.value, term);
   renderRecentChips();
   setFindCompact(true);
@@ -1483,6 +1497,7 @@ async function showItems(term) {
     return;
   }
   paintItemResults(data);
+  repaintWhenCourierCapacityReady(paintGen);
 }
 
 function search(quiet) {
@@ -1564,6 +1579,10 @@ syncModeUi();
   loadDirectoryAdSlot(document.getElementById("directory-ad-slot"), "web").catch(() => {});
   warmTipVotes();
   warmHonestyHistory();
+  const bootParams = new URLSearchParams(location.search);
+  const earlyShops = bootParams.get("q") ? null : sb.from("shops")
+    .select("id, owner_id, name, styled_name, icon_item, icon_path, city, nation, hours, find_note, transit_note, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, avatar_path, is_business, is_nation)), listings(id, updated_at, stock, in_stock, timed_out), reviews(rating, traded, timed_out, created_at)")
+    .order("name", { ascending: true });
   await profileP;
   const ps = new URLSearchParams(location.search);
   const defaults = loadFilterDefaults();
@@ -1608,20 +1627,23 @@ syncModeUi();
     fillSorts(preferClose);
     if (ps.get("sort") && [...sortSel.options].some(o => o.value === ps.get("sort"))) sortSel.value = ps.get("sort");
     if (ps.get("q")) await search(false);
-    else if (mode.value === "shop") await showShops("");
+    else if (mode.value === "shop") await showShops("", earlyShops);
     else renderEnchantChips();
   } else if (!hasCmp) {
     mode.value = "sell";
     syncModeUi();
     fillSorts(preferClose, "shop");
-    await showShops("");
+    await showShops("", earlyShops);
   } else {
     mode.value = "sell";
     syncModeUi();
     fillSorts(preferClose);
   }
   if (hasCmp || hasStoredCmp) await restoreCompareFromHash();
-})();
+})().catch(err => {
+  console.error(err);
+  setMsg(msg, "Couldn't load shops: " + ((err && err.message) || "Something went wrong."), "err");
+});
 
 (async function showPromoBanner() {
   const banner = document.getElementById("promo-banner");
