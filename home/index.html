@@ -151,6 +151,7 @@
             <input type="number" id="f-min-rate" min="0" step="any" placeholder="any" style="width:88px"></label>
           <label class="find-filter-check"><span class="find-filter-check-label">Max d/item</span>
             <input type="number" id="f-max-rate" min="0" step="any" placeholder="any" style="width:88px"></label>
+          <label class="find-filter-check"><input type="checkbox" id="f-diamonds"> Only listings that involve diamonds</label>
         </div>
       </div>
       <div class="filter-group" id="fg-unit">
@@ -227,6 +228,7 @@ const enchantHelp = document.getElementById("enchant-help");
 const fHasEnchants = document.getElementById("f-has-enchants");
 const fUnenchanted = document.getElementById("f-unenchanted");
 const fExcludeUnknown = document.getElementById("f-exclude-unknown");
+const fDiamonds = document.getElementById("f-diamonds");
 const resultCountEl = document.getElementById("result-count");
 const findBoard = document.querySelector(".find-board");
 let cityFilter = "";
@@ -246,6 +248,7 @@ let unenchantedOnly = false;
 let maxEnchantedOnly = false;
 let enchantModeFilter = ""; // market mode id, such as fortune
 let excludeUnknown = false;
+let diamondsOnly = false;
 let findMe = null; // { session, profile } when logged in
 
 /** Prefer commas for multiple enchants; a single token may be a multi-word name. */
@@ -416,7 +419,7 @@ function defaultFindFilters() {
     trusted: false, minRating: 0,
     inStock: true, updatedWeek: false, hasLocation: false, directions: false,
     minRate: null, maxRate: null, unit: "",
-    enchant: "", hasEnchants: false, unenchantedOnly: false, excludeUnknown: false
+    enchant: "", hasEnchants: false, unenchantedOnly: false, excludeUnknown: false, diamondsOnly: false
   };
 }
 function loadFilterDefaults() {
@@ -440,7 +443,8 @@ function loadFilterDefaults() {
       enchant: typeof o.enchant === "string" ? o.enchant : "",
       hasEnchants: !!o.hasEnchants,
       unenchantedOnly: !!o.unenchantedOnly,
-      excludeUnknown: !!o.excludeUnknown
+      excludeUnknown: !!o.excludeUnknown,
+      diamondsOnly: !!o.diamondsOnly
     };
   } catch (e) {
     return base;
@@ -465,7 +469,8 @@ function saveFilterDefaults() {
       unenchantedOnly: !!unenchantedOnly,
       maxEnchanted: !!maxEnchantedOnly,
       enchantMode: enchantModeFilter || "",
-      excludeUnknown: !!excludeUnknown
+      excludeUnknown: !!excludeUnknown,
+      diamondsOnly: !!diamondsOnly
     }));
   } catch (e) {}
 }
@@ -477,6 +482,7 @@ function syncFilterControls() {
   fHasLoc.checked = !!hasLocationOnly;
   fDirections.checked = !!hasDirectionsOnly;
   fExcludeUnknown.checked = !!excludeUnknown;
+  if (fDiamonds) fDiamonds.checked = !!diamondsOnly;
   fMinRate.value = minDealRate != null ? String(minDealRate) : "";
   fMaxRate.value = maxDealRate != null ? String(maxDealRate) : "";
   fUnit.value = unitFilter || "";
@@ -512,7 +518,8 @@ function activeFilterCount() {
     + (sellWant && enchantModeFilter ? 1 : 0)
     + (sellWant && hasEnchantsOnly ? 1 : 0)
     + (sellWant && unenchantedOnly ? 1 : 0)
-    + (unknownListingsUi() && listingMode && excludeUnknown ? 1 : 0);
+    + (unknownListingsUi() && listingMode && excludeUnknown ? 1 : 0)
+    + (listingMode && diamondsOnly ? 1 : 0);
 }
 function updateFilterChrome() {
   syncFilterControls();
@@ -543,6 +550,7 @@ function updateFilterChrome() {
   if ((mode.value === "sell" || mode.value === "want") && hasEnchantsOnly) bits.push("Enchanted only");
   if ((mode.value === "sell" || mode.value === "want") && unenchantedOnly) bits.push("Unenchanted only");
   if (unknownListingsUi() && isItemMode() && excludeUnknown) bits.push("No unknowns");
+  if (isItemMode() && diamondsOnly) bits.push("Diamonds only");
   if (bits.length) {
     activeFiltersEl.hidden = false;
     activeFiltersEl.textContent = bits.join(" \u00b7 ") + " \u00b7 edit in Filters";
@@ -630,6 +638,7 @@ function syncUrl() {
     if ((mode.value === "sell" || mode.value === "want") && hasEnchantsOnly) sp.set("has_enchants", "1");
     if ((mode.value === "sell" || mode.value === "want") && unenchantedOnly) sp.set("unenchanted_only", "1");
     if (unknownListingsUi() && excludeUnknown) sp.set("no_unknown", "1");
+    if (diamondsOnly) sp.set("diamonds", "1");
   }
   const qs = sp.toString();
   history.replaceState(null, "", u.pathname + (qs ? "?" + qs : "") + u.hash);
@@ -711,6 +720,7 @@ function applyFindFilters(rows, shopOf, kind) {
       }
     }
     if (kind === "listing") {
+      if (diamondsOnly && !listingInvolvesDiamonds(r)) return false;
       if (!listingMatchesUnit(r, buying, unitFilter)) return false;
       if (minDealRate != null || maxDealRate != null) {
         const rate = dealRate(r, buying);
@@ -840,6 +850,12 @@ fExcludeUnknown.addEventListener("change", () => {
   excludeUnknown = fExcludeUnknown.checked;
   reapplyFindFilters({ refetchItems: true });
 });
+if (fDiamonds) {
+  fDiamonds.addEventListener("change", () => {
+    diamondsOnly = fDiamonds.checked;
+    reapplyFindFilters();
+  });
+}
 
 document.getElementById("filter-open").addEventListener("click", openFilters);
 filterOverlay.addEventListener("click", e => {
@@ -863,6 +879,7 @@ document.getElementById("clear-filters").addEventListener("click", () => {
   maxEnchantedOnly = false;
   enchantModeFilter = "";
   excludeUnknown = false;
+  diamondsOnly = false;
   reapplyFindFilters({ refetchItems: true });
 });
 document.getElementById("save-filter-defaults").addEventListener("click", () => {
@@ -1292,6 +1309,13 @@ results.addEventListener("click", async e => {
   paintItemResults(lastItemRows);
 });
 
+function listingInvolvesDiamonds(l) {
+  if (!l) return false;
+  if (norm(l.sell_item) === "diamond") return true;
+  const wants = typeof listingWantOptions === "function" ? listingWantOptions(l) : [{ item: l.want_item }];
+  return wants.some(w => norm(w && w.item) === "diamond");
+}
+
 function mapUnknownListing(u) {
   return {
     id: u.id,
@@ -1543,6 +1567,7 @@ syncModeUi();
   hasLocationOnly = ps.has("has_loc") ? ps.get("has_loc") === "1" : !!defaults.hasLocation;
   hasDirectionsOnly = ps.has("directions") ? ps.get("directions") === "1" : !!defaults.directions;
   excludeUnknown = ps.has("no_unknown") ? ps.get("no_unknown") === "1" : !!defaults.excludeUnknown;
+  diamondsOnly = ps.has("diamonds") ? ps.get("diamonds") === "1" : !!defaults.diamondsOnly;
   {
     const mn = ps.has("min_rate") ? parseFloat(ps.get("min_rate")) : defaults.minRate;
     minDealRate = mn != null && !isNaN(mn) ? mn : null;
