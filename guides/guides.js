@@ -897,7 +897,7 @@ const GUIDES = [
     body: `
       <p class="guide-lead"><a href="../../market/">Market</a> shows unenchanted rates from public shops. Enchanted listings are left out of these rates. Use the market to see whether a shop price is usual, then open Find shops to buy.</p>
       ${shot("market.jpg", "CivShops market page", "Pick a nation or city, filter items, and open an item for its rate.")}
-      ${toc([["choose", "Choose the market"], ["lists", "Movers, spreads, and thin markets"], ["item", "Open an item"], ["unknown", "Unknown listings"]])}
+      ${toc([["choose", "Choose the market"], ["lists", "Movers and market lists"], ["item", "Open an item"], ["unknown", "Unknown listings"]])}
       <h2 id="choose">Choose the market</h2>
       ${steps([
         "Set <b>Market for</b> to all nations, one nation, or one city.",
@@ -905,12 +905,9 @@ const GUIDES = [
         "Show prices as diamonds per item, or diamonds per stack of 64."
       ])}
       <p>The item table lists the sell rate, the buy rate, the spread, and how many shops are behind the rate. A dash means that side has no unenchanted listing in the current market.</p>
-      <h2 id="lists">Movers, spreads, and thin markets</h2>
-      <ul>
-        <li><b>Movers</b> lists items whose rate changed over about 7 days.</li>
-        <li><b>Wide spreads</b> lists items with a big gap between shops.</li>
-        <li><b>Thin markets</b> lists items with only one shop.</li>
-      </ul>
+      <h2 id="lists">Movers and market lists</h2>
+      <p><b>Movers</b> on the market page shows the top 3 items whose sell rate changed over about 7 days. Press <b>Show all</b> to see the rest.</p>
+      <p><a href="../../market/lists/">Wide spreads and thin markets</a> is a separate list. Wide spreads are items with a big gap between shop prices. Thin markets are items with fewer than 3 shops.</p>
       ${shot("market-item.jpg", "Market detail for chest", "An item shows the sell rate, the buy rate, and the shops behind it.")}
       <h2 id="item">Open an item</h2>
       <p>Open an item to see what shops are selling it for and what shops are buying it for, plus the usual range and the shop count. Open a shop from that page if you want the listing. The same market is in the mod.</p>

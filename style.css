@@ -2659,6 +2659,8 @@ table.bulk-table th { color: var(--dim); font-weight: 600; border-top: 0; }
   padding: 4px 0; border-top: 1px solid var(--line); font-size: .88rem;
 }
 .intel-card .rowline:first-of-type { border-top: 0; }
+.intel-more { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.intel-more .small { text-decoration: none; }
 .delta.up { color: var(--accent); }
 .delta.down { color: var(--bad); }
 
