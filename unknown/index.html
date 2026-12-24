@@ -42,11 +42,9 @@ const body = document.getElementById("body");
 
 (async () => {
   await renderNav();
-  const ctx = await requireLogin();
-  if (!ctx) return;
-  if (!(typeof UNKNOWN_LISTINGS_UI !== "undefined" && UNKNOWN_LISTINGS_UI && ctx.profile && ctx.profile.is_head)) {
-    setMsg(msg, "Unknown listings are head-admin only for now.", "err");
-    body.innerHTML = emptyState("This preview is not available on your account yet.", "../home/", "Back to Find");
+  if (!(typeof UNKNOWN_LISTINGS_UI !== "undefined" && UNKNOWN_LISTINGS_UI)) {
+    setMsg(msg, "Unknown listings are not available.", "err");
+    body.innerHTML = emptyState("This listing is not available.", "../home/", "Back to Find");
     return;
   }
 

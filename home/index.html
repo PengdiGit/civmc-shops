@@ -263,8 +263,7 @@ function joinEnchantList(parts) {
 }
 
 function unknownListingsUi() {
-  return typeof UNKNOWN_LISTINGS_UI !== "undefined" && !!UNKNOWN_LISTINGS_UI &&
-    !!(findMe && findMe.profile && findMe.profile.is_head);
+  return typeof UNKNOWN_LISTINGS_UI !== "undefined" && !!UNKNOWN_LISTINGS_UI;
 }
 let lastItemRows = [];
 let lastShopRows = [];
