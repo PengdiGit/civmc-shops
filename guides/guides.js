@@ -254,6 +254,7 @@ const GUIDES = [
       <h2 id="deal">Deal, unit, and enchants</h2>
       <p>These filters apply to item searches.</p>
       <ul>
+        <li><b>Only listings that involve diamonds</b> hides trades that use some other item instead of diamonds.</li>
         <li><b>Min d/item</b> and <b>Max d/item</b> set a deal-rate range in diamonds per item.</li>
         <li><b>Unit</b> limits results to each, CI, or CS.</li>
         <li><b>Contains</b> keeps listings whose enchants include the text you type.</li>
