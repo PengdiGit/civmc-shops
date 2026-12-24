@@ -1001,7 +1001,7 @@ async function withMarketChart(admin: Admin, rendered: Rendered, rows: Array<Rec
     return rendered;
   }
   const path = `discord-charts/${focus.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "item"}.png`;
-  const uploaded = await admin.storage.from("uploads").upload(path, png, { contentType: "image/png", upsert: true });
+  const uploaded = await admin.storage.from("uploads").upload(path, new Blob([png], { type: "image/png" }), { contentType: "image/png", upsert: true });
   if (uploaded.error) return rendered;
   rendered.embed.image = { url: `${storageUrl(path)}?v=${Date.now()}` };
   const days = new Set([...sell, ...buy].map((point) => point.day)).size;
