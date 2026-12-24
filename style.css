@@ -3197,6 +3197,21 @@ body.admin-page {
   margin-bottom: 16px;
 }
 .admin-money-grid .card { margin: 0; }
+button.analytics-box {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button.analytics-box[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#analytics-graph { margin: 0 0 16px; }
+#analytics-graph .mod-section-head { margin-bottom: 6px; }
+#analytics-graph h3 { margin: 0; }
 .admin-money-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .admin-money-table th, .admin-money-table td {
   text-align: left;

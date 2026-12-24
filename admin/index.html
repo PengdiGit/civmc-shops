@@ -7,7 +7,7 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=70">
+<link rel="stylesheet" href="../style.css?v=71">
 </head>
 <body class="admin-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -358,6 +358,14 @@
     <div class="msg" id="analyticsmsg"></div>
     <p style="margin:0 0 12px"><button type="button" class="small" id="analytics-refresh">Refresh</button></p>
     <div class="admin-money-grid" id="analytics-summary"></div>
+    <div id="analytics-graph" hidden>
+      <div class="mod-section-head">
+        <h3 id="analytics-graph-title">Graph</h3>
+        <button type="button" class="small" id="analytics-graph-close">Close</button>
+      </div>
+      <p class="meta" id="analytics-graph-note"></p>
+      <div id="analytics-graph-bars"></div>
+    </div>
     <h3>On the site now</h3>
     <div class="bulk-table-wrap">
       <table class="admin-money-table">
@@ -1552,6 +1560,55 @@ function analyticsWhen(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
 }
+const ANALYTICS_GRAPHS = {
+  active: { title: "Active now", note: "People who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "people" },
+  signed_in_now: { title: "Signed in now", note: "Signed-in people who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "signed_in" },
+  guests_now: { title: "Guests now", note: "Guests who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "guests" },
+  mod_online: { title: "Mod online", note: "Mod clients seen in the last 10 minutes, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "mod_online" },
+  accounts: { title: "Accounts", note: "Accounts that existed at the end of each UTC day.", source: "days", field: "accounts" },
+  verified: { title: "Verified", note: "Accounts verified by the end of each UTC day.", source: "days", field: "verified" },
+  linked: { title: "Discord and Minecraft linked", note: "Accounts linked on both Discord and Minecraft by the end of each UTC day.", source: "days", field: "linked" },
+  new_today: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
+  new_7d: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
+  seen_1d: { title: "Accounts seen", note: "Signed-in visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
+  timed_out: { title: "Timed out", note: "Accounts timed out, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "timed_out" },
+  visits_today: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
+  visitors_today: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  visits_signed_in: { title: "Signed-in visits", note: "Signed-in page loads on each UTC day.", source: "days", field: "signed_in_visits" },
+  visits_guest: { title: "Guest visits", note: "Guest page loads on each UTC day.", source: "days", field: "guest_visits" },
+  visits_7d: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
+  visitors_7d: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  visits_30d: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
+  visitors_30d: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  shops: { title: "Shops", note: "Shops that still exist and had been created by the end of each UTC day.", source: "days", field: "shops" },
+  listings: { title: "Listings", note: "Listings that are not timed out, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "listings" }
+};
+let analyticsGraphKey = "";
+let analyticsGraphData = null;
+function paintAnalyticsGraph() {
+  const panel = document.getElementById("analytics-graph");
+  const spec = ANALYTICS_GRAPHS[analyticsGraphKey];
+  document.querySelectorAll("#analytics-summary .analytics-box").forEach(btn => {
+    btn.setAttribute("aria-pressed", btn.dataset.graph === analyticsGraphKey ? "true" : "false");
+  });
+  if (!panel) return;
+  if (!spec || !analyticsGraphData) {
+    panel.hidden = true;
+    return;
+  }
+  const rows = (analyticsGraphData[spec.source] || []).map(row => ({
+    label: row.label || "",
+    value: Number(row[spec.field]) || 0
+  }));
+  const max = rows.reduce((m, row) => Math.max(m, row.value), 0);
+  document.getElementById("analytics-graph-title").textContent = spec.title;
+  document.getElementById("analytics-graph-note").textContent = spec.note;
+  document.getElementById("analytics-graph-bars").innerHTML = rows.length ? rows.map(row => {
+    const width = max ? Math.max(2, Math.round(row.value / max * 100)) : 2;
+    return `<div class="admin-analytics-day"><span>${esc(row.label)}</span><span class="admin-analytics-bar" style="width:${width}%"></span><span>${esc(analyticsNum(row.value))}</span></div>`;
+  }).join("") : `<p class="meta">No graph points yet.</p>`;
+  panel.hidden = false;
+}
 async function loadAnalyticsPage(quiet) {
   const msgEl = document.getElementById("analyticsmsg");
   if (!me?.is_head) return;
@@ -1562,29 +1619,31 @@ async function loadAnalyticsPage(quiet) {
   const visits = data.visits || {};
   const active = data.active || {};
   const site = data.site || {};
+  analyticsGraphData = data.graphs || null;
   document.getElementById("analytics-summary").innerHTML = [
-    ["Active now", analyticsNum(active.people)],
-    ["Signed in now", analyticsNum(active.signed_in)],
-    ["Guests now", analyticsNum(active.guests)],
-    ["Mod online", analyticsNum(active.mod_online)],
-    ["Accounts", analyticsNum(accounts.total)],
-    ["Verified", analyticsNum(accounts.verified)],
-    ["Discord and Minecraft linked", analyticsNum(accounts.linked)],
-    ["New accounts today", analyticsNum(accounts.new_today)],
-    ["New accounts, 7 days", analyticsNum(accounts.new_7d)],
-    ["Accounts seen today", analyticsNum(accounts.seen_1d)],
-    ["Timed out", analyticsNum(accounts.timed_out)],
-    ["Visits today", analyticsNum(visits.today)],
-    ["Visitors today", analyticsNum(visits.today_unique)],
-    ["Signed-in visits today", analyticsNum(visits.today_signed_in)],
-    ["Guest visits today", analyticsNum(visits.today_guest)],
-    ["Visits, 7 days", analyticsNum(visits.d7)],
-    ["Visitors, 7 days", analyticsNum(visits.d7_unique)],
-    ["Visits, 30 days", analyticsNum(visits.d30)],
-    ["Visitors, 30 days", analyticsNum(visits.d30_unique)],
-    ["Shops", analyticsNum(site.shops)],
-    ["Listings", analyticsNum(site.listings)],
-  ].map(row => `<div class="card"><div class="meta">${esc(row[0])}</div><strong>${esc(row[1])}</strong></div>`).join("");
+    ["active", "Active now", analyticsNum(active.people)],
+    ["signed_in_now", "Signed in now", analyticsNum(active.signed_in)],
+    ["guests_now", "Guests now", analyticsNum(active.guests)],
+    ["mod_online", "Mod online", analyticsNum(active.mod_online)],
+    ["accounts", "Accounts", analyticsNum(accounts.total)],
+    ["verified", "Verified", analyticsNum(accounts.verified)],
+    ["linked", "Discord and Minecraft linked", analyticsNum(accounts.linked)],
+    ["new_today", "New accounts today", analyticsNum(accounts.new_today)],
+    ["new_7d", "New accounts, 7 days", analyticsNum(accounts.new_7d)],
+    ["seen_1d", "Accounts seen today", analyticsNum(accounts.seen_1d)],
+    ["timed_out", "Timed out", analyticsNum(accounts.timed_out)],
+    ["visits_today", "Visits today", analyticsNum(visits.today)],
+    ["visitors_today", "Visitors today", analyticsNum(visits.today_unique)],
+    ["visits_signed_in", "Signed-in visits today", analyticsNum(visits.today_signed_in)],
+    ["visits_guest", "Guest visits today", analyticsNum(visits.today_guest)],
+    ["visits_7d", "Visits, 7 days", analyticsNum(visits.d7)],
+    ["visitors_7d", "Visitors, 7 days", analyticsNum(visits.d7_unique)],
+    ["visits_30d", "Visits, 30 days", analyticsNum(visits.d30)],
+    ["visitors_30d", "Visitors, 30 days", analyticsNum(visits.d30_unique)],
+    ["shops", "Shops", analyticsNum(site.shops)],
+    ["listings", "Listings", analyticsNum(site.listings)],
+  ].map(row => `<button type="button" class="card analytics-box" data-graph="${esc(row[0])}" aria-pressed="false"><div class="meta">${esc(row[1])}</div><strong>${esc(row[2])}</strong></button>`).join("");
+  paintAnalyticsGraph();
   const here = data.here || [];
   document.getElementById("analytics-here").innerHTML = here.length ? here.map(row => `<tr>
     <td>${esc(row.name || "Guest")}${row.signed_in ? "" : " · guest"}</td>
@@ -1612,6 +1671,16 @@ async function loadAnalyticsPage(quiet) {
   }, 20000);
 }
 document.getElementById("analytics-refresh").addEventListener("click", () => loadAnalyticsPage());
+document.getElementById("analytics-summary").addEventListener("click", event => {
+  const btn = event.target.closest(".analytics-box");
+  if (!btn) return;
+  analyticsGraphKey = analyticsGraphKey === btn.dataset.graph ? "" : btn.dataset.graph;
+  paintAnalyticsGraph();
+});
+document.getElementById("analytics-graph-close").addEventListener("click", () => {
+  analyticsGraphKey = "";
+  paintAnalyticsGraph();
+});
 
 load().finally(pageReady);
 </script>
