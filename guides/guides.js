@@ -912,7 +912,7 @@ const GUIDES = [
       ${shot("market-item.jpg", "Market detail for chest", "An item shows the sell rate, the buy rate, and the shops behind it.")}
       <h2 id="item">Open an item</h2>
       <p>Open an item to see what shops are selling it for and what shops are buying it for, plus the usual range and the shop count. Open a shop from that page if you want the listing. The same market is in the mod.</p>
-      <p>The history graph has a <b>Compare listings</b> button. Turn it on to draw a line for each available listing. Shops with the same price share a line, and hovering that line shows the stores. The market price stays as a green line with a white outline.</p>
+      <p>The history graph has <b>Selling for</b> and <b>Buying at</b> buttons. Use them to switch the graph between the sell price and the buy price. <b>Compare listings</b> draws a line for each available listing on the side you are viewing. Shops with the same price share a line, and hovering that line shows the stores. The market price stays as a green line with a white outline.</p>
       <h2 id="unknown">Unknown listings</h2>
       <p>The market includes unknown listings by default. Those listings came from a scan and were never claimed by the owner. They may skew the rate. Open Filters and check <b>Exclude unknown listings</b> if you want prices only from shops that listed the item themselves.</p>`
   },
