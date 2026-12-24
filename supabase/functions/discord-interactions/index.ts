@@ -7,8 +7,10 @@ import {
   handleShopAutocomplete,
   handleShopCommand,
   handleShopComponent,
+  inspectItemEmojis,
   isShopCommand,
   registerShopCommands,
+  syncItemEmojis,
 } from "./shop-commands.ts";
 
 const STAFF_DISCORD_IDS = new Set([
@@ -319,6 +321,9 @@ Deno.serve(async (req) => {
     }
     if (!(await secretsMatch(botSecret, expected))) return json({ error: "Bot auth failed." }, 401);
     try {
+      const action = (req.headers.get("x-civshops-bot-action") || "").trim();
+      if (action === "inspect-emojis") return json(await inspectItemEmojis());
+      if (action === "sync-emojis") return json(await syncItemEmojis(admin, 50));
       return json(await registerShopCommands(admin));
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : String(err) }, 500);

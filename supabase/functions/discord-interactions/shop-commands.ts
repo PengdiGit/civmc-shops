@@ -36,6 +36,31 @@ const ITEM_ALIAS: Record<string, string> = {
   empty_map: "map",
   fossil: "prismarine shard",
   fossils: "prismarine shard",
+  steak: "cooked beef",
+  "block of iron": "iron block",
+  block_of_iron: "iron block",
+  "block of raw iron": "raw iron block",
+  block_of_raw_iron: "raw iron block",
+  "book and quill": "writable book",
+  book_and_quill: "writable book",
+  "block of redstone": "redstone block",
+  block_of_redstone: "redstone block",
+  "block of copper": "copper block",
+  block_of_copper: "copper block",
+  "block of raw copper": "raw copper block",
+  block_of_raw_copper: "raw copper block",
+  "block of lapis lazuli": "lapis block",
+  block_of_lapis_lazuli: "lapis block",
+  "deepslate lapis lazuli ore": "deepslate lapis ore",
+  deepslate_lapis_lazuli_ore: "deepslate lapis ore",
+  "lapis lazuli ore": "lapis ore",
+  lapis_lazuli_ore: "lapis ore",
+  "nether quartz": "quartz",
+  nether_quartz: "quartz",
+  "block of quartz": "quartz block",
+  block_of_quartz: "quartz block",
+  "wayfinder armor trim": "wayfinder armor trim smithing template",
+  wayfinder_armor_trim: "wayfinder armor trim smithing template",
 };
 
 function civEmbed(title: string, description = "", url?: string, fields: EmbedField[] = [], extra: EmbedExtra = {}) {
@@ -151,6 +176,174 @@ function itemImage(name: unknown) {
   const alias = ITEM_ALIAS[key] || ITEM_ALIAS[key.replace(/ /g, "_")] || key;
   const file = encodeURIComponent(alias.replace(/ /g, "_")) + ".png";
   return `${SITE}/Minecraft_Items/${file}`;
+}
+
+type ItemEmoji = { id: string; name: string };
+let itemEmojis = new Map<string, ItemEmoji>();
+let itemEmojisLoaded = 0;
+
+function itemFileKey(name: unknown) {
+  const key = plainText(name).toLowerCase();
+  if (!key) return "";
+  const alias = ITEM_ALIAS[key] || ITEM_ALIAS[key.replace(/ /g, "_")] || key;
+  return alias.replace(/ /g, "_");
+}
+
+function emojiNameFor(key: string) {
+  const cleaned = key.replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "") || "item";
+  if (cleaned.length >= 2 && cleaned.length <= 32) return cleaned;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+  const suffix = (hash >>> 0).toString(36);
+  return `${cleaned.slice(0, Math.max(1, 31 - suffix.length))}_${suffix}`.slice(0, 32);
+}
+
+let cachedApplicationId = "";
+
+async function botApplicationId() {
+  if (cachedApplicationId) return cachedApplicationId;
+  const res = await discordBot("/oauth2/applications/@me");
+  if (!res.ok) throw new Error(`Could not read the Discord application: ${res.status}`);
+  const app = await res.json();
+  cachedApplicationId = String(app.id || "");
+  if (!cachedApplicationId) throw new Error("Discord application id missing.");
+  return cachedApplicationId;
+}
+
+async function discordBot(path: string, init: RequestInit = {}) {
+  const token = Deno.env.get("DISCORD_BOT_TOKEN") || "";
+  if (!token) throw new Error("DISCORD_BOT_TOKEN is not set.");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(`https://discord.com/api/v10${path}`, {
+      ...init,
+      headers: { Authorization: `Bot ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) },
+    });
+    if (res.status !== 429) return res;
+    const body = await res.json().catch(() => ({}));
+    const wait = Math.ceil(Number(body.retry_after || 1) * 1000);
+    await new Promise((resolve) => setTimeout(resolve, Math.min(Math.max(wait, 250), 5000)));
+  }
+  throw new Error("Discord emoji request stayed rate limited.");
+}
+
+export async function loadItemEmojis() {
+  if (itemEmojis.size && Date.now() - itemEmojisLoaded < 10 * 60_000) return;
+  try {
+    const res = await discordBot(`/applications/${await botApplicationId()}/emojis`);
+    if (!res.ok) return;
+    const body = await res.json();
+    const next = new Map<string, ItemEmoji>();
+    for (const emoji of body.items || []) {
+      if (emoji?.name && emoji?.id) next.set(String(emoji.name), { id: String(emoji.id), name: String(emoji.name) });
+    }
+    itemEmojis = next;
+    itemEmojisLoaded = Date.now();
+  } catch (_) {
+    /* Keep the last map, or plain item names if none loaded. */
+  }
+}
+
+function itemEmoji(name: unknown) {
+  const key = itemFileKey(name);
+  return key ? itemEmojis.get(emojiNameFor(key)) || null : null;
+}
+
+function itemMark(name: unknown) {
+  const label = plainText(name) || "item";
+  const emoji = itemEmoji(name);
+  return emoji ? `<:${emoji.name}:${emoji.id}> ${label}` : label;
+}
+
+function markedTradeLine(listing: Record<string, unknown>) {
+  const wantUnit = listing.want_unit ? ` ${listing.want_unit}` : "";
+  const sellUnit = listing.sell_unit ? ` ${listing.sell_unit}` : "";
+  return `${listing.want_amount} ${itemMark(listing.want_item)}${wantUnit} → ${listing.sell_amount} ${itemMark(listing.sell_item)}${sellUnit}`;
+}
+
+function selectEmoji(name: unknown) {
+  const emoji = itemEmoji(name);
+  return emoji ? { id: emoji.id, name: emoji.name } : undefined;
+}
+
+async function pngDataUri(key: string) {
+  const res = await fetch(`${SITE}/Minecraft_Items/${encodeURIComponent(key)}.png`);
+  if (!res.ok) return "";
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!bytes.length || bytes.length > 256 * 1024) return "";
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:image/png;base64,${btoa(binary)}`;
+}
+
+export async function inspectItemEmojis() {
+  const appRes = await discordBot("/oauth2/applications/@me");
+  const app = appRes.ok ? await appRes.json() : {};
+  const guildRes = await discordBot("/users/@me/guilds");
+  const guilds = guildRes.ok ? await guildRes.json() : [];
+  const emojiRes = await discordBot(`/applications/${await botApplicationId()}/emojis`);
+  const emojiBody = await emojiRes.json().catch(() => ({}));
+  const appEmojis = emojiRes.ok ? (emojiBody.items || []) : [];
+  const guildEmojis = [];
+  for (const guild of guilds) {
+    const res = await discordBot(`/guilds/${guild.id}/emojis`);
+    const rows = res.ok ? await res.json() : [];
+    guildEmojis.push({
+      id: String(guild.id),
+      name: String(guild.name || ""),
+      emojiCount: Array.isArray(rows) ? rows.length : 0,
+      emojiNames: Array.isArray(rows) ? rows.slice(0, 40).map((emoji: { name?: string }) => String(emoji.name || "")) : [],
+    });
+  }
+  return {
+    guilds: guildEmojis,
+    applicationEmojis: appEmojis.length,
+    applicationStatus: emojiRes.status,
+    applicationError: emojiRes.ok ? "" : emojiBody,
+    configuredApplicationId: APP_ID(),
+    tokenApplicationId: String(app.id || ""),
+    tokenApplicationName: String(app.name || ""),
+    applicationLookupStatus: appRes.status,
+  };
+}
+
+export async function syncItemEmojis(admin: Admin, limit = 40) {
+  await loadItemEmojis();
+  const names = new Set(["diamond", "chest", "minecart", "chest minecart", "player head", "ender eye"]);
+  const [{ data: listings }, { data: unknown }, { data: market }] = await Promise.all([
+    admin.from("listings").select("sell_item, want_item").eq("timed_out", false).limit(1000),
+    admin.from("unknown_listings").select("sell_item, want_item").limit(500),
+    admin.rpc("market_now", { include_unknown: true }),
+  ]);
+  for (const row of [...(listings || []), ...(unknown || [])]) {
+    if (row.sell_item) names.add(String(row.sell_item));
+    if (row.want_item) names.add(String(row.want_item));
+  }
+  for (const row of market || []) if (row.item) names.add(String(row.item));
+  const missing = [...names].map(itemFileKey).filter((key, index, all) => key && all.indexOf(key) === index && !itemEmojis.has(emojiNameFor(key)));
+  const uploaded: string[] = [];
+  const skipped: string[] = [];
+  for (const key of missing.slice(0, Math.max(1, limit))) {
+    const image = await pngDataUri(key);
+    if (!image) {
+      skipped.push(key);
+      continue;
+    }
+    const res = await discordBot(`/applications/${await botApplicationId()}/emojis`, {
+      method: "POST",
+      body: JSON.stringify({ name: emojiNameFor(key), image }),
+    });
+    if (!res.ok) {
+      const detail = await res.text();
+      skipped.push(`${key}:${res.status}:${detail.slice(0, 180)}`);
+      continue;
+    }
+    const emoji = await res.json();
+    if (emoji?.id && emoji?.name) itemEmojis.set(String(emoji.name), { id: String(emoji.id), name: String(emoji.name) });
+    uploaded.push(key);
+  }
+  itemEmojisLoaded = Date.now();
+  const sample = itemEmojis.get("diamond_pickaxe") || null;
+  return { uploaded: uploaded.length, skipped, remaining: Math.max(0, missing.length - uploaded.length - skipped.length), total: itemEmojis.size, sample };
 }
 
 function storageUrl(path: unknown) {
@@ -418,8 +611,8 @@ function listingEmbed(listing: Record<string, unknown>, shop?: Record<string, un
     listing.group_name ? `Group: ${plainText(listing.group_name)}` : "",
   ].filter(Boolean);
   return civEmbed(
-    `${plainText(listing.sell_item) || "Listing"}`,
-    `${tradeLine(listing)}\n${stockText(listing)} · ${plainText(shopRow.name) || "Shop"}${shopRow.city ? ` · ${plainText(shopRow.city)}` : ""}${extras.length ? `\n${extras.join("\n")}` : ""}\n[Open listing](${listingUrl(shopRow, listing.id)})`,
+    itemMark(listing.sell_item) || "Listing",
+    `${markedTradeLine(listing)}\n${stockText(listing)} · ${plainText(shopRow.name) || "Shop"}${shopRow.city ? ` · ${plainText(shopRow.city)}` : ""}${extras.length ? `\n${extras.join("\n")}` : ""}\n[Open listing](${listingUrl(shopRow, listing.id)})`,
     listingUrl(shopRow, listing.id),
     [],
     { thumbnail: itemImage(listing.sell_item) },
@@ -465,6 +658,7 @@ function renderListings(title: string, rows: Array<Record<string, unknown>>, pag
         label: `${plainText(listing.sell_item) || "listing"} · ${listing.id}`.slice(0, 100),
         description: `${tradeLine(listing)} · ${stockText(listing)}`.slice(0, 100),
         value: String(listing.id),
+        ...(selectEmoji(listing.sell_item) ? { emoji: selectEmoji(listing.sell_item) } : {}),
       })),
     }]));
   }
@@ -741,7 +935,7 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
   const lines = slice.map((entry) => {
     const sell = entry.sell as Record<string, unknown> | undefined;
     const buy = entry.buy as Record<string, unknown> | undefined;
-    return `**${plainText(entry.item) || "Item"}**\n${marketSideLine("Sell", sell)}\n${marketSideLine("Buy", buy)}`;
+    return `**${itemMark(entry.item) || "Item"}**\n${marketSideLine("Sell", sell)}\n${marketSideLine("Buy", buy)}`;
   });
   const only = marketFocusItem(rows, item);
   const modes = only ? marketEnchantModes(only) : [];
@@ -769,6 +963,7 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
       options: slice.map((entry) => ({
         label: (plainText(entry.item) || "item").slice(0, 100),
         value: String(entry.item).slice(0, 100),
+        ...(selectEmoji(entry.item) ? { emoji: selectEmoji(entry.item) } : {}),
       })),
     }]));
   }
@@ -784,6 +979,7 @@ function renderMarket(rows: Array<Record<string, unknown>>, page: number, sessio
           entry.buy ? `Buy ${marketRate((entry.buy as Record<string, unknown>).median)}` : "",
         ].filter(Boolean).join(" · ").slice(0, 100) || "Market item",
         value: String(entry.item).slice(0, 100),
+        ...(selectEmoji(entry.item) ? { emoji: selectEmoji(entry.item) } : {}),
       })),
     }]));
   }
@@ -907,8 +1103,8 @@ async function renderBasket(admin: Admin, profileId: string, discordId: string, 
     const shop = listingShop(listing);
     const mark = Number(item.listing_id) === Number(selected.listing_id) ? " · selected" : "";
     return {
-      name: `${item.quantity} × ${plainText(listing.sell_item) || "listing"}${mark}`,
-      value: `${tradeLine(listing)}\n${plainText(shop.name) || "Shop"}\n[Open listing](${listingUrl(shop, item.listing_id)})`,
+      name: `${item.quantity} × ${itemMark(listing.sell_item) || "listing"}${mark}`,
+      value: `${markedTradeLine(listing)}\n${plainText(shop.name) || "Shop"}\n[Open listing](${listingUrl(shop, item.listing_id)})`,
     };
   });
   const select = {
@@ -952,7 +1148,7 @@ async function renderAdded(admin: Admin, profileId: string, discordId: string, l
   return {
     embed: civEmbed(
       "Added to basket",
-      `${line.quantity} × ${tradeLine(listing)}\n${plainText(shop.name) || "Shop"}\nSet the amount you want, or remove it.\n[Open listing](${listingUrl(shop, listingId)})`,
+      `${line.quantity} × ${markedTradeLine(listing)}\n${plainText(shop.name) || "Shop"}\nSet the amount you want, or remove it.\n[Open listing](${listingUrl(shop, listingId)})`,
       listingUrl(shop, listingId),
       [
         { name: "In basket", value: String(line.quantity), inline: true },
@@ -1272,6 +1468,7 @@ export function isShopCommand(name: string) {
 }
 
 export async function handleShopAutocomplete(admin: Admin, body: Record<string, unknown>) {
+  await loadItemEmojis();
   const focused = focusedOption(body);
   const command = String((body.data as { name?: string })?.name || "");
   const q = String(focused?.value || "");
@@ -1312,6 +1509,7 @@ export async function handleShopAutocomplete(admin: Admin, body: Record<string, 
 }
 
 export async function handleShopCommand(admin: Admin, body: Record<string, unknown>, discordId: string) {
+  await loadItemEmojis();
   const name = String((body.data as { name?: string })?.name || "");
   try {
     if (name === "civshops" || name === "help") {
@@ -1485,6 +1683,7 @@ function modalValue(body: Record<string, unknown>, customId: string) {
 }
 
 export async function handleShopComponent(admin: Admin, body: Record<string, unknown>, discordId: string) {
+  await loadItemEmojis();
   const customId = String((body.data as { custom_id?: string })?.custom_id || "");
   const type = Number(body.type);
   if (type === 3 && customId.startsWith("hm:")) {
