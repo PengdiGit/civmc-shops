@@ -4102,14 +4102,24 @@ function marketQuantile(sorted, q) {
 /** Read every unknown listing page. Supabase caps one response at 1000 rows. */
 async function fetchUnknownListingPages(select, tweak) {
   const page = 1000;
-  const out = [];
-  for (let from = 0; from < 20000; from += page) {
-    let q = sb.from("unknown_listings").select(select).order("updated_at", { ascending: false }).range(from, from + page - 1);
+  const make = (from, to, opts) => {
+    let q = sb.from("unknown_listings").select(select, opts).order("updated_at", { ascending: false }).range(from, to);
     if (typeof tweak === "function") q = tweak(q);
-    const { data, error } = await q;
-    if (error) return { data: out, error };
-    out.push(...(data || []));
-    if (!data || data.length < page) break;
+    return q;
+  };
+  const countRes = await make(0, 0, { count: "exact", head: true });
+  if (countRes.error) return { data: [], error: countRes.error };
+  const total = Number(countRes.count) || 0;
+  if (!total) return { data: [], error: null };
+  const reqs = [];
+  for (let from = 0; from < total && from < 20000; from += page) {
+    reqs.push(make(from, from + page - 1));
+  }
+  const pages = await Promise.all(reqs);
+  const out = [];
+  for (const res of pages) {
+    if (res.error) return { data: out, error: res.error };
+    out.push(...(res.data || []));
   }
   return { data: out, error: null };
 }
@@ -4127,7 +4137,12 @@ function mapUnknownListingForMarket(u) {
     sell_unit: u.sell_unit,
     in_stock: u.in_stock !== false,
     timed_out: false,
-    enchants: u.enchants
+    enchants: u.enchants,
+    x: u.x,
+    y: u.y,
+    z: u.z,
+    updated_at: u.updated_at,
+    id: u.id
   };
 }
 
@@ -4183,22 +4198,19 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
     if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) continue;
     // Match market_now(): unenchanted only (null / blank enchants), unless caller opted out
     if (unenchantedOnly && String(l.enchants || "").trim()) continue;
-    if (CURRENCY[l.want_item] != null && CURRENCY[l.sell_item] == null)
-      push(l.sell_item, "sell", l.shop_id, rawCount(l.want_amount, l.want_unit) * CURRENCY[l.want_item] / rawCount(l.sell_amount, l.sell_unit));
-    if (CURRENCY[l.sell_item] != null && CURRENCY[l.want_item] == null)
-      push(l.want_item, "buy", l.shop_id, rawCount(l.sell_amount, l.sell_unit) * CURRENCY[l.sell_item] / rawCount(l.want_amount, l.want_unit));
+    const sellRate = marketTradeRate(l, "sell");
+    const buyRate = marketTradeRate(l, "buy");
+    if (sellRate != null) push(l.sell_item, "sell", l.shop_id, sellRate);
+    if (buyRate != null) push(l.want_item, "buy", l.shop_id, buyRate);
   }
   const scoped = !!(city || nation);
   if (!scoped && unknownRows.length) {
-    for (const l of unknownRows) {
-      if (!l || l.in_stock === false) continue;
-      if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) continue;
-      if (unenchantedOnly && String(l.enchants || "").trim()) continue;
-      const sid = l.shop_id || ("unk:" + l.id);
-      if (CURRENCY[l.want_item] != null && CURRENCY[l.sell_item] == null)
-        push(l.sell_item, "sell", sid, rawCount(l.want_amount, l.want_unit) * CURRENCY[l.want_item] / rawCount(l.sell_amount, l.sell_unit));
-      if (CURRENCY[l.sell_item] != null && CURRENCY[l.want_item] == null)
-        push(l.want_item, "buy", sid, rawCount(l.sell_amount, l.sell_unit) * CURRENCY[l.sell_item] / rawCount(l.want_amount, l.want_unit));
+    for (const l of latestUnknownMarketVotes(unknownRows, unenchantedOnly)) {
+      const sid = unknownChestShopId(l);
+      const sellRate = marketTradeRate(l, "sell");
+      const buyRate = marketTradeRate(l, "buy");
+      if (sellRate != null) push(l.sell_item, "sell", sid, sellRate);
+      if (buyRate != null) push(l.want_item, "buy", sid, buyRate);
     }
   }
   const groups = {};
@@ -4209,9 +4221,7 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
   });
   return Object.values(groups).map(g => {
     const v = g.v.slice().sort((a, b) => a - b);
-    const q1 = marketQuantile(v, 0.25), med = marketQuantile(v, 0.5), q3 = marketQuantile(v, 0.75);
-    const spread = Math.max(1.5 * (q3 - q1), 0.3 * med);
-    const kept = v.filter(x => x >= q1 - spread && x <= q3 + spread);
+    const kept = marketKeptRates(v);
     return {
       item: g.item, side: g.side,
       median: marketQuantile(kept, 0.5), low: kept[0], high: kept[kept.length - 1],
@@ -4219,6 +4229,109 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
     };
   });
 }
+
+function marketTradeRate(l, side) {
+  if (!l) return null;
+  const itemAmt = side === "sell" ? rawCount(l.sell_amount, l.sell_unit) : rawCount(l.want_amount, l.want_unit);
+  const payAmt = side === "sell" ? rawCount(l.want_amount, l.want_unit) : rawCount(l.sell_amount, l.sell_unit);
+  if (!(itemAmt > 0) || !(payAmt > 0)) return null;
+  if (side === "sell") {
+    if (CURRENCY[l.want_item] == null || CURRENCY[l.sell_item] != null) return null;
+    const rate = payAmt * CURRENCY[l.want_item] / itemAmt;
+    return rate > 0 && isFinite(rate) ? rate : null;
+  }
+  if (CURRENCY[l.sell_item] == null || CURRENCY[l.want_item] != null) return null;
+  const rate = payAmt * CURRENCY[l.sell_item] / itemAmt;
+  return rate > 0 && isFinite(rate) ? rate : null;
+}
+
+function unknownChestShopId(l) {
+  if (l && l.x != null && l.y != null && l.z != null) return "chest:" + l.x + ":" + l.y + ":" + l.z;
+  return (l && (l.shop_id || ("unk:" + l.id))) || "unk";
+}
+
+function unknownVoteNewer(a, b) {
+  const ta = Date.parse(a && a.updated_at) || 0;
+  const tb = Date.parse(b && b.updated_at) || 0;
+  if (ta !== tb) return ta > tb;
+  return Number(a && a.id || 0) > Number(b && b.id || 0);
+}
+
+/** One unknown chest counts once per item and side, using the newest live row. */
+function latestUnknownMarketVotes(rows, unenchantedOnly) {
+  const best = new Map();
+  for (const l of rows || []) {
+    if (!l || l.in_stock === false) continue;
+    if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) continue;
+    if (unenchantedOnly && String(l.enchants || "").trim()) continue;
+    const side = marketTradeRate(l, "sell") != null ? "sell" : (marketTradeRate(l, "buy") != null ? "buy" : "");
+    if (!side) continue;
+    const item = side === "sell" ? l.sell_item : l.want_item;
+    const key = unknownChestShopId(l) + "|" + item + "|" + side;
+    const prev = best.get(key);
+    if (!prev || unknownVoteNewer(l, prev)) best.set(key, l);
+  }
+  return [...best.values()];
+}
+
+function marketKeptRates(sorted) {
+  const v = (sorted || []).slice().sort((a, b) => a - b);
+  if (!v.length) return v;
+  const q1 = marketQuantile(v, 0.25), med = marketQuantile(v, 0.5), q3 = marketQuantile(v, 0.75);
+  const spread = Math.max(1.5 * (q3 - q1), 0.3 * med);
+  const kept = v.filter(x => x >= q1 - spread && x <= q3 + spread);
+  if (kept.length < 3) return kept;
+  const bandMed = marketQuantile(kept.slice().sort((a, b) => a - b), 0.5);
+  if (!(bandMed > 0)) return kept;
+  const banded = kept.filter(x => x <= 4 * bandMed && x >= bandMed / 4);
+  return banded.length ? banded : kept;
+}
+async function fetchMarketHistoryRows(select, build) {
+  const page = 1000;
+  const out = [];
+  for (let from = 0; from < 20000; from += page) {
+    let q = sb.from("market_history").select(select).range(from, from + page - 1);
+    if (typeof build === "function") q = build(q);
+    const { data, error } = await q;
+    if (error) return { data: out, error };
+    out.push(...(data || []));
+    if (!data || data.length < page) break;
+  }
+  return { data: out, error: null };
+}
+
+function marketUtcDay(daysAgo) {
+  return new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
+}
+
+/** One baseline day about a week ago. Days saved before unknown listings were included are not comparable. */
+function marketMoverBaseline(hist, liveSellCount) {
+  const target = Date.now() - 7 * 86400000;
+  const byDay = {};
+  (hist || []).forEach(h => {
+    if (!h || h.side !== "sell" || !h.day) return;
+    (byDay[h.day] = byDay[h.day] || []).push(h);
+  });
+  const days = Object.keys(byDay);
+  if (!days.length) return { older: {}, comparable: false, day: "" };
+  days.sort((a, b) => Math.abs(Date.parse(a) - target) - Math.abs(Date.parse(b) - target) || a.localeCompare(b));
+  const day = days[0];
+  const rows = byDay[day] || [];
+  if (liveSellCount > 0 && rows.length < liveSellCount * 0.5) {
+    return { older: {}, comparable: false, day };
+  }
+  const older = {};
+  rows.forEach(h => { older[h.item] = { median: Number(h.median) }; });
+  return { older, comparable: Object.keys(older).length > 0, day };
+}
+
+async function loadMarketMoverHistory() {
+  return fetchMarketHistoryRows("day, item, side, median", q =>
+    q.eq("side", "sell").gte("day", marketUtcDay(10)).lte("day", marketUtcDay(5))
+      .order("day", { ascending: true }).order("item", { ascending: true })
+  );
+}
+
 function marketSparkline(values, color) {
   const vals = (values || []).map(Number).filter(n => !isNaN(n));
   if (vals.length < 2) return '<span class="m-spark empty" title="Not enough history"></span>';
