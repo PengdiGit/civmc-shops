@@ -2476,12 +2476,12 @@ body.ui-modal-open { overflow: hidden; }
 .place-combo-empty { padding: 8px 10px; }
 
 .find-quick-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
-.find-quick-chips .chip-btn, .find-recent button {
+.find-quick-chips .chip-btn {
   font-size: .82rem; padding: 4px 10px; border-radius: 4px;
   background: color-mix(in srgb, var(--bg) 70%, var(--panel));
   border: 1px solid var(--line); color: var(--dim); cursor: pointer;
 }
-.find-quick-chips .chip-btn:hover, .find-recent button:hover,
+.find-quick-chips .chip-btn:hover,
 .find-quick-chips .chip-btn.on { color: var(--accent); border-color: var(--accent); }
 .find-result-count { margin: 0 0 8px; color: var(--dim); font-size: .9rem; }
 .find-board.is-compact .find-board-top { display: none; }

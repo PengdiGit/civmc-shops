@@ -19,7 +19,7 @@
 <meta name="twitter:image" content="https://civshops.pengworld.net/Minecraft_Items/chest.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=64">
+<link rel="stylesheet" href="../style.css?v=74">
 </head>
 <body class="find-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -72,8 +72,6 @@
       <div class="find-quick-chips" id="quick-chips">
         <button type="button" class="chip-btn" id="near-me" title="Sort by Closest using your saved coords">Near me</button>
         <button type="button" class="chip-btn" id="diamonds-only" aria-pressed="false" title="Only listings that involve diamonds">Diamonds only</button>
-        <span class="meta find-recent-label" id="recent-label" hidden>Recent</span>
-        <span class="find-recent" id="recent-searches"></span>
       </div>
     </div>
   </header>
@@ -193,7 +191,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js?v=2"></script>
-<script src="../app.js?v=92"></script>
+<script src="../app.js?v=95"></script>
 <script src="../place-picker.js"></script>
 <script>
 const q = document.getElementById("q");
@@ -592,19 +590,6 @@ function setFindCompact(on) {
   searchRan = !!on;
   if (findBoard) findBoard.classList.toggle("is-compact", !!on);
 }
-function renderRecentChips() {
-  const wrap = document.getElementById("recent-searches");
-  const label = document.getElementById("recent-label");
-  const list = loadRecentSearches();
-  if (!list.length) {
-    wrap.innerHTML = "";
-    label.hidden = true;
-    return;
-  }
-  label.hidden = false;
-  wrap.innerHTML = list.map((r, i) =>
-    `<button type="button" data-recent="${i}" title="${esc(r.mode)}">${esc(r.q)}</button>`).join("");
-}
 function listingUnitOf(l, buying) {
   return buying ? (l.want_unit || "") : (l.sell_unit || "");
 }
@@ -924,19 +909,6 @@ document.getElementById("near-me").addEventListener("click", () => {
   sortSel.value = "close";
   search(true);
 });
-document.getElementById("recent-searches").addEventListener("click", e => {
-  const b = e.target.closest("[data-recent]");
-  if (!b) return;
-  const r = loadRecentSearches()[Number(b.dataset.recent)];
-  if (!r) return;
-  mode.value = FIND_MODES.includes(r.mode) ? r.mode : "sell";
-  setSearchTerm(r.q);
-  q.setAttribute("list", "");
-  syncModeUi();
-  fillSorts(!!getHere());
-  search(false);
-});
-
 function onEnchantChipClick(e) {
   const maxBtn = e.target.closest("[data-max-enchanted]");
   if (maxBtn) {
@@ -1214,7 +1186,7 @@ async function showShops(term, prefetched) {
   setMsg(msg, "Loading...");
   results.innerHTML = "";
   syncUrl();
-  if (term) { pushRecentSearch("shop", term); renderRecentChips(); setFindCompact(true); }
+  if (term) setFindCompact(true);
   else setFindCompact(searchRan && !!norm(q.value));
 
   let query = sb.from("shops")
@@ -1406,8 +1378,6 @@ async function showItems(term) {
   results.innerHTML = "";
   results.className = "offers";
   syncUrl();
-  pushRecentSearch(mode.value, term);
-  renderRecentChips();
   setFindCompact(true);
 
   const safeTerm = String(enchantMode ? apiEnchantTerm : term).replace(/[%*,()]/g, " ").replace(/\s+/g, " ").trim();
@@ -1553,7 +1523,6 @@ if (typeof bindSearchCombo === "function") {
     search(false);
   });
 }
-renderRecentChips();
 syncModeUi();
 
 (async () => {

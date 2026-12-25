@@ -4045,22 +4045,6 @@ async function sendReport(type, id, reasons) {
   return error ? { text: error.message, kind: "err" } : { text: "Report sent. Thanks!", kind: "ok" };
 }
 
-// ---- find: recent searches (localStorage)
-const RECENT_SEARCHES_KEY = "civmc_recent_searches";
-function loadRecentSearches() {
-  try {
-    const a = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) || "[]");
-    return Array.isArray(a) ? a.filter(x => x && typeof x.q === "string").slice(0, 8) : [];
-  } catch (e) { return []; }
-}
-function pushRecentSearch(mode, q) {
-  const term = String(q || "").trim();
-  if (!term) return;
-  const m = ["sell", "want", "shop", "enchant"].includes(mode) ? mode : "sell";
-  const next = [{ mode: m, q: term }, ...loadRecentSearches().filter(x => !(x.mode === m && x.q.toLowerCase() === term.toLowerCase()))].slice(0, 8);
-  try { localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next)); } catch (e) {}
-}
-
 // ---- listings: owner order + groups
 function listingIsOut(l) {
   return !!(l && (l.in_stock === false || l.stock === 0));
