@@ -354,7 +354,7 @@
     <div class="mod-section-head">
       <h2>Analytics</h2>
     </div>
-    <p class="meta">Visits are page loads. A person counts as active when their page checked in during the last 5 minutes. Visit counts start when this tracking went live. Days are UTC.</p>
+    <p class="meta">Visits are page loads. A visitor is one person on a UTC day: a signed-in account, or a guest browser that did not sign in that day. Loading more pages that day does not add another visitor. A person counts as active when their page checked in during the last 5 minutes. Visit counts start when this tracking went live. Days are UTC.</p>
     <div class="msg" id="analyticsmsg"></div>
     <p style="margin:0 0 12px"><button type="button" class="small" id="analytics-refresh">Refresh</button></p>
     <div class="admin-money-grid" id="analytics-summary"></div>
@@ -1567,31 +1567,33 @@ function analyticsWhen(iso) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
 }
 const ANALYTICS_GRAPHS = {
-  active: { title: "Active now", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
-  signed_in_now: { title: "Signed in now", note: "Signed-in visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
-  guests_now: { title: "Guests now", note: "Guest visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "guests" },
+  active: { title: "Active now", note: "People who visited on each UTC day. A signed-in account counts once. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  signed_in_now: { title: "Signed in now", note: "Signed-in accounts that visited on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
+  guests_now: { title: "Guests now", note: "Guest browsers that visited and did not sign in on each UTC day. Visit tracking starts when it went live.", source: "days", field: "guests" },
   mod_online: { title: "Mod online", note: "Last mod-online count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "mod_online" },
   accounts: { title: "Accounts", note: "Accounts that existed at the end of each UTC day.", source: "days", field: "accounts" },
   verified: { title: "Verified", note: "Accounts verified by the end of each UTC day.", source: "days", field: "verified" },
   linked: { title: "Discord and Minecraft linked", note: "Accounts linked on both Discord and Minecraft by the end of each UTC day.", source: "days", field: "linked" },
   new_today: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
   new_7d: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
-  seen_1d: { title: "Accounts seen", note: "Signed-in visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
+  seen_1d: { title: "Accounts seen", note: "Signed-in accounts that visited on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
   timed_out: { title: "Timed out", note: "Last timed-out count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "timed_out" },
   visits_today: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
-  visitors_today: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  visitors_today: { title: "Visitors", note: "People who visited on each UTC day. A signed-in account counts once, and repeat page loads that day do not add another visitor. Visit tracking starts when it went live.", source: "days", field: "visitors" },
   visits_signed_in: { title: "Signed-in visits", note: "Signed-in page loads on each UTC day.", source: "days", field: "signed_in_visits" },
   visits_guest: { title: "Guest visits", note: "Guest page loads on each UTC day.", source: "days", field: "guest_visits" },
   visits_7d: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
-  visitors_7d: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  visitors_7d: { title: "Visitors", note: "People who visited on each UTC day. A signed-in account counts once, and repeat page loads that day do not add another visitor. Visit tracking starts when it went live.", source: "days", field: "visitors" },
   visits_30d: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
-  visitors_30d: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  visitors_30d: { title: "Visitors", note: "People who visited on each UTC day. A signed-in account counts once, and repeat page loads that day do not add another visitor. Visit tracking starts when it went live.", source: "days", field: "visitors" },
   shops: { title: "Shops", note: "Shops that still exist and had been created by the end of each UTC day.", source: "days", field: "shops" },
   listings: { title: "Listings", note: "Last listing count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "listings" }
 };
 let analyticsGraphKey = "";
 let analyticsGraphData = null;
 let analyticsRangeDays = 7;
+let analyticsVisitStart = "";
+const ANALYTICS_VISIT_FIELDS = new Set(["visits", "visitors", "signed_in_visits", "guest_visits", "accounts_seen", "guests"]);
 function analyticsRangeLabel() {
   if (analyticsRangeDays === 7) return "7 days";
   if (analyticsRangeDays === 30) return "30 days";
@@ -1600,7 +1602,7 @@ function analyticsRangeLabel() {
 function analyticsRowsInRange(rows) {
   if (!analyticsRangeDays) return rows;
   const cut = new Date(Date.now() - (analyticsRangeDays - 1) * 86400000).toISOString().slice(0, 10);
-  return rows.filter(row => String(row.day || row.label || "") >= cut);
+  return rows.filter(row => String(row.day || row.label || "").slice(0, 10) >= cut);
 }
 function paintAnalyticsRanges() {
   document.querySelectorAll("#analytics-ranges button[data-range]").forEach(btn => {
@@ -1683,10 +1685,13 @@ function paintAnalyticsGraph() {
     panel.hidden = true;
     return;
   }
-  const rows = analyticsRowsInRange(analyticsGraphData[spec.source] || []).map(row => ({
+  let rows = analyticsRowsInRange(analyticsGraphData[spec.source] || []).map(row => ({
     day: String(row.day || row.label || "").slice(0, 10),
     value: Number(row[spec.field]) || 0
   })).filter(row => row.day);
+  if (analyticsVisitStart && ANALYTICS_VISIT_FIELDS.has(spec.field)) {
+    rows = rows.filter(row => row.day >= analyticsVisitStart);
+  }
   document.getElementById("analytics-graph-title").textContent = spec.title;
   document.getElementById("analytics-graph-note").textContent = spec.note + " Showing " + analyticsRangeLabel() + ".";
   paintAnalyticsRanges();
@@ -1704,6 +1709,7 @@ async function loadAnalyticsPage(quiet) {
   const active = data.active || {};
   const site = data.site || {};
   analyticsGraphData = data.graphs || null;
+  analyticsVisitStart = visits.first_at ? String(visits.first_at).slice(0, 10) : "";
   document.getElementById("analytics-summary").innerHTML = [
     ["active", "Active now", analyticsNum(active.people)],
     ["signed_in_now", "Signed in now", analyticsNum(active.signed_in)],
@@ -1721,9 +1727,9 @@ async function loadAnalyticsPage(quiet) {
     ["visits_signed_in", "Signed-in visits today", analyticsNum(visits.today_signed_in)],
     ["visits_guest", "Guest visits today", analyticsNum(visits.today_guest)],
     ["visits_7d", "Visits, 7 days", analyticsNum(visits.d7)],
-    ["visitors_7d", "Visitors, 7 days", analyticsNum(visits.d7_unique)],
+    ["visitors_7d", "Unique visitors, 7 days", analyticsNum(visits.d7_unique)],
     ["visits_30d", "Visits, 30 days", analyticsNum(visits.d30)],
-    ["visitors_30d", "Visitors, 30 days", analyticsNum(visits.d30_unique)],
+    ["visitors_30d", "Unique visitors, 30 days", analyticsNum(visits.d30_unique)],
     ["shops", "Shops", analyticsNum(site.shops)],
     ["listings", "Listings", analyticsNum(site.listings)],
   ].map(row => `<button type="button" class="card analytics-box" data-graph="${esc(row[0])}" aria-pressed="false"><div class="meta">${esc(row[1])}</div><strong>${esc(row[2])}</strong></button>`).join("");
