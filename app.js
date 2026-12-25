@@ -4304,30 +4304,39 @@ function marketUtcDay(daysAgo) {
   return new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
 }
 
-/** One baseline day about a week ago. Days saved before unknown listings were included are not comparable. */
+function marketMoverLabel(day) {
+  if (!day) return "Movers";
+  const today = new Date().toISOString().slice(0, 10);
+  const age = Math.round((Date.parse(today) - Date.parse(day)) / 86400000);
+  if (age >= 6 && age <= 8) return "Movers (~7 days)";
+  const when = new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return "Movers (since " + when + ")";
+}
+
+/** A prior day whose saved sell list is wide enough to compare with today's market. Prefer the day closest to a week ago. */
 function marketMoverBaseline(hist, liveSellCount) {
   const target = Date.now() - 7 * 86400000;
+  const today = new Date().toISOString().slice(0, 10);
   const byDay = {};
   (hist || []).forEach(h => {
-    if (!h || h.side !== "sell" || !h.day) return;
+    if (!h || h.side !== "sell" || !h.day || h.day >= today) return;
     (byDay[h.day] = byDay[h.day] || []).push(h);
   });
-  const days = Object.keys(byDay);
-  if (!days.length) return { older: {}, comparable: false, day: "" };
+  const days = Object.keys(byDay).filter(day => {
+    const rows = byDay[day] || [];
+    return !(liveSellCount > 0 && rows.length < liveSellCount * 0.5);
+  });
+  if (!days.length) return { older: {}, comparable: false, day: "", label: "Movers" };
   days.sort((a, b) => Math.abs(Date.parse(a) - target) - Math.abs(Date.parse(b) - target) || a.localeCompare(b));
   const day = days[0];
-  const rows = byDay[day] || [];
-  if (liveSellCount > 0 && rows.length < liveSellCount * 0.5) {
-    return { older: {}, comparable: false, day };
-  }
   const older = {};
-  rows.forEach(h => { older[h.item] = { median: Number(h.median) }; });
-  return { older, comparable: Object.keys(older).length > 0, day };
+  (byDay[day] || []).forEach(h => { older[h.item] = { median: Number(h.median) }; });
+  return { older, comparable: Object.keys(older).length > 0, day, label: marketMoverLabel(day) };
 }
 
 async function loadMarketMoverHistory() {
   return fetchMarketHistoryRows("day, item, side, median", q =>
-    q.eq("side", "sell").gte("day", marketUtcDay(10)).lte("day", marketUtcDay(5))
+    q.eq("side", "sell").gte("day", marketUtcDay(14)).lt("day", marketUtcDay(0))
       .order("day", { ascending: true }).order("item", { ascending: true })
   );
 }

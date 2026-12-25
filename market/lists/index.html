@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#7fb35a">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../../style.css?v=72">
+<link rel="stylesheet" href="../../style.css?v=73">
 </head>
 <body class="market-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -25,7 +25,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../../config.js"></script>
-<script src="../../app.js?v=93"></script>
+<script src="../../app.js?v=94"></script>
 <script>
 const msg = document.getElementById("msg");
 const DAYMS = 86400000;
@@ -122,10 +122,10 @@ async function load() {
       `<div class="rowline"><a href="${esc(itemHref(t.i))}">${esc(t.i)}</a>
         <span class="tag warn">${t.m.n} shop${t.m.n === 1 ? "" : "s"}</span></div>`,
       "No thin markets right now.") +
-    line("Movers (~7 days)", movers, m =>
+    line(baseline.label || "Movers", movers, m =>
       `<div class="rowline"><a href="${esc(itemHref(m.i))}">${esc(m.i)}</a>
         <span class="delta ${m.pct >= 0 ? "up" : "down"}">${m.pct >= 0 ? "+" : ""}${m.pct.toFixed(0)}%</span></div>`,
-      haveBaseline ? "No big moves this week." : "Not yet a comparable week of history.");
+      haveBaseline ? "No big moves in this stretch." : "Not yet a comparable stretch of history.");
   setMsg(msg, "");
 }
 
