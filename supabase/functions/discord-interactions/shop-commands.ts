@@ -1403,7 +1403,7 @@ const SHOP_COMMANDS = [
     { type: 10, name: "amount", description: "Diamonds", required: true },
   ] },
   { name: "withdraw", description: "Request a wallet withdrawal", type: 1, options: [
-    { type: 10, name: "amount", description: "Diamonds", required: true },
+    { type: 10, name: "amount", description: "Diamonds, at least 5", required: true, min_value: 5 },
     { type: 3, name: "sort_code", description: "Monument Bank sort code" },
   ] },
   { name: "order", description: "Add a listing to your Discord basket", type: 1, options: [
@@ -1611,7 +1611,7 @@ export async function handleShopCommand(admin: Admin, body: Record<string, unkno
       const gate = walletGate(profile);
       if (gate) return message(gate);
       const amount = Number(option(body, "amount"));
-      const min = name === "withdraw" ? 0.01 : 1;
+      const min = name === "withdraw" ? 5 : 1;
       if (!walletAmountOk(amount, min)) return message(`Enter a diamond amount from ${min} to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
       if (name === "transfer") {
         const username = String(option(body, "user") || "").trim();
@@ -1991,7 +1991,7 @@ export async function handleShopComponent(admin: Admin, body: Record<string, unk
     const gate = walletGate(profile);
     if (gate) return message(gate);
     const amount = Number(modalValue(body, "amount"));
-    const min = customId === "waw" ? 0.01 : 1;
+    const min = customId === "waw" ? 5 : 1;
     if (!walletAmountOk(amount, min)) return message(`Enter a diamond amount from ${min} to 100000, with up to 2 decimal places.\n${site("/wallet/")}`);
     if (customId === "wad") {
       const id = await putSession(admin, discordId, { kind: "deposit", amount }, 2 * 60_000);
