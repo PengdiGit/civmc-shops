@@ -473,6 +473,32 @@ function courierPayExtraHtml(d) {
   if (goods > 0) bits.push(`Paid for items ${diaPay(goods)}`);
   return bits.length ? `<p class="meta">${bits.join(" · ")}</p>` : "";
 }
+const courierPeople = {};
+async function loadCourierPeople(rows) {
+  const ids = [...new Set((rows || []).map(d => d && d.courier_id).filter(id => id && !courierPeople[id]))];
+  if (!ids.length) return;
+  const { data, error } = await sb.from("profiles").select("id, username, mc_username").in("id", ids);
+  if (error) return;
+  for (const p of data || []) courierPeople[p.id] = p;
+}
+function courierPerson(d) {
+  if (!d || !d.courier_id) return null;
+  return courierPeople[d.courier_id] || (me && me.id === d.courier_id ? me : null);
+}
+function courierDone(d) {
+  return !!(d && (d.status === "DELIVERED" || d.status === "COMPLETED"));
+}
+/** Who is carrying the job, or who finished it. */
+function courierWhoHtml(d, opts) {
+  const person = courierPerson(d);
+  const name = person ? userName(person) : "";
+  if (!d || !d.courier_id || !name) return "";
+  const label = courierDone(d) ? "Delivered by" : "Courier";
+  const who = (opts && opts.link)
+    ? `<a href="../profile/?id=${encodeURIComponent(d.courier_id)}">${esc(name)}</a>`
+    : esc(name);
+  return `${label} ${who}`;
+}
 /** Buyer-facing all-in delivery charge (courier share + PFA), excluding item cost. */
 function deliveryAllIn(d) {
   const payout = Number(d?.courier_payout) || 0;
@@ -577,6 +603,7 @@ function paintJobCard(d, opts) {
       <div class="del-card-body">
         <h3>${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h3>
         <p class="meta">${routeLine}</p>
+        ${courierWhoHtml(d) ? `<p class="meta">${courierWhoHtml(d)}</p>` : ""}
         ${courierView ? `<p class="meta">Pickup ${pickupText}</p>` : ""}
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
         ${courierView ? courierPayExtraHtml(d) : ""}
@@ -726,6 +753,7 @@ function paintDetail(d) {
         ${d.dropoff_arrived_at ? `<p class="meta" style="margin:4px 0 0">${receiverView ? "Reached your mailbox" : "Drop-off reached"} · ${esc(new Date(d.dropoff_arrived_at).toLocaleString())}</p>` : ""}
       </div>` : ""}
     <dl>
+      ${courierWhoHtml(d, { link: true }) ? `<dt>${courierDone(d) ? "Delivered by" : "Courier"}</dt><dd>${courierPerson(d) ? `<a href="../profile/?id=${encodeURIComponent(d.courier_id)}">${esc(userName(courierPerson(d)))}</a>` : ""}</dd>` : ""}
       ${routeBlock}
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
@@ -757,6 +785,8 @@ function startLiveRefresh(id) {
     await refreshModPresence();
     const r = await callFn("deliveries", { action: "get", delivery_id: id });
     if (!r.ok || viewingJobId !== id) return;
+    await loadCourierPeople([r.data.delivery]);
+    if (viewingJobId !== id) return;
     const trackEl = document.getElementById("track-" + id);
     const trackOpen = trackEl && !trackEl.hidden;
     const trackText = trackOpen ? trackEl.textContent : null;
@@ -790,6 +820,8 @@ async function openJobDetail(id, { push = true } = {}) {
     body.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
     return;
   }
+  await loadCourierPeople([r.data.delivery]);
+  if (viewingJobId !== id) return;
   body.innerHTML = paintDetail(r.data.delivery);
   if (["CLAIMED", "IN_TRANSIT"].includes(r.data.delivery.status)) {
     startLiveRefresh(id);
@@ -811,6 +843,7 @@ async function loadMine() {
     return;
   }
   const rows = r.data.deliveries || [];
+  await loadCourierPeople(rows);
   const active = rows.filter(d => ACTIVE_STATUSES.includes(d.status));
   const past = rows.filter(d => !ACTIVE_STATUSES.includes(d.status));
   const card = d => paintJobCard(d, { courierView: iAmCourierOn(d) });
@@ -833,6 +866,7 @@ async function loadBoard() {
     openEl.innerHTML = `<p class="msg err">${esc(openR.message)}</p>`;
   } else {
     const rows = openR.data.deliveries || [];
+    await loadCourierPeople(rows);
     openEl.innerHTML = rows.length
       ? rows.map(d => paintJobCard(d, { board: true, courierView: true })).join("")
       : `<p class="meta">No open jobs right now.</p>`;
@@ -840,7 +874,9 @@ async function loadBoard() {
   if (!mineR.ok) {
     mineEl.innerHTML = `<p class="msg err">${esc(mineR.message)}</p>`;
   } else {
-    const active = (mineR.data.deliveries || []).filter(d =>
+    const mineRows = mineR.data.deliveries || [];
+    await loadCourierPeople(mineRows);
+    const active = mineRows.filter(d =>
       ["CLAIMED", "IN_TRANSIT"].includes(d.status)
     );
     mineEl.innerHTML = active.length
