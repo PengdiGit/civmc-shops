@@ -430,22 +430,48 @@ function quotedCutBack(d) {
 function orderCutNote(d) {
   return orderCutOnTop(d) ? "5% of goods, paid by the buyer" : "5% of goods, taken from the goods payment";
 }
-/** What the courier (or shop-owner courier) takes home — Pay hero amount. */
+function fulfilledGoods(d) {
+  const fulfilled = d?.fulfilled_item_cost;
+  if (fulfilled != null && fulfilled !== "") return Number(fulfilled) || 0;
+  return Number(d?.item_cost) || 0;
+}
+/** Diamonds the courier spends at the shop and gets back when the job finishes. */
+function itemPayback(d) {
+  if (!d || d.type !== "STORE_BUY" || d.self_delivery) return 0;
+  const goods = fulfilledGoods(d);
+  if (orderCutOnTop(d)) return goods;
+  const cut = d.fulfilled_item_cost != null && d.fulfilled_item_cost !== ""
+    ? (Number(d.pfa_order_cut) || 0)
+    : quotedCutBack(d);
+  return Math.max(0, goods - cut);
+}
+/** Goods payment to a shop owner who delivered their own stock. */
+function sellerGoodsPay(d) {
+  if (!d || !(d.self_delivery || d.type === "STORE_DROP")) return 0;
+  const goods = fulfilledGoods(d);
+  if (orderCutOnTop(d)) return goods;
+  const cut = d.fulfilled_item_cost != null && d.fulfilled_item_cost !== ""
+    ? (Number(d.pfa_order_cut) || 0)
+    : quotedCutBack(d);
+  return Math.max(0, goods - cut);
+}
+/** What the delivery earns. Store reimbursement is separate. */
 function courierTakeHome(d) {
   const payout = Number(d?.courier_payout) || 0;
   const item = Number(d?.item_cost) || 0;
-  // Seller delivering their own stock: item_cost is paid separately from courier_payout
-  // (self-delivery quotes and STORE_DROP). Network STORE_BUY already folds item into payout.
-  if (
-    me &&
-    d &&
-    d.seller_id === me.id &&
-    item > 0 &&
-    (d.self_delivery || d.type === "STORE_DROP")
-  ) {
-    return payout + item - (orderCutOnTop(d) ? 0 : (Number(d.pfa_order_cut) || 0));
+  if (d && d.type === "STORE_BUY" && !d.self_delivery) {
+    const cutBack = orderCutOnTop(d) ? 0 : quotedCutBack(d);
+    return Math.max(0, payout - item + cutBack);
   }
   return payout;
+}
+function courierPayExtraHtml(d) {
+  const back = itemPayback(d);
+  const goods = sellerGoodsPay(d);
+  const bits = [];
+  if (back > 0) bits.push(`Paid back for items ${diaPay(back)}`);
+  if (goods > 0) bits.push(`Paid for items ${diaPay(goods)}`);
+  return bits.length ? `<p class="meta">${bits.join(" · ")}</p>` : "";
 }
 /** Buyer-facing all-in delivery charge (courier share + PFA), excluding item cost. */
 function deliveryAllIn(d) {
@@ -553,6 +579,7 @@ function paintJobCard(d, opts) {
         <p class="meta">${routeLine}</p>
         ${courierView ? `<p class="meta">Pickup ${pickupText}</p>` : ""}
         ${d.items_summary ? `<p class="meta">${esc(d.items_summary)}</p>` : ""}
+        ${courierView ? courierPayExtraHtml(d) : ""}
         ${!courierView ? `<p class="meta">Delivery ${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></p>
         <p class="meta">PFA delivery cut ${diaPay(d.pfa_fee || 0)} · PFA order cut ${diaPay(d.pfa_order_cut || 0)}</p>` : `<p class="meta">PFA delivery cut ${diaPay(d.pfa_fee || 0)} · PFA order cut ${diaPay(d.pfa_order_cut || 0)}</p>`}
       </div>
@@ -689,6 +716,7 @@ function paintDetail(d) {
     <p class="meta">Job · <code>${esc(d.id)}</code></p>
     <h2 style="margin:4px 0 0">${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
+    ${payHero.label === "Pay" ? courierPayExtraHtml(d) : ""}
     ${live ? `
       <div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;border:1px solid var(--line)">
         <p style="margin:0;font-weight:600" id="job-stage-label">${stage.label}</p>
@@ -704,7 +732,9 @@ function paintDetail(d) {
       <dt>PFA delivery cut</dt><dd>${diaPay(d.pfa_fee || 0)}</dd>
       <dt>PFA order cut</dt><dd>${diaPay(d.pfa_order_cut || 0)} <span class="meta">(${esc(orderCutNote(d))})</span></dd>
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
-      ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
+      ${showCourierPay ? `<dt>Delivery pay</dt><dd>${diaPay(courierTakeHome(d))}</dd>` : ""}
+      ${showCourierPay && itemPayback(d) > 0 ? `<dt>Paid back for items</dt><dd>${diaPay(itemPayback(d))}</dd>` : ""}
+      ${showCourierPay && sellerGoodsPay(d) > 0 ? `<dt>Paid for items</dt><dd>${diaPay(sellerGoodsPay(d))}</dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
       ${showLive ? `<dt>${receiverView ? "Courier location" : "Courier coords"}</dt><dd id="job-live-coords">${liveCoords ? esc(liveCoords) + (d.last_courier_at ? ` · <span class="meta">${esc(new Date(d.last_courier_at).toLocaleString())}</span>` : "") : `<span class="meta">${receiverView ? "Waiting for the courier to check in…" : "Waiting for tracking…"}</span>`}</dd>` : ""}
       ${showLive && live && !receiverView ? `<dt>Live path</dt><dd><button type="button" class="small" data-act="track" data-id="${d.id}">Load pings</button><pre class="meta" id="track-${d.id}" hidden style="max-height:140px;overflow:auto;margin-top:8px"></pre></dd>` : ""}

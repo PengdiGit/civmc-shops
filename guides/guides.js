@@ -601,7 +601,7 @@ const GUIDES = [
         "Apply to be a courier on the PFA Discord: <a href=\"https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708\">application thread</a>. Join the Discord first if you need to: <a href=\"https://discord.com/invite/cNHvQb567c\">https://discord.com/invite/cNHvQb567c</a>.",
         "Install the CivShops mod for your Minecraft version: <a href=\"../../mod/\">mod page</a>.",
         "Log in to the mod with the same CivShops account, and join CivMC with the mod running.",
-        "For a store order, bring enough diamonds to buy the goods. The Pay amount on the job is what you receive when you finish. On a store order, that Pay includes reimbursement for the goods. The 5% PFA order fee is paid by the buyer."
+        "For a store order, bring enough diamonds to buy the goods. Pay is what the delivery earns. The job also shows Paid back for items, which is the amount you get back for buying the goods. The 5% PFA order fee is paid by the buyer."
       ])}
       ${shot("mod.jpg", "CivShops mod download page", "Claim and finish need the mod running. Pick the jar for the Minecraft version you launch.")}
       <h2 id="claim">Find and claim a job</h2>
