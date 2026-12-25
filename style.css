@@ -144,14 +144,15 @@ nav .brand-mark {
 }
 nav .brand:hover { color: var(--accent); }
 nav .nav-pfa-banner {
-  position: absolute; left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
-  display: block; line-height: 0; z-index: 1;
-  padding: 2px 10px;
+  position: absolute; left: 50%; top: 5px;
+  transform: translateX(-50%);
+  display: block; line-height: 0; z-index: 2;
+  padding: 0 10px;
 }
 nav .nav-pfa-banner img {
-  display: block; height: 36px; width: auto;
+  display: block; height: 62px; width: auto;
   image-rendering: pixelated;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45));
 }
 nav .brand:hover .brand-mark {
   box-shadow:
@@ -4272,9 +4273,9 @@ a[data-basket-link].has-items{color:var(--accent)}
   nav .nav-pfa-banner {
     position: static; transform: none;
     order: 2; margin-left: auto; margin-right: 0;
-    padding: 4px 12px;
+    padding: 2px 10px;
   }
-  nav .nav-pfa-banner img { height: 32px; }
+  nav .nav-pfa-banner img { height: 46px; }
   nav .nav-right { order: 3; margin-left: auto; }
   nav .nav-left {
     order: 4; flex: 1 1 100%; gap: 2px;
