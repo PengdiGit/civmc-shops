@@ -464,39 +464,18 @@ function canUsePostOffices(p) {
   return !!(p && (p.is_head || p.deliveries_beta));
 }
 let _navProfileForLinks = null;
-/** Head-admin preview: PFA row above the normal CivShops nav. Set false to remove it. */
-const HEAD_PFA_BAR = true;
+/** Head-admin preview: PFA on the left, CivShops in the center. Set false to restore the old header. */
+const HEAD_PFA_SPLIT = true;
 const PFA_PUBLIC = "https://pfa.pengworld.net";
-function brandHtml() {
-  const pfa = !HEAD_PFA_BAR && _navProfileForLinks && _navProfileForLinks.is_head
-    ? `<span class="brand-pfa">A PFA site</span>`
-    : "";
-  return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span>${pfa}</a>`;
+function headPfaSplitOn(profile) {
+  return !!(HEAD_PFA_SPLIT && profile && profile.is_head);
 }
-function renderPfaSiteBar(profile) {
-  const show = !!(HEAD_PFA_BAR && profile && profile.is_head);
-  document.body.classList.toggle("has-pfa-bar", show);
-  let bar = document.getElementById("pfa-site-bar");
-  if (!show) {
-    if (bar) bar.remove();
-    return;
-  }
-  const nav = document.getElementById("nav");
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "pfa-site-bar";
-    if (nav && nav.parentNode) nav.parentNode.insertBefore(bar, nav);
-    else document.body.insertBefore(bar, document.body.firstChild);
-  }
+function pfaBrandHtml() {
   const icon = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-icon.png";
-  bar.innerHTML =
-    `<a class="pfa-bar-brand" href="${PFA_PUBLIC}/"><img src="${icon}" alt=""><span>PFA</span></a>` +
-    `<span class="pfa-bar-links">` +
-      `<a href="${PFA_PUBLIC}/">Home</a>` +
-      `<a href="${PFA_PUBLIC}/wallet/">Wallet</a>` +
-      `<a class="nav-active" href="${pageHref("home")}" aria-current="page">CivShops</a>` +
-    `</span>` +
-    `<span class="pfa-bar-right">${navDiscordHtml()}</span>`;
+  return `<a class="pfa-brand" href="${PFA_PUBLIC}/"><img src="${icon}" alt=""><span>PFA</span></a>`;
+}
+function brandHtml() {
+  return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
 }
 /** Icon-only nav links for Deliveries + Basket. `where` = "d" (desktop, in nav-left) or "m" (phone, top button row). */
 function navDeliveryIconsHtml(where) {
@@ -2704,15 +2683,12 @@ function syncTopChromeOffset() {
   const verify = document.getElementById("verify-banner");
   const nav = document.getElementById("nav");
   // offsetHeight ignores visual transforms; ceil(rect) can double-count with zoom.
-  const bar = document.getElementById("pfa-site-bar");
   const ih = imp ? Math.ceil(imp.offsetHeight) : 0;
   const vh = verify ? Math.ceil(verify.offsetHeight) : 0;
-  const bh = bar ? Math.ceil(bar.offsetHeight) : 0;
   const nh = nav ? Math.ceil(nav.offsetHeight) : 52;
   root.style.setProperty("--impersonate-h", ih + "px");
   root.style.setProperty("--verify-h", vh + "px");
-  root.style.setProperty("--pfa-bar-h", bh + "px");
-  root.style.setProperty("--nav-h", ((nh || 52) + bh) + "px");
+  root.style.setProperty("--nav-h", (nh || 52) + "px");
 }
 
 let topChromeRo = null;
@@ -2725,10 +2701,8 @@ function observeTopChrome() {
   const imp = document.getElementById("impersonate-bar");
   const verify = document.getElementById("verify-banner");
   const nav = document.getElementById("nav");
-  const bar = document.getElementById("pfa-site-bar");
   if (imp) topChromeRo.observe(imp);
   if (verify) topChromeRo.observe(verify);
-  if (bar) topChromeRo.observe(bar);
   if (nav) topChromeRo.observe(nav);
 }
 
@@ -3205,8 +3179,14 @@ async function renderNav() {
   }
 
   const wasOpen = document.body.classList.contains("nav-menu-open");
+  const split = headPfaSplitOn(session ? nagProfile : null);
   nav.classList.toggle("nav-logged", !!session);
+  nav.classList.toggle("nav-split", split);
+  const oldBar = document.getElementById("pfa-site-bar");
+  if (oldBar) oldBar.remove();
+  document.body.classList.remove("has-pfa-bar");
   nav.innerHTML =
+    (split ? pfaBrandHtml() : "") +
     brandHtml() +
     navLeftHtml() +
     `<span class="nav-right">${rightExtra}` +
@@ -3216,7 +3196,6 @@ async function renderNav() {
       `</button>` +
     `</span>`;
 
-  renderPfaSiteBar(session ? nagProfile : null);
   paintNavDrawer(drawer);
   wireNavMenu();
   if (session) saveNavHint(session.user.id, canUseDeliveries(_navProfileForLinks), navUnreadForHint, drawer);
