@@ -363,8 +363,13 @@
         <h3 id="analytics-graph-title">Graph</h3>
         <button type="button" class="small" id="analytics-graph-close">Close</button>
       </div>
+      <div class="row rangebtns" id="analytics-ranges">
+        <button type="button" class="small" data-range="7">7 days</button>
+        <button type="button" class="small" data-range="30">30 days</button>
+        <button type="button" class="small" data-range="0">All time</button>
+      </div>
       <p class="meta" id="analytics-graph-note"></p>
-      <div id="analytics-graph-bars"></div>
+      <div class="chartwrap" id="analytics-graph-chart"></div>
     </div>
     <h3>On the site now</h3>
     <div class="bulk-table-wrap">
@@ -1562,17 +1567,17 @@ function analyticsWhen(iso) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString();
 }
 const ANALYTICS_GRAPHS = {
-  active: { title: "Active now", note: "People who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "people" },
-  signed_in_now: { title: "Signed in now", note: "Signed-in people who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "signed_in" },
-  guests_now: { title: "Guests now", note: "Guests who opened a page in each of the last 24 hours, UTC.", source: "hours", field: "guests" },
-  mod_online: { title: "Mod online", note: "Mod clients seen in the last 10 minutes, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "mod_online" },
+  active: { title: "Active now", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
+  signed_in_now: { title: "Signed in now", note: "Signed-in visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
+  guests_now: { title: "Guests now", note: "Guest visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "guests" },
+  mod_online: { title: "Mod online", note: "Last mod-online count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "mod_online" },
   accounts: { title: "Accounts", note: "Accounts that existed at the end of each UTC day.", source: "days", field: "accounts" },
   verified: { title: "Verified", note: "Accounts verified by the end of each UTC day.", source: "days", field: "verified" },
   linked: { title: "Discord and Minecraft linked", note: "Accounts linked on both Discord and Minecraft by the end of each UTC day.", source: "days", field: "linked" },
   new_today: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
   new_7d: { title: "New accounts", note: "New accounts on each UTC day.", source: "days", field: "new_accounts" },
   seen_1d: { title: "Accounts seen", note: "Signed-in visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "accounts_seen" },
-  timed_out: { title: "Timed out", note: "Accounts timed out, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "timed_out" },
+  timed_out: { title: "Timed out", note: "Last timed-out count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "timed_out" },
   visits_today: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
   visitors_today: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
   visits_signed_in: { title: "Signed-in visits", note: "Signed-in page loads on each UTC day.", source: "days", field: "signed_in_visits" },
@@ -1582,10 +1587,91 @@ const ANALYTICS_GRAPHS = {
   visits_30d: { title: "Visits", note: "Page loads on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visits" },
   visitors_30d: { title: "Visitors", note: "Distinct visitors on each UTC day. Visit tracking starts when it went live.", source: "days", field: "visitors" },
   shops: { title: "Shops", note: "Shops that still exist and had been created by the end of each UTC day.", source: "days", field: "shops" },
-  listings: { title: "Listings", note: "Listings that are not timed out, recorded every 5 minutes. History starts when this graph went live.", source: "snapshots", field: "listings" }
+  listings: { title: "Listings", note: "Last listing count recorded on each UTC day. Snapshot history is kept for 90 days.", source: "snapshots", field: "listings" }
 };
 let analyticsGraphKey = "";
 let analyticsGraphData = null;
+let analyticsRangeDays = 7;
+function analyticsRangeLabel() {
+  if (analyticsRangeDays === 7) return "7 days";
+  if (analyticsRangeDays === 30) return "30 days";
+  return "all time";
+}
+function analyticsRowsInRange(rows) {
+  if (!analyticsRangeDays) return rows;
+  const cut = new Date(Date.now() - (analyticsRangeDays - 1) * 86400000).toISOString().slice(0, 10);
+  return rows.filter(row => String(row.day || row.label || "") >= cut);
+}
+function paintAnalyticsRanges() {
+  document.querySelectorAll("#analytics-ranges button[data-range]").forEach(btn => {
+    btn.classList.toggle("on", Number(btn.dataset.range) === analyticsRangeDays);
+  });
+}
+function drawAnalyticsChart(el, points, name) {
+  if (!points.length) {
+    el.innerHTML = `<p class="meta">No graph points in this range yet.</p>`;
+    return;
+  }
+  const W = 720, H = 290, R = 14, T = 12, B = 28;
+  const days = points.map(p => p.day);
+  let lo = 0, hi = Math.max(...points.map(p => p.value), 1);
+  const pad = hi * 0.12 || 1;
+  hi += pad;
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw || 1e-9)));
+  const step = Math.max(1, ([1, 2, 2.5, 5, 10].find(m => m * mag >= raw) || 10) * mag);
+  const yTicks = [];
+  for (let v = 0; v <= hi + step * 1e-9; v += step) yTicks.push({ v, label: analyticsNum(Math.round(v)) });
+  const L = Math.max(44, Math.min(72, 16 + Math.max(2, ...yTicks.map(t => t.label.length)) * 7.2));
+  const t0 = Date.parse(days[0]), span = Math.max(Date.parse(days[days.length - 1]) - t0, 86400000);
+  const xOf = d => L + (days.length === 1 ? (W - L - R) / 2 : (Date.parse(d) - t0) / span * (W - L - R));
+  const yOf = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let grid = "";
+  yTicks.forEach(({ v, label }) => {
+    grid += `<line x1="${L}" x2="${W - R}" y1="${yOf(v)}" y2="${yOf(v)}" stroke="#3a3e37" stroke-width="1"/><text x="${L - 8}" y="${yOf(v) + 4}" text-anchor="end">${esc(label)}</text>`;
+  });
+  const nTicks = Math.min(6, days.length);
+  for (let i = 0; i < nTicks; i++) {
+    const d = days[Math.round(i * (days.length - 1) / Math.max(1, nTicks - 1))];
+    const anchor = i === 0 && nTicks > 1 ? "start" : i === nTicks - 1 && nTicks > 1 ? "end" : "middle";
+    grid += `<text x="${xOf(d)}" y="${H - 8}" text-anchor="${anchor}">${new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</text>`;
+  }
+  const color = "#7fb35a";
+  const line = points.map(p => xOf(p.day) + "," + yOf(p.value)).join(" ");
+  let shapes = "";
+  if (points.length > 1) {
+    const top = points.map(p => `${xOf(p.day)},${yOf(p.value)}`);
+    const bot = points.slice().reverse().map(p => `${xOf(p.day)},${yOf(0)}`);
+    shapes += `<polygon points="${top.concat(bot).join(" ")}" fill="${color}" opacity=".16"/>`;
+  }
+  shapes += `<polyline fill="none" stroke="${color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>`;
+  if (points.length <= 45) shapes += points.map(p => `<circle cx="${xOf(p.day)}" cy="${yOf(p.value)}" r="3.1" fill="${color}"/>`).join("");
+  el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}">${grid}${shapes}
+    <line id="analytics-guide" y1="${T}" y2="${H - B}" stroke="#98998c" stroke-dasharray="3 3" visibility="hidden"/>
+    <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/></svg><div class="tip" id="analytics-tip" hidden></div>`;
+  const svg = el.querySelector("svg"), tip = el.querySelector("#analytics-tip"), guide = el.querySelector("#analytics-guide");
+  let touchTip = false;
+  const show = ev => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const d = days.reduce((best, x) => Math.abs(xOf(x) - px) < Math.abs(xOf(best) - px) ? x : best, days[0]);
+    const point = points.find(p => p.day === d);
+    guide.setAttribute("x1", xOf(d)); guide.setAttribute("x2", xOf(d)); guide.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</b><div><span style="color:${color}">\u25cf</span> ${esc(name)}: <b>${esc(analyticsNum(point ? point.value : 0))}</b></div>`;
+    tip.hidden = false;
+    const pct = xOf(d) / W * 100;
+    tip.style.left = pct > 60 ? "auto" : (pct + 2) + "%";
+    tip.style.right = pct > 60 ? (100 - pct + 2) + "%" : "auto";
+  };
+  svg.addEventListener("mousemove", show);
+  svg.addEventListener("mouseleave", () => {
+    if (touchTip) return;
+    tip.hidden = true;
+    guide.setAttribute("visibility", "hidden");
+  });
+  svg.addEventListener("pointerdown", ev => { touchTip = ev.pointerType !== "mouse"; show(ev); });
+  svg.addEventListener("click", show);
+  svg.addEventListener("pointermove", ev => { if (ev.pointerType !== "mouse") show(ev); });
+}
 function paintAnalyticsGraph() {
   const panel = document.getElementById("analytics-graph");
   const spec = ANALYTICS_GRAPHS[analyticsGraphKey];
@@ -1597,17 +1683,14 @@ function paintAnalyticsGraph() {
     panel.hidden = true;
     return;
   }
-  const rows = (analyticsGraphData[spec.source] || []).map(row => ({
-    label: row.label || "",
+  const rows = analyticsRowsInRange(analyticsGraphData[spec.source] || []).map(row => ({
+    day: String(row.day || row.label || "").slice(0, 10),
     value: Number(row[spec.field]) || 0
-  }));
-  const max = rows.reduce((m, row) => Math.max(m, row.value), 0);
+  })).filter(row => row.day);
   document.getElementById("analytics-graph-title").textContent = spec.title;
-  document.getElementById("analytics-graph-note").textContent = spec.note;
-  document.getElementById("analytics-graph-bars").innerHTML = rows.length ? rows.map(row => {
-    const width = max ? Math.max(2, Math.round(row.value / max * 100)) : 2;
-    return `<div class="admin-analytics-day"><span>${esc(row.label)}</span><span class="admin-analytics-bar" style="width:${width}%"></span><span>${esc(analyticsNum(row.value))}</span></div>`;
-  }).join("") : `<p class="meta">No graph points yet.</p>`;
+  document.getElementById("analytics-graph-note").textContent = spec.note + " Showing " + analyticsRangeLabel() + ".";
+  paintAnalyticsRanges();
+  drawAnalyticsChart(document.getElementById("analytics-graph-chart"), rows, spec.title);
   panel.hidden = false;
 }
 async function loadAnalyticsPage(quiet) {
@@ -1680,6 +1763,12 @@ document.getElementById("analytics-summary").addEventListener("click", event => 
 });
 document.getElementById("analytics-graph-close").addEventListener("click", () => {
   analyticsGraphKey = "";
+  paintAnalyticsGraph();
+});
+document.getElementById("analytics-ranges").addEventListener("click", event => {
+  const btn = event.target.closest("button[data-range]");
+  if (!btn) return;
+  analyticsRangeDays = Number(btn.dataset.range) || 0;
   paintAnalyticsGraph();
 });
 
