@@ -466,8 +466,8 @@ function canUsePostOffices(p) {
 let _navProfileForLinks = null;
 const PFA_PUBLIC = "https://pfa.pengworld.net";
 function pfaBannerHtml() {
-  const src = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-banner.png";
-  return `<a class="nav-pfa-banner" href="${PFA_PUBLIC}/" title="PFA"><img src="${src}" alt="PFA" width="200" height="400"></a>`;
+  const src = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-emblem.png";
+  return `<a class="nav-pfa-banner" href="${PFA_PUBLIC}/" title="PFA"><img src="${src}" alt="PFA" width="200" height="237"></a>`;
 }
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;

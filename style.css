@@ -116,7 +116,7 @@ body {
 /* ---- nav ---- */
 nav {
   display: flex; gap: 16px; align-items: center; flex-wrap: nowrap;
-  padding: 6px 18px 6px 20px;
+  padding: 7px 18px 7px 20px;
   background:
     linear-gradient(180deg,
       color-mix(in srgb, var(--panel) 88%, var(--accent) 8%) 0%,
@@ -127,7 +127,7 @@ nav {
     0 1px 0 color-mix(in srgb, #fff 4%, transparent),
     0 8px 24px rgba(0, 0, 0, .18);
   position: sticky; top: var(--top-chrome-h); z-index: 40;
-  min-height: 52px;
+  min-height: 56px;
   box-sizing: border-box;
 }
 nav .brand {
@@ -144,15 +144,14 @@ nav .brand-mark {
 }
 nav .brand:hover { color: var(--accent); }
 nav .nav-pfa-banner {
-  position: absolute; left: 50%; top: 5px;
-  transform: translateX(-50%);
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
   display: block; line-height: 0; z-index: 2;
-  padding: 0 10px;
+  padding: 0 8px;
 }
 nav .nav-pfa-banner img {
-  display: block; height: 62px; width: auto;
+  display: block; height: 42px; width: auto;
   image-rendering: pixelated;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45));
 }
 nav .brand:hover .brand-mark {
   box-shadow:
@@ -4273,9 +4272,9 @@ a[data-basket-link].has-items{color:var(--accent)}
   nav .nav-pfa-banner {
     position: static; transform: none;
     order: 2; margin-left: auto; margin-right: 0;
-    padding: 2px 10px;
+    padding: 2px 6px;
   }
-  nav .nav-pfa-banner img { height: 46px; }
+  nav .nav-pfa-banner img { height: 38px; }
   nav .nav-right { order: 3; margin-left: auto; }
   nav .nav-left {
     order: 4; flex: 1 1 100%; gap: 2px;
@@ -4397,6 +4396,9 @@ nav a.nav-bell:hover { color: var(--text); border-color: var(--accent); backgrou
   nav a.nav-ic-m.has-items { color: var(--accent); }
   nav .nav-right { gap: 6px; }
   .nav-bell { width: 36px; height: 36px; }
+}
+@media (max-width: 430px) {
+  nav.nav-logged .brand-text { display: none; }
 }
 @media (max-width: 360px) {
   nav .brand-text { display: none; }
