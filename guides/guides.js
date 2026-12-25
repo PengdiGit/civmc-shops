@@ -502,7 +502,7 @@ const GUIDES = [
       ${shot("settings-lower.jpg", "Monument Bank sort code on Settings", "A sort code saved in Settings fills in when you withdraw.")}
       ${steps([
         "Press <b>Withdraw</b>.",
-        "Enter the amount, from 0.01 up to your diamond balance. Decimals up to 2 places are fine. Credit cannot be withdrawn.",
+        "Enter the amount, from 5 up to your diamond balance. Decimals up to 2 places are fine. Credit cannot be withdrawn.",
         "Enter your Monument Bank sort code. A sort code saved in Settings fills in here. If you have not saved one, type it each time.",
         "Press <b>Request withdrawal</b>.",
         "The diamonds are held until a head admin sends them and marks the withdrawal paid."

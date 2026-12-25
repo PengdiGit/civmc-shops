@@ -3519,7 +3519,7 @@ Deno.serve(async (req) => {
       }
 
       if (action === "withdraw_request") {
-        const amount = walletAmount(body.amount, 0.01);
+        const amount = walletAmount(body.amount, 5);
         let sort = String(body.sort_code || "").trim().toUpperCase();
         if (!sort) {
           const { data: walletPrefs } = await admin.from("wallet_settings").select("mb_sort_code").eq("user_id", me.id).maybeSingle();
