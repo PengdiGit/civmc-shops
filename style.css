@@ -143,21 +143,17 @@ nav .brand-mark {
     inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent);
 }
 nav .brand:hover { color: var(--accent); }
-/* Head-admin split header. Turn off with HEAD_PFA_SPLIT. */
-nav.nav-split { position: sticky; }
-nav .pfa-brand {
-  display: inline-flex; align-items: center; gap: 9px;
-  font-weight: 700; font-size: 1.08rem; color: var(--text); text-decoration: none;
-  letter-spacing: -.02em; flex-shrink: 0;
+/* Head-admin PFA link, left of Discord. Turn off with HEAD_PFA_LINK. */
+nav a.nav-pfa-link {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 36px; padding: 0 10px; border-radius: 8px; flex-shrink: 0;
+  border: 1px solid var(--line); color: var(--text);
+  font-weight: 700; text-decoration: none;
 }
-nav .pfa-brand img {
-  width: 22px; height: 22px; border-radius: 50%; object-fit: cover;
-  box-shadow: 0 0 0 1px rgba(209, 38, 47, .75);
+nav a.nav-pfa-link img {
+  width: 20px; height: 20px; border-radius: 50%; object-fit: cover;
 }
-nav .pfa-brand:hover { color: #e07a74; }
-nav.nav-split .brand {
-  position: absolute; left: 50%; transform: translateX(-50%);
-}
+nav a.nav-pfa-link:hover { border-color: #d1262f; color: var(--text); }
 nav .brand:hover .brand-mark {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
@@ -217,6 +213,8 @@ a.nav-discord-btn:focus-visible {
 @media (max-width: 420px) {
   a.nav-discord-btn { width: 36px; padding: 0; gap: 0; }
   .nav-discord-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  nav a.nav-pfa-link { width: 36px; padding: 0; justify-content: center; }
+  nav a.nav-pfa-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 }
 
 /* hamburger */
@@ -4274,10 +4272,7 @@ a[data-basket-link].has-items{color:var(--accent)}
      stay clear of Discord and the menu button */
   nav { flex-wrap: wrap; row-gap: 6px; min-height: 102px; }
   nav .brand { order: 1; }
-  nav.nav-split .pfa-brand { order: 1; }
-  nav.nav-split .brand { position: static; transform: none; order: 1; margin-left: auto; margin-right: 8px; }
   nav .nav-right { order: 2; margin-left: auto; }
-  nav.nav-split .nav-right { order: 2; }
   nav .nav-left {
     order: 3; flex: 1 1 100%; gap: 2px;
     overflow-x: auto; scrollbar-width: none;
