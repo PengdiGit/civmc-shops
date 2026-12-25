@@ -61,8 +61,42 @@ function routeParts(req: Request) {
   return rest.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
 }
 
+const API_SCOPES = [
+  "market",
+  "shops",
+  "listings",
+  "accounts",
+  "deliveries",
+  "wallet_read",
+  "wallet_deposit",
+  "wallet_withdraw",
+  "wallet_transfer",
+  "wallet_requests",
+  "wallet_request_actions",
+] as const;
+
+const READ_SCOPES = new Set(["market", "shops", "listings", "accounts", "deliveries"]);
+
 function hasScope(key: ApiKey, scope: string) {
-  return (key.scopes || []).includes(scope);
+  const scopes = key.scopes || [];
+  if (scopes.includes(scope)) return true;
+  if (scopes.includes("read") && READ_SCOPES.has(scope)) return true;
+  if (scopes.includes("wallet") && scope.startsWith("wallet_")) return true;
+  return false;
+}
+
+function neededScope(method: string, parts: string[]) {
+  if (parts[0] === "market") return "market";
+  if (parts[0] === "shops") return "shops";
+  if (parts[0] === "listings") return "listings";
+  if (parts[0] === "accounts") return "accounts";
+  if (parts[0] === "deliveries") return "deliveries";
+  if (parts[0] === "wallet-requests") return method === "GET" ? "wallet_requests" : "wallet_request_actions";
+  if (parts[0] === "wallets" && parts[1] === "transfer") return "wallet_transfer";
+  if (parts[0] === "wallets" && parts[2] === "deposit") return "wallet_deposit";
+  if (parts[0] === "wallets" && parts[2] === "withdraw") return "wallet_withdraw";
+  if (parts[0] === "wallets") return "wallet_read";
+  return "";
 }
 
 async function readBody(req: Request) {
@@ -202,37 +236,32 @@ async function withIdempotency(
 }
 
 function catalog(key: ApiKey) {
-  const read = [
-    "GET /accounts",
-    "GET /accounts/:username",
-    "GET /market",
-    "GET /market/:item",
-    "GET /shops",
-    "GET /shops/:id",
-    "GET /listings",
-    "GET /listings/:id",
-    "GET /deliveries",
-    "GET /deliveries/:id",
-  ];
-  const wallet = [
-    "GET /wallets",
-    "GET /wallets/:username",
-    "GET /wallets/:username/history",
-    "POST /wallets/:username/deposit",
-    "POST /wallets/:username/withdraw",
-    "POST /wallets/transfer",
-    "GET /wallet-requests",
-    "POST /wallet-requests/:id/credit",
-    "POST /wallet-requests/:id/paid",
-    "POST /wallet-requests/:id/reject",
+  const endpoints: Array<[string, string]> = [
+    ["market", "GET /market"],
+    ["market", "GET /market/:item"],
+    ["shops", "GET /shops"],
+    ["shops", "GET /shops/:id"],
+    ["listings", "GET /listings"],
+    ["listings", "GET /listings/:id"],
+    ["accounts", "GET /accounts"],
+    ["accounts", "GET /accounts/:username"],
+    ["deliveries", "GET /deliveries"],
+    ["deliveries", "GET /deliveries/:id"],
+    ["wallet_read", "GET /wallets"],
+    ["wallet_read", "GET /wallets/:username"],
+    ["wallet_read", "GET /wallets/:username/history"],
+    ["wallet_deposit", "POST /wallets/:username/deposit"],
+    ["wallet_withdraw", "POST /wallets/:username/withdraw"],
+    ["wallet_transfer", "POST /wallets/transfer"],
+    ["wallet_requests", "GET /wallet-requests"],
+    ["wallet_request_actions", "POST /wallet-requests/:id/credit"],
+    ["wallet_request_actions", "POST /wallet-requests/:id/paid"],
+    ["wallet_request_actions", "POST /wallet-requests/:id/reject"],
   ];
   return {
     name: key.name,
     scopes: key.scopes,
-    endpoints: [
-      ...(hasScope(key, "read") ? read : []),
-      ...(hasScope(key, "wallet") ? wallet : []),
-    ],
+    endpoints: endpoints.filter(([scope]) => hasScope(key, scope)).map(([, path]) => path),
   };
 }
 
@@ -700,8 +729,9 @@ async function handleKeys(admin: Admin, body: Record<string, unknown>, headId: s
     const name = String(body.name || "").trim();
     if (!name || name.length > 60) throw new Error("Name the key, up to 60 characters.");
     const scopes = Array.isArray(body.scopes) ? body.scopes.map((scope) => String(scope)) : [];
-    const clean = [...new Set(scopes.filter((scope) => scope === "read" || scope === "wallet"))];
-    if (!clean.length) throw new Error("Choose read access, wallet access, or both.");
+    const allowed = new Set<string>(API_SCOPES);
+    const clean = [...new Set(scopes.filter((scope) => allowed.has(scope)))];
+    if (!clean.length) throw new Error("Choose at least one thing this key can do.");
     const secret = newApiKey();
     const { data, error } = await admin
       .from("api_keys")
@@ -757,15 +787,17 @@ Deno.serve(async (req) => {
     const parts = routeParts(req);
     if (req.method === "GET" && parts.length === 0) return json(catalog(key));
 
+    const scope = neededScope(req.method, parts);
+    if (!scope) return json({ error: "Unknown endpoint." }, 404);
+    if (!hasScope(key, scope)) return json({ error: "This key cannot do that." }, 403);
+
     const walletRoute = parts[0] === "wallets" || parts[0] === "wallet-requests";
     if (walletRoute) {
-      if (!hasScope(key, "wallet")) return json({ error: "This key cannot use wallets." }, 403);
       const body = await readBody(req) as Record<string, unknown>;
       return json(await handleWallet(admin, req, parts, body, key));
     }
 
     if (req.method !== "GET") return json({ error: "Use GET for this endpoint." }, 405);
-    if (!hasScope(key, "read")) return json({ error: "This key cannot read shops, listings, or markets." }, 403);
     return json(await handleRead(admin, req, parts));
   } catch (e) {
     const status = typeof e === "object" && e && "status" in e ? Number((e as { status: number }).status) || 400 : 400;

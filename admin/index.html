@@ -464,13 +464,24 @@
 
   <section class="mod-section" id="api-wrap" data-admin-page="api" hidden>
     <h2 style="margin-top:0">API</h2>
-    <p class="meta">Keys for the private CivShops API. A key can read markets, shops, listings, accounts, and deliveries, and a wallet key can also move diamonds. The secret is shown once.</p>
+    <p class="meta">Keys for the private CivShops API. Tick only what this key should be able to do. The secret is shown once.</p>
     <div class="msg" id="apimsg"></div>
     <div class="stack" style="max-width:520px">
       <label for="api-name">Key name</label>
       <input id="api-name" type="text" maxlength="60" placeholder="Market bot">
-      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="api-scope-read" checked> Read markets, shops, listings, accounts, and deliveries</label>
-      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="api-scope-wallet"> Wallets, deposits, withdrawals, and transfers</label>
+      <p class="meta" style="margin:8px 0 0">Read</p>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="market"> Markets</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="shops"> Shops</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="listings"> Listings</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="accounts"> Accounts</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="deliveries"> Deliveries</label>
+      <p class="meta" style="margin:8px 0 0">Wallets</p>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_read"> See balances and history</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_deposit"> Deposit</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_withdraw"> Withdraw</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_transfer"> Transfer</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_requests"> See wallet requests</label>
+      <label class="row" style="gap:8px;align-items:center"><input type="checkbox" data-api-scope="wallet_request_actions"> Credit, mark paid, or reject wallet requests</label>
       <button type="button" class="primary" id="api-create">Create key</button>
     </div>
     <div id="api-secret" class="panel" hidden style="margin-top:14px">
@@ -1831,10 +1842,25 @@ async function loadApiPage() {
   const r = await callFn("civshops-api", { action: "keys_list" });
   if (!r.ok) { setMsg(msgEl, r.message, "err"); return; }
   const keys = r.data.keys || [];
+  const scopeLabel = {
+    read: "all reads",
+    wallet: "all wallet actions",
+    market: "markets",
+    shops: "shops",
+    listings: "listings",
+    accounts: "accounts",
+    deliveries: "deliveries",
+    wallet_read: "wallet balances",
+    wallet_deposit: "deposit",
+    wallet_withdraw: "withdraw",
+    wallet_transfer: "transfer",
+    wallet_requests: "wallet requests",
+    wallet_request_actions: "wallet request actions"
+  };
   body.innerHTML = keys.length ? keys.map(k => `<tr>
     <td>${esc(k.name)}</td>
     <td><code>${esc(k.key_prefix)}…</code></td>
-    <td>${esc((k.scopes || []).join(", "))}${k.revoked_at ? " · revoked" : ""}</td>
+    <td>${esc((k.scopes || []).map(s => scopeLabel[s] || s).join(", "))}${k.revoked_at ? " · revoked" : ""}</td>
     <td>${esc(apiWhen(k.last_used_at))}</td>
     <td>${k.revoked_at ? "" : `<button type="button" class="small" data-revoke-key="${esc(k.id)}">Revoke</button>`}</td>
   </tr>`).join("") : `<tr><td colspan="5">No keys yet.</td></tr>`;
@@ -1842,9 +1868,7 @@ async function loadApiPage() {
 
 document.getElementById("api-create")?.addEventListener("click", async () => {
   const msgEl = document.getElementById("apimsg");
-  const scopes = [];
-  if (document.getElementById("api-scope-read").checked) scopes.push("read");
-  if (document.getElementById("api-scope-wallet").checked) scopes.push("wallet");
+  const scopes = [...document.querySelectorAll("[data-api-scope]:checked")].map(el => el.getAttribute("data-api-scope"));
   const r = await callFn("civshops-api", {
     action: "keys_create",
     name: document.getElementById("api-name").value,
