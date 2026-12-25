@@ -4033,11 +4033,19 @@ body.settings-page {
     min-width: 140px;
   }
 }
+button.market-sort {
+  background: none; border: 0; padding: 0; color: inherit; font: inherit;
+  letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer;
+}
+button.market-sort.on { color: var(--text); }
+.m-phone-meta { display: none; }
+#chart-buy { margin-top: 10px; }
 @media (max-width: 720px) {
   .mrow.mrow-market { grid-template-columns: 1.3fr 1fr 1fr; }
   .mrow.mrow-market > :nth-child(2),
   .mrow.mrow-market > :nth-child(5),
   .mrow.mrow-market > :nth-child(6) { display: none; }
+  .m-phone-meta { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   body.shop-page .listing-row.hl,
