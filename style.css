@@ -444,6 +444,22 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .row > input[type=text], .row > input[type=search] { flex: 1; min-width: 160px; }
 .small { padding: 3px 8px; font-size: .8rem; }
+button.head-mini, a.head-mini {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: .72rem;
+  line-height: 1.35;
+  min-height: 0;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+a.head-mini:hover { border-color: var(--accent); color: var(--text); }
 label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: .88rem; }
 form.stack { max-width: 100%; }
 form.stack input, form.stack select { width: 100%; }
@@ -3461,8 +3477,8 @@ body.admin-page .acct-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  flex: 0 0 168px;
-  width: 168px;
+  flex: 0 0 196px;
+  width: 196px;
 }
 body.admin-page .acct-actions button {
   width: 100%;
@@ -3470,6 +3486,12 @@ body.admin-page .acct-actions button {
   font-size: .72rem;
   padding: 4px 6px;
   text-align: center;
+}
+body.admin-page .acct-actions button.head-mini {
+  align-self: center;
+  height: auto;
+  padding: 1px 6px;
+  font-weight: 500;
 }
 body.admin-page .mod-list > .listing {
   flex-wrap: nowrap;
@@ -4318,6 +4340,7 @@ a[data-basket-link].has-items{color:var(--accent)}
   /* tap targets */
   .icon-btn { width: 40px; height: 40px; }
   button.small, a.button.small { min-height: 40px; }
+  button.head-mini, a.head-mini { min-height: 0; padding: 2px 7px; }
   .basket-qty-btn { min-width: 40px; }
   .basket-qty-input, .bk-qty.basket-qty-input { min-height: 40px; }
 

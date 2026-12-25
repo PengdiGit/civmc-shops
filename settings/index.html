@@ -7,7 +7,7 @@
 <title>Settings - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 </head>
 <body class="settings-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -21,6 +21,16 @@
     <button type="button" class="primary" id="save" hidden>Save settings</button>
   </header>
   <div class="msg" id="msg"></div>
+
+  <div class="panel settings-panel" id="head-login-panel" hidden>
+    <h2 style="margin-top:0">Log into user</h2>
+    <p class="meta" style="margin-top:0">Open the site as another account. Exit on the yellow bar returns you here.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <input id="head-login-user" type="text" autocomplete="off" placeholder="Username" aria-label="Username to log into">
+      <button type="button" class="head-mini" id="head-login-go">Log into user</button>
+    </div>
+    <p class="msg" id="head-login-msg"></p>
+  </div>
 
   <div class="panel settings-panel">
     <h2 style="margin-top:0">Appearance</h2>
@@ -90,7 +100,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script>
 const msg = document.getElementById("msg");
 const deletemsg = document.getElementById("deletemsg");
@@ -171,6 +181,27 @@ async function load() {
   const ctx = await requireLogin();
   if (!ctx) return;
   me = ctx.profile;
+  if (me.is_head && !isImpersonating()) {
+    document.getElementById("head-login-panel").hidden = false;
+    document.getElementById("head-login-user").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); document.getElementById("head-login-go").click(); }
+    });
+    document.getElementById("head-login-go").onclick = async () => {
+      const name = document.getElementById("head-login-user").value.trim();
+      const note = document.getElementById("head-login-msg");
+      if (!name) { setMsg(note, "Enter a username.", "err"); return; }
+      const safe = name.replace(/[%_]/g, "\\$&");
+      const { data, error } = await sb.from("profiles").select("id, username, is_head, timed_out").ilike("username", safe).limit(2);
+      if (error) { setMsg(note, error.message, "err"); return; }
+      const hit = (data || []).find(p => String(p.username || "").toLowerCase() === name.toLowerCase()) || (data || [])[0];
+      if (!hit) { setMsg(note, "No account with that username.", "err"); return; }
+      if (hit.is_head || hit.id === me.id) { setMsg(note, "Pick a different account.", "err"); return; }
+      if (hit.timed_out) { setMsg(note, "That account is timed out.", "err"); return; }
+      setMsg(note, "Switching…");
+      const r = await logIntoUser(hit.id);
+      if (!r.ok) setMsg(note, r.message, "err");
+    };
+  }
   document.getElementById("pw-panel").hidden = false;
   document.getElementById("panel").hidden = false;
   document.getElementById("delete-panel").hidden = false;

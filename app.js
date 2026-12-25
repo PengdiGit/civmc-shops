@@ -2771,6 +2771,14 @@ async function startImpersonation(userId) {
   return { ok: true, data: r.data };
 }
 
+/** Head admin: switch into that account immediately. No second confirm. */
+async function logIntoUser(userId) {
+  const r = await startImpersonation(userId);
+  if (!r.ok) return r;
+  location.href = pageHref("home");
+  return r;
+}
+
 async function exitImpersonation() {
   let restore = null;
   try { restore = JSON.parse(sessionStorage.getItem(IMP_RESTORE_KEY) || "null"); } catch (e) {}

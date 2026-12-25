@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 </head>
 <body class="shop-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -417,7 +417,7 @@ async function load() {
 
   const { data: s, error } = await sb
     .from("shops")
-    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
+    .select("*, listings(*), profiles!shops_owner_id_fkey(username, mc_username, discord_username, avatar_path, timed_out, is_head, is_business, is_nation, self_delivery_enabled, self_delivery_pricing_mode, self_delivery_flat_fee, self_delivery_formula_pct), shop_members(user_id, role, created_at, profiles(username, mc_username, discord_username, avatar_path, timed_out, is_business, is_nation))")
     .eq("id", shopId)
     .single();
 
@@ -494,6 +494,12 @@ async function load() {
   let btns = "";
   if (staff) btns += iconBtn("clock", { cls: "btn-timeout", title: s.timed_out ? "Remove shop timeout" : "Timeout shop", attrs: `data-act="shop-timeout" data-to="${s.timed_out ? 0 : 1}"` });
   if (!isOwner) btns += iconBtn("flag", { cls: "btn-report", title: "Report shop", attrs: `data-act="report" data-type="shop" data-id="${s.id}"` });
+  if (me && me.is_head && !isImpersonating() && s.owner_id && s.owner_id !== me.id && !p.is_head && !p.timed_out) {
+    btns += ` <button type="button" class="head-mini" data-act="head-login" data-id="${esc(s.owner_id)}">Log into owner</button>`;
+  }
+  if (me && me.is_head && s.owner_id) {
+    btns += ` <a class="head-mini" href="${esc(pageHref("profile", "id=" + encodeURIComponent(s.owner_id)))}">Owner</a>`;
+  }
   document.getElementById("shop-mod-actions").innerHTML = btns;
   document.getElementById("banner").innerHTML = banner;
 
@@ -706,6 +712,12 @@ document.querySelector("main").addEventListener("click", async e => {
   const act = btn.dataset.act;
   const on = btn.dataset.to === "1";
   let err = null;
+  if (act === "head-login") {
+    btn.disabled = true;
+    const r = await logIntoUser(btn.dataset.id);
+    if (!r.ok) { btn.disabled = false; setMsg(msg, r.message, "err"); }
+    return;
+  }
 
   if (act === "report") {
     const r = await sendReport(btn.dataset.type, btn.dataset.id);

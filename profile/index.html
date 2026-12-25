@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 </head>
 <body class="profile-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -113,7 +113,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -414,6 +414,9 @@ async function load() {
 
   let act = "";
   if (!own && myId) act += `<button class="small btn-report" id="rep">${org ? "Report account" : "Report user"}</button>`;
+  const canLogInto = !!(myProfile && myProfile.is_head && !own && !p.is_head && !p.timed_out && !isImpersonating());
+  if (canLogInto) act += `<button type="button" class="head-mini" id="head-login">Log into user</button>`;
+  if (myProfile && myProfile.is_head) act += `<a class="head-mini" href="${esc(pageHref("logs", "courier=" + encodeURIComponent(p.id)))}">Logs</a>`;
   const actionsEl = document.getElementById("actions");
   actionsEl.innerHTML = act;
   actionsEl.hidden = !act;
@@ -421,6 +424,15 @@ async function load() {
   if (rep) rep.onclick = async () => {
     const r = await sendReport("user", p.id, PLAYER_REPORT_REASONS);
     if (r) setMsg(msg, r.text, r.kind);
+  };
+  const headLogin = document.getElementById("head-login");
+  if (headLogin) headLogin.onclick = async () => {
+    headLogin.disabled = true;
+    const r = await logIntoUser(p.id);
+    if (!r.ok) {
+      headLogin.disabled = false;
+      setMsg(msg, r.message, "err");
+    }
   };
 
   document.getElementById("toggledit").hidden = !own;
