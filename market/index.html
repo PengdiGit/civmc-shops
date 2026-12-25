@@ -63,7 +63,6 @@
     </div>
     <div class="citychips market-enchant-modes" id="d-enchant-modes" hidden></div>
     <div class="stats" id="d-stats"></div>
-    <div id="d-listings" class="market-item-listings" hidden></div>
     <div class="market-chart-controls" id="ranges">
       <div class="market-chart-group">
         <span class="meta">History</span>
@@ -667,32 +666,6 @@ function stat(label, m, color) {
       ${m.n < 3 ? ' <span class="tag warn">few shops</span>' : ""}</div></div>`;
 }
 
-function renderItemListings(item) {
-  const box = document.getElementById("d-listings");
-  if (!box) return;
-  const rows = enchantModes.length
-    ? latestUnknownOffers(itemListingsForMode(item).concat(unknownListingsForItemMode(item)).filter(l => dealRate(l, l.sell_item !== item) != null), item)
-    : listingsForCompare(item);
-  const label = enchantModes.length ? ((currentEnchantMode() || {}).label || enchantModeId) : "unenchanted";
-  // Compact rate chips: up to 12 live offers matching the selected enchant mode
-  const chips = rows.slice(0, 12).map(l => {
-    const selling = l.sell_item === item;
-    const rate = dealRate(l, !selling);
-    const unknown = String(l.shop_id || "").startsWith("unk:");
-    const shop = unknown ? null : (allShops || []).find(s => String(s.id) === String(l.shop_id));
-    const shopName = unknown ? "Unknown" : (shop ? shop.name : "Shop");
-    const unknownId = unknown ? String(l.shop_id).slice(4) : "";
-    const href = unknown ? ("../unknown/?id=" + encodeURIComponent(unknownId)) : (l.shops ? shopPath(l.shops) : pageHref("shops", { id: l.shop_id }));
-    const side = selling ? "sells" : "buys";
-    const ench = normalizeListingEnchants(l.enchants);
-    const tip = [shopName, side, ench || "no enchants"].filter(Boolean).join(" · ");
-    return `<a class="chip" href="${href}" title="${esc(tip)}">${esc(shopName)} · ${rate != null ? fmtD(rate * k()) + " d" : "-"}</a>`;
-  }).join("");
-  box.hidden = false;
-  box.innerHTML = `<div class="meta" style="margin:0 0 6px">${rows.length} listing${rows.length === 1 ? "" : "s"} · ${esc(label)}</div>
-    <div class="market-listing-chips">${chips || '<span class="meta">No matching listings right now.</span>'}</div>`;
-}
-
 const LISTING_LINE_COLORS = ["#e07a5f", "#5b8def", "#c77dff", "#2ec4b6", "#f4a261", "#4cc9f0", "#f72585", "#90be6d", "#ffd166", "#9b5de5", "#ef476f", "#06d6a0"];
 
 function listingShopName(l) {
@@ -844,7 +817,6 @@ function renderDetail() {
   // Enchantable items: rates from filtered listings; others use aggregate byItem
   const e = enchantModes.length ? itemRatesForMode(selected) : (byItem[selected] || {});
   document.getElementById("d-stats").innerHTML = stat("Shops are selling for", e.sell, SELL) + stat("Shops are buying at", e.buy, BUY);
-  renderItemListings(selected);
   paintChartSide();
   document.querySelectorAll("#ranges button[data-range]").forEach(b => b.classList.toggle("on", Number(b.dataset.range) === rangeDays));
   const cut = rangeDays ? Date.now() - rangeDays * DAYMS : 0;
@@ -1054,8 +1026,6 @@ document.getElementById("d-close").onclick = () => {
   selected = null;
   enchantModes = [];
   enchantModeId = "plain";
-  const box = document.getElementById("d-listings");
-  if (box) { box.hidden = true; box.innerHTML = ""; }
   document.getElementById("d-enchant-modes").hidden = true;
   const buyChart = document.getElementById("chart-buy");
   if (buyChart) { buyChart.hidden = true; buyChart.innerHTML = ""; }
