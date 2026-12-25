@@ -116,7 +116,7 @@ body {
 /* ---- nav ---- */
 nav {
   display: flex; gap: 16px; align-items: center; flex-wrap: nowrap;
-  padding: 7px 18px 7px 20px;
+  padding: calc(8px - 2px * var(--pfa-crop, 0)) 18px calc(8px - 2px * var(--pfa-crop, 0)) 20px;
   background:
     linear-gradient(180deg,
       color-mix(in srgb, var(--panel) 88%, var(--accent) 8%) 0%,
@@ -127,7 +127,7 @@ nav {
     0 1px 0 color-mix(in srgb, #fff 4%, transparent),
     0 8px 24px rgba(0, 0, 0, .18);
   position: sticky; top: var(--top-chrome-h); z-index: 40;
-  min-height: 56px;
+  min-height: calc(64px - 8px * var(--pfa-crop, 0));
   box-sizing: border-box;
 }
 nav .brand {
@@ -144,13 +144,23 @@ nav .brand-mark {
 }
 nav .brand:hover { color: var(--accent); }
 nav .nav-pfa-banner {
+  --pfa-box-h: calc(48px - 6px * var(--pfa-crop, 0));
+  --pfa-vis: calc(1 - 0.4075 * var(--pfa-crop, 0));
+  --pfa-img-h: calc(var(--pfa-box-h) / var(--pfa-vis));
+  --pfa-img-y: calc(var(--pfa-img-h) * -0.205 * var(--pfa-crop, 0));
   position: absolute; left: 50%; top: 50%;
   transform: translate(-50%, -50%);
   display: block; line-height: 0; z-index: 2;
-  padding: 0 8px;
+  width: calc(var(--pfa-img-h) / 2);
+  height: var(--pfa-box-h);
+  overflow: hidden;
+  padding: 0;
 }
 nav .nav-pfa-banner img {
-  display: block; height: 42px; width: auto;
+  position: absolute; left: 0; top: 0;
+  display: block; width: 100%; height: var(--pfa-img-h);
+  max-width: none;
+  transform: translateY(var(--pfa-img-y));
   image-rendering: pixelated;
 }
 nav .brand:hover .brand-mark {
@@ -4267,14 +4277,17 @@ a[data-basket-link].has-items{color:var(--accent)}
 @media (max-width: 900px) {
   /* Banner stays in the top row, between the brand and the buttons.
      Text links sit underneath so they cannot run into the banner. */
-  nav { flex-wrap: wrap; row-gap: 4px; min-height: 0; padding-top: 8px; padding-bottom: 6px; }
+  nav {
+    flex-wrap: wrap; row-gap: 4px; min-height: 0;
+    padding-top: calc(8px - 2px * var(--pfa-crop, 0));
+    padding-bottom: calc(6px - 1px * var(--pfa-crop, 0));
+  }
   nav .brand { order: 1; }
   nav .nav-pfa-banner {
-    position: static; transform: none;
+    position: relative; left: auto; top: auto; transform: none;
     order: 2; margin-left: auto; margin-right: 0;
-    padding: 2px 6px;
+    --pfa-box-h: calc(48px - 8px * var(--pfa-crop, 0));
   }
-  nav .nav-pfa-banner img { height: 38px; }
   nav .nav-right { order: 3; margin-left: auto; }
   nav .nav-left {
     order: 4; flex: 1 1 100%; gap: 2px;

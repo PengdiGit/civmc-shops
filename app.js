@@ -466,8 +466,8 @@ function canUsePostOffices(p) {
 let _navProfileForLinks = null;
 const PFA_PUBLIC = "https://pfa.pengworld.net";
 function pfaBannerHtml() {
-  const src = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-emblem.png";
-  return `<a class="nav-pfa-banner" href="${PFA_PUBLIC}/" title="PFA"><img src="${src}" alt="PFA" width="200" height="237"></a>`;
+  const src = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-banner.png";
+  return `<a class="nav-pfa-banner" href="${PFA_PUBLIC}/" title="PFA"><img src="${src}" alt="PFA" width="200" height="400"></a>`;
 }
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
@@ -4971,7 +4971,25 @@ document.addEventListener("click", e => {
   location.href = card.dataset.href;
 });
 
+function syncPfaBannerCrop() {
+  const y = window.scrollY || document.documentElement.scrollTop || 0;
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const range = maxScroll > 0 ? Math.min(160, Math.max(64, maxScroll)) : 160;
+  const t = Math.max(0, Math.min(1, y / range));
+  const p = t * t * (3 - 2 * t);
+  document.documentElement.style.setProperty("--pfa-crop", p.toFixed(4));
+}
+let pfaCropTick = 0;
+function queuePfaBannerCrop() {
+  if (pfaCropTick) return;
+  pfaCropTick = requestAnimationFrame(() => {
+    pfaCropTick = 0;
+    syncPfaBannerCrop();
+  });
+}
+window.addEventListener("scroll", queuePfaBannerCrop, { passive: true });
 window.addEventListener("resize", syncTopChromeOffset);
+syncPfaBannerCrop();
 
 hydrateIcons();
 
