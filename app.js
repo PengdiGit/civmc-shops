@@ -464,13 +464,10 @@ function canUsePostOffices(p) {
   return !!(p && (p.is_head || p.deliveries_beta));
 }
 let _navProfileForLinks = null;
-/** Head-admin link back to the PFA site. Set false to hide it. */
-const HEAD_PFA_LINK = true;
 const PFA_PUBLIC = "https://pfa.pengworld.net";
-function pfaNavLinkHtml(profile) {
-  if (!(HEAD_PFA_LINK && profile && profile.is_head)) return "";
-  const icon = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-icon.png";
-  return `<a class="nav-pfa-link" href="${PFA_PUBLIC}/" title="PFA"><img src="${icon}" alt=""><span>PFA</span></a>`;
+function pfaBannerHtml() {
+  const src = (typeof siteBase === "function" ? siteBase() : "") + "/pfa-banner.png";
+  return `<a class="nav-pfa-banner" href="${PFA_PUBLIC}/" title="PFA"><img src="${src}" alt="PFA" width="200" height="400"></a>`;
 }
 function brandHtml() {
   return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
@@ -3178,12 +3175,11 @@ async function renderNav() {
 
   const wasOpen = document.body.classList.contains("nav-menu-open");
   nav.classList.toggle("nav-logged", !!session);
-  nav.classList.remove("nav-split");
   nav.innerHTML =
     brandHtml() +
     navLeftHtml() +
+    pfaBannerHtml() +
     `<span class="nav-right">${rightExtra}` +
-      pfaNavLinkHtml(session ? nagProfile : null) +
       navDiscordHtml() +
       `<button type="button" class="nav-menu-btn" id="nav-menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-drawer">` +
         `<span class="nav-burger" aria-hidden="true"><span></span><span></span><span></span></span>` +
