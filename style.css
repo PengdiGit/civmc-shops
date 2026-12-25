@@ -128,6 +128,8 @@ nav {
     0 8px 24px rgba(0, 0, 0, .18);
   position: sticky; top: var(--top-chrome-h); z-index: 40;
   min-height: calc(64px - 8px * var(--pfa-crop, 0));
+  /* Keep the page from jumping when the bar shortens. */
+  margin-bottom: calc(8px * var(--pfa-crop, 0));
   box-sizing: border-box;
 }
 nav .brand {
@@ -162,6 +164,9 @@ nav .nav-pfa-banner img {
   max-width: none;
   transform: translateY(var(--pfa-img-y));
   image-rendering: pixelated;
+}
+html.pfa-cropping nav .nav-pfa-banner img {
+  image-rendering: auto;
 }
 nav .brand:hover .brand-mark {
   box-shadow:
@@ -4281,6 +4286,7 @@ a[data-basket-link].has-items{color:var(--accent)}
     flex-wrap: wrap; row-gap: 4px; min-height: 0;
     padding-top: calc(8px - 2px * var(--pfa-crop, 0));
     padding-bottom: calc(6px - 1px * var(--pfa-crop, 0));
+    margin-bottom: calc(11px * var(--pfa-crop, 0));
   }
   nav .brand { order: 1; }
   nav .nav-pfa-banner {

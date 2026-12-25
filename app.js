@@ -4971,25 +4971,56 @@ document.addEventListener("click", e => {
   location.href = card.dataset.href;
 });
 
-function syncPfaBannerCrop() {
+function pfaBannerCropTarget() {
   const y = window.scrollY || document.documentElement.scrollTop || 0;
   const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  const range = maxScroll > 0 ? Math.min(160, Math.max(64, maxScroll)) : 160;
+  // A longer range than one wheel notch, so the crop eases instead of snapping.
+  const range = maxScroll > 0 ? Math.min(420, maxScroll) : 420;
   const t = Math.max(0, Math.min(1, y / range));
-  const p = t * t * (3 - 2 * t);
+  return t * t * (3 - 2 * t);
+}
+let pfaCropShown = 0;
+let pfaCropFrame = 0;
+let pfaCropPrev = 0;
+const pfaCropReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+function writePfaBannerCrop(p) {
   document.documentElement.style.setProperty("--pfa-crop", p.toFixed(4));
 }
-let pfaCropTick = 0;
+function snapPfaBannerCrop() {
+  pfaCropShown = pfaBannerCropTarget();
+  writePfaBannerCrop(pfaCropShown);
+  document.documentElement.classList.remove("pfa-cropping");
+}
+function tickPfaBannerCrop(now) {
+  pfaCropFrame = 0;
+  const target = pfaBannerCropTarget();
+  if (pfaCropReduce.matches) {
+    pfaCropShown = target;
+    writePfaBannerCrop(pfaCropShown);
+    document.documentElement.classList.remove("pfa-cropping");
+    pfaCropPrev = 0;
+    return;
+  }
+  const dt = pfaCropPrev ? Math.min(34, now - pfaCropPrev) : 16;
+  pfaCropPrev = now;
+  pfaCropShown += (target - pfaCropShown) * (1 - Math.exp(-dt / 80));
+  if (Math.abs(target - pfaCropShown) < 0.0015) pfaCropShown = target;
+  writePfaBannerCrop(pfaCropShown);
+  const moving = pfaCropShown !== target;
+  document.documentElement.classList.toggle("pfa-cropping", moving);
+  if (moving) pfaCropFrame = requestAnimationFrame(tickPfaBannerCrop);
+  else pfaCropPrev = 0;
+}
 function queuePfaBannerCrop() {
-  if (pfaCropTick) return;
-  pfaCropTick = requestAnimationFrame(() => {
-    pfaCropTick = 0;
-    syncPfaBannerCrop();
-  });
+  if (pfaCropFrame) return;
+  pfaCropFrame = requestAnimationFrame(tickPfaBannerCrop);
 }
 window.addEventListener("scroll", queuePfaBannerCrop, { passive: true });
-window.addEventListener("resize", syncTopChromeOffset);
-syncPfaBannerCrop();
+window.addEventListener("resize", () => {
+  syncTopChromeOffset();
+  snapPfaBannerCrop();
+});
+snapPfaBannerCrop();
 
 hydrateIcons();
 
