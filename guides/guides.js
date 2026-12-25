@@ -835,7 +835,7 @@ const GUIDES = [
     icon: "download",
     cover: "mod.jpg",
     body: `
-      <p class="guide-lead">The mod adds the directory inside Minecraft. It needs Fabric and Fabric API. CivShops 1.1.7 is the current release, for Minecraft 1.21 through 26.4.1. CivMC uses 1.21.11 and Java 21. The 26.x jars need Java 25.</p>
+      <p class="guide-lead">The mod adds the directory inside Minecraft. It needs Fabric and Fabric API. CivShops 1.1.8 is the current release, for Minecraft 1.21 through 26.4.1. CivMC uses 1.21.11 and Java 21. The 26.x jars need Java 25.</p>
       ${shot("mod.jpg", "CivShops mod download page", "Pick the Minecraft version, then download the jar. The table also shows the loader and Java version.")}
       ${toc([["install", "Install"], ["login", "Log in"], ["who", "Who needs it running"], ["can", "What the mod can do"]])}
       <h2 id="install">Install</h2>

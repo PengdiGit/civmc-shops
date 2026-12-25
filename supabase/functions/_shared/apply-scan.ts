@@ -2,6 +2,7 @@
 // A newer scan wins. Claimed auto-stock listings update when the trade matches.
 // Otherwise the scan upserts an unknown listing in the same volume.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { scanItemName } from "./custom-item.ts";
 
 export const AUTO_STOCK_XZ = 30;
 export const AUTO_STOCK_Y = 10;
@@ -93,7 +94,7 @@ export function unknownsEnabled(): boolean {
 }
 
 export function normItem(s: unknown): string {
-  return String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  return scanItemName(s);
 }
 
 export function normUnit(s: unknown): string {
