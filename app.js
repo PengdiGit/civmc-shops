@@ -253,12 +253,22 @@ function profileUsername(p) {
   const u = String((p && (p.username || p.login_username)) || "").trim().toLowerCase();
   return /^[a-z0-9_]{3,20}$/.test(u) ? u : "";
 }
+function profileTabName(tab) {
+  const t = String(tab || "").trim().toLowerCase();
+  return t === "shops" || t === "courier" ? t : "";
+}
 /** Site-relative profile path. Uses the real /profile/ page so new accounts don't 404. */
-function profilePath(p, idFallback) {
+function profilePath(p, idFallback, tab) {
+  const search = {};
   const u = profileUsername(p);
-  if (u) return pageHref("profile", { name: u });
-  const id = (p && p.id) || idFallback;
-  if (id) return pageHref("profile", { id });
+  if (u) search.name = u;
+  else {
+    const id = (p && p.id) || idFallback;
+    if (id) search.id = id;
+  }
+  const t = profileTabName(tab);
+  if (t) search.tab = t;
+  if (search.name || search.id) return pageHref("profile", search);
   return pageHref("profile");
 }
 /** Absolute share URL on civshops.pengworld.net */
@@ -1841,7 +1851,7 @@ function businessTag(p) {
 }
 function ownerChip(p, ownerId) {
   if (!p || !ownerId) return '<span class="meta">owner: ?</span>';
-  return `<a class="owner-chip" href="${profilePath(p, ownerId)}">${avatarImg(p, 22)} ${esc(userName(p))}</a>${businessTag(p)}`;
+  return `<a class="owner-chip" href="${profilePath(p, ownerId, "shops")}">${avatarImg(p, 22)} ${esc(userName(p))}</a>${businessTag(p)}`;
 }
 function shopMembersOf(shop) {
   const rows = Array.isArray(shop && shop.shop_members) ? shop.shop_members : [];
@@ -1879,13 +1889,13 @@ function ownerCollabHtml(shop, members) {
   const faces = members.slice(0, 3).map(m => {
     const p = memberProfile(shop, m);
     const name = userName(p);
-    return `<a class="owner-face" href="${profilePath(p, m.user_id)}" title="${esc(name)}">${avatarImg(p, 22)}</a>`;
+    return `<a class="owner-face" href="${profilePath(p, m.user_id, "shops")}" title="${esc(name)}">${avatarImg(p, 22)}</a>`;
   }).join("");
   const extra = members.length - 3;
   const extraFace = extra > 0 ? `<span class="owner-face owner-face-more" title="${extra} more">+${extra}</span>` : "";
   const names = members.map(m => {
     const p = memberProfile(shop, m);
-    return `<a href="${profilePath(p, m.user_id)}">${esc(userName(p))}</a>`;
+    return `<a href="${profilePath(p, m.user_id, "shops")}">${esc(userName(p))}</a>`;
   }).join('<span class="owner-amp">&</span>');
   const tags = members.map(m => businessTag(memberProfile(shop, m))).join("");
   return `<span class="owner-collab"><span class="owner-faces">${faces}${extraFace}</span><span class="owner-names">${names}</span>${tags}</span>`;
@@ -3354,7 +3364,7 @@ function setMsg(el, text, kind) {
 // "Owner: <profile link> \u00b7 Discord: name" (plain meta line)
 function ownerHtml(p, ownerId) {
   if (!p) return "owner: ?";
-  const link = ownerId ? `<a href="${profilePath(p, ownerId)}">${esc(userName(p))}</a>` : esc(userName(p));
+  const link = ownerId ? `<a href="${profilePath(p, ownerId, "shops")}">${esc(userName(p))}</a>` : esc(userName(p));
   return "owner: " + link + businessTag(p) + (p.discord_username ? " \u00b7 Discord: " + esc(p.discord_username) : "");
 }
 

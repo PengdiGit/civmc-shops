@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=86">
+<link rel="stylesheet" href="../style.css?v=87">
 </head>
 <body class="shop-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=105"></script>
+<script src="../app.js?v=106"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -576,7 +576,7 @@ function paintReviewList(staff, isOwner) {
     return `
       <div class="review" id="review-${r.id}">
         <div class="top">
-          <span class="cname">${avatarImg(pr, 24)}<a href="${profilePath(pr, r.author_id)}">${esc(userName(pr))}</a>
+          <span class="cname">${avatarImg(pr, 24)}<a href="${profilePath(pr, r.author_id, "shops")}">${esc(userName(pr))}</a>
             <span class="stars">${starsText(r.rating)}</span>
             ${pr && pr.is_nation ? '<span class="tag role-nation">nation</span>' : ""}
             ${pr && pr.is_business ? '<span class="tag role-business">business</span>' : ""}
@@ -652,7 +652,7 @@ function commentHtml(c, rootId, staff) {
   return `
     <div class="comment" id="comment-${c.id}">
       <div class="head">
-        <span class="cname">${avatarImg(pr, 24)}<a href="${profilePath(pr, c.author_id)}">${esc(userName(pr))}</a>
+        <span class="cname">${avatarImg(pr, 24)}<a href="${profilePath(pr, c.author_id, "shops")}">${esc(userName(pr))}</a>
           ${isOwnerAuthor ? '<span class="tag owner">owner</span>' : ""}
           ${pr && pr.is_nation ? '<span class="tag role-nation">nation</span>' : ""}
           ${pr && pr.is_business ? '<span class="tag role-business">business</span>' : ""}

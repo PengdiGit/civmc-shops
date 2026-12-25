@@ -920,19 +920,19 @@ const GUIDES = [
     slug: "profile",
     group: "Account",
     title: "Your profile",
-    blurb: "Picture, bio, shops, rating, and activity.",
+    blurb: "Picture, bio, shops, courier stats, and activity.",
     icon: "user",
     cover: "profile.jpg",
     body: `
       <p class="guide-lead">Open the sidebar and tap your name. That is your public profile. Other players can open it too.</p>
-      ${shot("profile.jpg", "A CivShops profile", "The profile shows the name, linked accounts, and the shops for that account.")}
-      ${toc([["shows", "What the profile shows"], ["edit", "Edit it"], ["shops", "Shops and reviews"], ["follow", "Follow"]])}
+      ${shot("profile.jpg", "A CivShops profile", "The profile shows the name, linked accounts, and tabs for shops or courier stats.")}
+      ${toc([["shows", "What the profile shows"], ["edit", "Edit it"], ["shops", "Shops and reviews"], ["courier", "Courier"], ["follow", "Follow"]])}
       <h2 id="shows">What the profile shows</h2>
       <ul>
         <li>Login username and Minecraft name.</li>
         <li>Discord, or not set.</li>
         <li>Pronouns, timezone, member since, and last seen.</li>
-        <li>Shop count, listing count, rating, and how quiet the listings have been.</li>
+        <li>Shop or courier stats, depending on the tab.</li>
         <li>Tags such as verified or staff, when those apply.</li>
       </ul>
       <p>The verified tag is the public badge. It is separate from connecting Discord and Minecraft. A head admin adds the badge.</p>
@@ -940,7 +940,9 @@ const GUIDES = [
       ${shot("profile-edit.jpg", "CivShops profile editor", "The pencil opens the editor for bio, pronouns, and timezone.")}
       <p>You can set a picture, timezone, pronouns, and bio. Colour and format codes work in the bio. The pencil button on your own profile opens the editor. Other players see the saved profile. They do not see your settings, wallet, or favourites.</p>
       <h2 id="shops">Shops and reviews</h2>
-      <p>The profile lists the shops that account owns. Open a shop from there. <b>Reviews written</b> shows reviews that person left on other shops. The rating on the profile is the rating of their shops.</p>
+      <p>The name, picture, and bio stay at the top. Below that, tabs switch the stats. <b>Shops</b> shows shop count, listing count, shop rating, and how quiet the listings have been. The profile lists the shops that account owns. Open a shop from there. <b>Reviews written</b> shows reviews that person left on other shops. A shop link opens the Shops tab. If the person has no public shops, visitors do not see that tab.</p>
+      <h2 id="courier">Courier</h2>
+      <p>If the person is a courier, or has finished courier jobs, the profile also has a <b>Courier</b> tab. It shows the courier rating and how many courier jobs they have delivered. A courier name on a delivery opens that tab. Job claiming and job details stay on Deliveries.</p>
       <h2 id="follow">Follow</h2>
       ${shot("profile-follow.jpg", "Follow button on a CivShops profile", "Other players use Follow on your profile. The follower count is public.")}
       <p>Other players can follow you. The follower count is public. Your own follow list stays on <a href="../../favourites/">Favourites</a>. Use the flag on a profile to report the person if the problem is the player rather than a shop.</p>`
