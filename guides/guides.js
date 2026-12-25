@@ -433,8 +433,8 @@ const GUIDES = [
         "Press <b>Place order</b>. The diamonds are held from the wallet."
       ])}
       <h2 id="fees">What the quote includes</h2>
-      <p>The quote shows item cost, delivery, the PFA delivery cut, and the PFA order cut. The buyer pays the item cost plus the delivery fee. Delivery includes the PFA share and is capped at 25 diamonds per job. Shops in the same city share one courier job and one courier fee. Each city is a separate job, so an order from two cities is two jobs and two delivery fees.</p>
-      <div class="guide-note">PFA also keeps 5% of the goods payment. That cut comes out of the goods payment. It is not added on top of what you pay.</div>
+      <p>The quote shows item cost, delivery, the PFA delivery cut, and the PFA order cut. The buyer pays the item cost, the 5% order fee, and the delivery fee. Delivery includes the PFA share and is capped at 25 diamonds per job. Shops in the same city share one courier job and one courier fee. Each city is a separate job, so an order from two cities is two jobs and two delivery fees.</p>
+      <div class="guide-note">PFA keeps 5% of the goods. The buyer pays that fee on top of the item cost. It is not taken from the courier or the seller.</div>
       <h2 id="shop">Shop delivery and minimums</h2>
       <p>If a shop delivers its own orders, the quote says <b>Shop owner delivery</b>. Orders under that shop's delivery minimum go to a courier instead. The basket says how much more to spend to reach the minimum.</p>
       <p>When you order a shop-delivery listing on its own, you can give the owner 48 hours, 72 hours, or 7 days. The default is 48 hours. If that window ends, the order is refunded.</p>
@@ -601,7 +601,7 @@ const GUIDES = [
         "Apply to be a courier on the PFA Discord: <a href=\"https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708\">application thread</a>. Join the Discord first if you need to: <a href=\"https://discord.com/invite/cNHvQb567c\">https://discord.com/invite/cNHvQb567c</a>.",
         "Install the CivShops mod for your Minecraft version: <a href=\"../../mod/\">mod page</a>.",
         "Log in to the mod with the same CivShops account, and join CivMC with the mod running.",
-        "For a store order, bring enough diamonds to buy the goods. The Pay amount on the job is what you receive when you finish. On a store order, that Pay includes reimbursement for the goods, after the 5% PFA order cut."
+        "For a store order, bring enough diamonds to buy the goods. The Pay amount on the job is what you receive when you finish. On a store order, that Pay includes reimbursement for the goods. The 5% PFA order fee is paid by the buyer."
       ])}
       ${shot("mod.jpg", "CivShops mod download page", "Claim and finish need the mod running. Pick the jar for the Minecraft version you launch.")}
       <h2 id="claim">Find and claim a job</h2>

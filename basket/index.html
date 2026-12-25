@@ -62,7 +62,7 @@
 <script src="../config.js?v=2"></script>
 <script src="../items.js?v=2"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=92"></script>
+<script src="../app.js?v=96"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -211,8 +211,8 @@ function paintQuote(data) {
       ${fallbackNotesHtml(j)}
       <p class="meta" style="margin:4px 0 0">${esc(j.items_summary || "")}</p>
       <p class="meta" style="margin:4px 0 0">Pickup ${esc(j.pickup_city || "—")} · ${esc(j.pickup_label || "")} · (${j.pickup_x}, ${j.pickup_y}, ${j.pickup_z}) · ${q.blocks} blocks</p>
-      <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(q.item_cost)} · Delivery ${diamondPayHtml(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA)</span> · <strong>Subtotal ${diamondPayHtml(q.total_charged)}</strong></p>
-      <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut ${diamondPayHtml(q.pfa_fee || 0)} · PFA order cut ${diamondPayHtml(q.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
+      <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(q.item_cost)} · Order fee ${diamondPayHtml(q.pfa_order_cut || 0)} · Delivery ${diamondPayHtml(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA)</span> · <strong>Subtotal ${diamondPayHtml(q.total_charged)}</strong></p>
+      <p class="meta" style="margin:4px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut ${diamondPayHtml(q.pfa_fee || 0)} · PFA order cut ${diamondPayHtml(q.pfa_order_cut || 0)} <span class="meta">(5% of goods, paid by the buyer)</span></p>
     </div>`;
   }).join("");
   document.getElementById("bk-quote").innerHTML = `
@@ -221,8 +221,8 @@ function paintQuote(data) {
       <p style="margin:0;font-size:1.1rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>Total:</strong> ${diamondPayHtml(totals.total_charged)}
         <span class="meta"> · ${totals.jobs || 0} job${(totals.jobs || 0) === 1 ? "" : "s"} · ${totals.cities || 0} cit${(totals.cities || 0) === 1 ? "y" : "ies"}</span>
       </p>
-      <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(totals.item_cost)} · Delivery ${diamondPayHtml(totals.delivery_fee != null ? totals.delivery_fee : totals.courier_payout)} <span class="meta">(incl. PFA · max 25◆ / job)</span></p>
-      <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut ${diamondPayHtml(totals.pfa_fee || 0)} · PFA order cut ${diamondPayHtml(totals.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
+      <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Items ${diamondPayHtml(totals.item_cost)} · Order fee ${diamondPayHtml(totals.pfa_order_cut || 0)} · Delivery ${diamondPayHtml(totals.delivery_fee != null ? totals.delivery_fee : totals.courier_payout)} <span class="meta">(incl. PFA · max 25◆ / job)</span></p>
+      <p class="meta" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">PFA delivery cut ${diamondPayHtml(totals.pfa_fee || 0)} · PFA order cut ${diamondPayHtml(totals.pfa_order_cut || 0)} <span class="meta">(5% of goods, paid by the buyer)</span></p>
       <p class="meta" style="margin:6px 0 0">Drop-off: ${esc((data.dropoff && data.dropoff.dropoff_city) || "")} @ ${esc(String((data.dropoff && data.dropoff.dropoff_x) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_y) ?? ""))}, ${esc(String((data.dropoff && data.dropoff.dropoff_z) ?? ""))}. Enter your mailbox coords.</p>
     </div>`;
   document.getElementById("bk-place").disabled = !jobs.length;

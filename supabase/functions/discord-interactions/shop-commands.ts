@@ -1301,7 +1301,7 @@ function quoteText(data: Record<string, unknown>) {
   const totals = (data.totals || {}) as Record<string, unknown>;
   const lines = jobs.map((job) => {
     const q = (job.quote || {}) as Record<string, unknown>;
-    return `**${job.city}** · ${job.line_count} line${job.line_count === 1 ? "" : "s"}\n${job.items_summary || ""}\nItems ${diamonds(q.item_cost)} · Delivery ${diamonds(q.delivery_fee ?? q.courier_payout)} · Subtotal ${diamonds(q.total_charged)}`;
+    return `**${job.city}** · ${job.line_count} line${job.line_count === 1 ? "" : "s"}\n${job.items_summary || ""}\nItems ${diamonds(q.item_cost)} · Order fee ${diamonds(q.pfa_order_cut || 0)} · Delivery ${diamonds(q.delivery_fee ?? q.courier_payout)} · Subtotal ${diamonds(q.total_charged)}`;
   });
   const drop = (data.dropoff || {}) as Record<string, unknown>;
   lines.push(`**Total ${diamonds(totals.total_charged)}** · ${totals.jobs || 0} job${totals.jobs === 1 ? "" : "s"}`, `Drop-off: ${drop.dropoff_city || ""} @ ${drop.dropoff_x}, ${drop.dropoff_y}, ${drop.dropoff_z}`, site("/basket/"), site("/deliveries/"));

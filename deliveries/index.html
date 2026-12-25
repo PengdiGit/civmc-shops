@@ -214,7 +214,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=92"></script>
+<script src="../app.js?v=96"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -416,6 +416,20 @@ function statusLabel(status) {
     REFUNDED: "Refunded"
   })[status] || status || "";
 }
+/** Older orders took the 5% out of the goods payment. New orders charge it on top. */
+function orderCutOnTop(d) {
+  return !!(d && d.order_fee_on_top);
+}
+/** Finish rewrites the stored cut to the fulfilled amount. The quote cut is 5% of the original goods. */
+function quotedCutBack(d) {
+  const stored = Number(d?.pfa_order_cut) || 0;
+  if (stored <= 0) return 0;
+  const item = Number(d?.item_cost) || 0;
+  return item > 0 ? Math.round(item * 0.05 * 10000) / 10000 : stored;
+}
+function orderCutNote(d) {
+  return orderCutOnTop(d) ? "5% of goods, paid by the buyer" : "5% of goods, taken from the goods payment";
+}
 /** What the courier (or shop-owner courier) takes home — Pay hero amount. */
 function courierTakeHome(d) {
   const payout = Number(d?.courier_payout) || 0;
@@ -429,7 +443,7 @@ function courierTakeHome(d) {
     item > 0 &&
     (d.self_delivery || d.type === "STORE_DROP")
   ) {
-    return payout + item - (Number(d.pfa_order_cut) || 0);
+    return payout + item - (orderCutOnTop(d) ? 0 : (Number(d.pfa_order_cut) || 0));
   }
   return payout;
 }
@@ -440,7 +454,8 @@ function deliveryAllIn(d) {
   const item = Number(d?.item_cost) || 0;
   // Network STORE_BUY: courier_payout includes item reimbursement.
   if (d && d.type === "STORE_BUY" && !d.self_delivery) {
-    return Math.max(0, payout - item + (Number(d.pfa_order_cut) || 0)) + pfa;
+    const cutBack = orderCutOnTop(d) ? 0 : quotedCutBack(d);
+    return Math.max(0, payout - item + cutBack) + pfa;
   }
   return payout + pfa;
 }
@@ -687,7 +702,7 @@ function paintDetail(d) {
       ${showBilling && itemCost > 0 ? `<dt>Item cost</dt><dd>${diaPay(itemCost)}</dd>` : ""}
       <dt>Delivery</dt><dd>${diaPay(deliveryAllIn(d))} <span class="meta">(incl. PFA)</span></dd>
       <dt>PFA delivery cut</dt><dd>${diaPay(d.pfa_fee || 0)}</dd>
-      <dt>PFA order cut</dt><dd>${diaPay(d.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></dd>
+      <dt>PFA order cut</dt><dd>${diaPay(d.pfa_order_cut || 0)} <span class="meta">(${esc(orderCutNote(d))})</span></dd>
       ${showBilling ? `<dt>Total charged</dt><dd><strong>${diaPay(d.total_charged)}</strong></dd>` : ""}
       ${showCourierPay ? `<dt>Courier share</dt><dd>${diaPay(d.courier_payout)}</dd>` : ""}
       ${d.items_summary ? `<dt>Items</dt><dd>${esc(d.items_summary)}</dd>` : ""}
@@ -990,7 +1005,7 @@ function quoteBreakdownHtml(q) {
     ${q.item_cost ? `<p class="meta" style="margin:4px 0 0">Item cost: ${diaPay(q.item_cost)}</p>` : ""}
     <p class="meta" style="margin:4px 0 0">Delivery: ${diaPay(q.delivery_fee != null ? q.delivery_fee : q.courier_payout)} <span class="meta">(incl. PFA · max 25◆)</span></p>
     <p class="meta" style="margin:4px 0 0">PFA delivery cut: ${diaPay(q.pfa_fee || 0)}</p>
-    <p class="meta" style="margin:4px 0 0">PFA order cut: ${diaPay(q.pfa_order_cut || 0)} <span class="meta">(5% of goods, taken from the goods payment)</span></p>
+    <p class="meta" style="margin:4px 0 0">PFA order cut: ${diaPay(q.pfa_order_cut || 0)} <span class="meta">(5% of goods, paid by the buyer)</span></p>
     <p style="margin:12px 0 0;font-size:1.15rem"><strong>Total: ${diaPay(q.total_charged)}</strong></p>
   </div>`;
 }
