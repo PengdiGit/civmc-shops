@@ -483,7 +483,9 @@ async function loadCourierPeople(rows) {
 }
 function courierPerson(d) {
   if (!d || !d.courier_id) return null;
-  return courierPeople[d.courier_id] || (me && me.id === d.courier_id ? me : null);
+  if (courierPeople[d.courier_id]) return courierPeople[d.courier_id];
+  if (d.courier_username) return { username: d.courier_username };
+  return me && me.id === d.courier_id ? me : null;
 }
 function courierDone(d) {
   return !!(d && (d.status === "DELIVERED" || d.status === "COMPLETED"));

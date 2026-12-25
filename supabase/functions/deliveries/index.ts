@@ -205,6 +205,54 @@ function orderCutChargedOnTop(d: { order_fee_on_top?: unknown }) {
   return d.order_fee_on_top === true;
 }
 
+function fulfilledGoods(d: { fulfilled_item_cost?: unknown; item_cost?: unknown }) {
+  if (d.fulfilled_item_cost != null && d.fulfilled_item_cost !== "") return Number(d.fulfilled_item_cost) || 0;
+  return Number(d.item_cost) || 0;
+}
+
+/** What the courier earns for the delivery. Store reimbursement is separate. */
+function courierDeliveryEarn(d: {
+  type?: unknown;
+  self_delivery?: unknown;
+  courier_payout?: unknown;
+  item_cost?: unknown;
+  pfa_order_cut?: unknown;
+  order_fee_on_top?: unknown;
+}) {
+  const payout = Number(d.courier_payout) || 0;
+  const item = Number(d.item_cost) || 0;
+  if (d.type === "STORE_BUY" && !d.self_delivery) {
+    const cutBack = orderCutChargedOnTop(d) ? 0 : quotedOrderCut(d);
+    return round4(Math.max(0, payout - item + cutBack));
+  }
+  return round4(payout);
+}
+
+/** Diamonds the courier spends at the shop and gets back when the job finishes. */
+function courierItemPayback(d: {
+  type?: unknown;
+  self_delivery?: unknown;
+  fulfilled_item_cost?: unknown;
+  item_cost?: unknown;
+  pfa_order_cut?: unknown;
+  order_fee_on_top?: unknown;
+}) {
+  if (d.type !== "STORE_BUY" || d.self_delivery) return 0;
+  const goods = fulfilledGoods(d);
+  if (orderCutChargedOnTop(d)) return round4(goods);
+  const cut = d.fulfilled_item_cost != null && d.fulfilled_item_cost !== ""
+    ? (Number(d.pfa_order_cut) || 0)
+    : quotedOrderCut(d);
+  return round4(Math.max(0, goods - cut));
+}
+
+async function courierDisplayName(admin: Admin, courierId: unknown) {
+  const id = courierId ? String(courierId) : "";
+  if (!id) return "";
+  const { data } = await admin.from("profiles").select("username, mc_username").eq("id", id).maybeSingle();
+  return String(data?.username || data?.mc_username || "").trim();
+}
+
 function deliveryFeeCharged(d: {
   item_cost?: unknown;
   total_charged?: unknown;
@@ -719,13 +767,18 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
   const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
   const type = delivery.type;
-  const payout = delivery.courier_payout;
+  const pay = courierDeliveryEarn(delivery);
+  const payback = courierItemPayback(delivery);
   const from = `(${delivery.pickup_x}, ${delivery.pickup_y}, ${delivery.pickup_z})`;
   const to = `(${delivery.dropoff_x}, ${delivery.dropoff_y}, ${delivery.dropoff_z})`;
+  const paybackLine = payback > 0
+    ? `Paid back for items: **${DISCORD_DIAMOND} ${payback}d**\n`
+    : "";
   const content =
     `<@&${roleId}> **New delivery job** \`${type}\`\n` +
     `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
-    `Pay: **${DISCORD_DIAMOND} ${payout}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    `Pay: **${DISCORD_DIAMOND} ${pay}d** · Distance: ${delivery.blocks_distance} blocks\n` +
+    paybackLine +
     `Open job: ${jobUrl}`;
   const r = await discordChannelMessage(content, { roleIds: [roleId] });
   if (!r.ok) {
@@ -1020,11 +1073,14 @@ async function markPickupArrived(admin: Admin, d: Record<string, unknown>, at = 
     .eq("id", d.id)
     .select("*")
     .single();
+  const pickupWho = await courierDisplayName(admin, d.courier_id);
   await notifyUsersOnce(
     admin,
     [d.sender_id as string, d.receiver_id as string],
     "Courier at pickup",
-    `Job ${d.id} — courier reached pickup.`
+    pickupWho
+      ? `Job ${d.id} — ${pickupWho} reached pickup.`
+      : `Job ${d.id} — courier reached pickup.`
   );
   return updated || d;
 }
@@ -1040,11 +1096,14 @@ async function markDropoffArrived(admin: Admin, d: Record<string, unknown>, at =
     .eq("id", d.id)
     .select("*")
     .single();
+  const dropWho = await courierDisplayName(admin, d.courier_id);
   await notifyUsersOnce(
     admin,
     [d.sender_id as string, d.receiver_id as string],
     "Courier at drop-off",
-    `Job ${d.id} — courier reached drop-off.`
+    dropWho
+      ? `Job ${d.id} — ${dropWho} reached drop-off.`
+      : `Job ${d.id} — courier reached drop-off.`
   );
   return updated || d;
 }
@@ -1127,6 +1186,18 @@ type LogRow = {
 };
 
 const VISIT_GAP_MS = 3 * 60_000;
+
+async function withCourierNames(admin: Admin, rows: Record<string, unknown>[]) {
+  const names = await profileNames(admin, rows.map((r) => String(r.courier_id || "")).filter(Boolean));
+  return rows.map((r) => {
+    const id = r.courier_id ? String(r.courier_id) : "";
+    const p = id ? names[id] : null;
+    return {
+      ...r,
+      courier_username: p ? (p.username || p.mc_username || null) : null,
+    };
+  });
+}
 
 async function profileNames(admin: Admin, ids: string[]) {
   const out: Record<string, { username: string | null; mc_username: string | null; is_courier: boolean }> = {};
@@ -2397,11 +2468,12 @@ Deno.serve(async (req) => {
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
       // Tracking starts automatically via mod heartbeats — no Start step.
+      const claimedBy = me.username || me.mc_username || "A courier";
       await notifyUsersOnce(
         admin,
         [d.sender_id, d.receiver_id],
         "Courier claimed your delivery",
-        `Job ${id} claimed. Tracking started.`
+        `Job ${id} claimed by ${claimedBy}. Tracking started.`
       );
       return json({ delivery: updated, tracking: true });
     }
@@ -2592,9 +2664,10 @@ Deno.serve(async (req) => {
         .single();
       if (uErr) return json({ error: uErr.message }, 400);
       const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
+      const deliveredBy = me.username || me.mc_username || "the courier";
       const doneBody = isPartial
-        ? `Job ${id} delivered with short stock. Goods ${fulfilledItemCost}d of ${itemCost}d — refund ${buyerRefund}d.\n${jobUrl}`
-        : `Job ${id} delivered. ${jobUrl}`;
+        ? `Job ${id} delivered by ${deliveredBy} with short stock. Goods ${fulfilledItemCost}d of ${itemCost}d — refund ${buyerRefund}d.\n${jobUrl}`
+        : `Job ${id} delivered by ${deliveredBy}. ${jobUrl}`;
       await notifyUsersOnce(
         admin,
         [d.sender_id, d.receiver_id, d.seller_id],
@@ -2811,11 +2884,11 @@ Deno.serve(async (req) => {
           .order("created_at", { ascending: false })
           .limit(100);
         if (error) return json({ error: error.message }, 400);
-        return json({ deliveries: data || [] });
+        return json({ deliveries: await withCourierNames(admin, data || []) });
       }
       const { data, error } = await q;
       if (error) return json({ error: error.message }, 400);
-      return json({ deliveries: data || [] });
+      return json({ deliveries: await withCourierNames(admin, data || []) });
     }
 
     if (action === "get") {
@@ -2835,7 +2908,8 @@ Deno.serve(async (req) => {
         d.courier_id === me.id ||
         (d.status === "OPEN_FOR_CLAIM" && me.is_courier);
       if (!allowed) return json({ error: "Forbidden." }, 403);
-      return json({ delivery: d });
+      const [named] = await withCourierNames(admin, [d]);
+      return json({ delivery: named || d });
     }
 
     if (action === "apply_courier") {
