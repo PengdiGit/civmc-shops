@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=72">
+<link rel="stylesheet" href="../style.css?v=73">
 </head>
 <body class="market-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -63,17 +63,25 @@
     </div>
     <div class="citychips market-enchant-modes" id="d-enchant-modes" hidden></div>
     <div class="stats" id="d-stats"></div>
-    <div id="d-listings" class="market-item-listings" hidden></div>
-    <div class="row rangebtns" id="ranges">
-      <span class="meta">History</span>
-      <button class="small" data-range="14">2 weeks</button>
-      <button class="small" data-range="30">30 days</button>
-      <button class="small" data-range="90">90 days</button>
-      <button class="small" data-range="0">All</button>
-      <button type="button" class="small" data-side="sell">Selling for</button>
-      <button type="button" class="small" data-side="buy">Buying at</button>
-      <button type="button" class="small" data-side="both">Both</button>
-      <button type="button" class="small" id="d-compare-listings" aria-pressed="false">Compare listings</button>
+    <div class="market-chart-controls" id="ranges">
+      <div class="market-chart-group">
+        <span class="meta">History</span>
+        <div class="market-seg" role="group" aria-label="History range">
+          <button type="button" data-range="14">2 weeks</button>
+          <button type="button" data-range="30">30 days</button>
+          <button type="button" data-range="90">90 days</button>
+          <button type="button" data-range="0">All</button>
+        </div>
+      </div>
+      <div class="market-chart-group">
+        <span class="meta">Price</span>
+        <div class="market-seg market-seg-side" role="group" aria-label="Price side">
+          <button type="button" class="side-sell" data-side="sell">Selling for</button>
+          <button type="button" class="side-buy" data-side="buy">Buying at</button>
+          <button type="button" class="side-both" data-side="both">Both</button>
+        </div>
+      </div>
+      <button type="button" class="market-compare-toggle" id="d-compare-listings" aria-pressed="false">Compare listings</button>
     </div>
     <div class="chartwrap" id="chart"></div>
     <div class="chartwrap" id="chart-buy" hidden></div>
@@ -118,7 +126,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=93"></script>
+<script src="../app.js?v=94"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -502,6 +510,7 @@ async function load() {
 let moversExpanded = false;
 let moverRows = [];
 let moverBaseline = false;
+let moverLabel = "Movers (~7 days)";
 
 function moverLine(m) {
   return `<div class="rowline"><a href="#" data-open="${esc(m.i)}">${esc(m.i)}</a>
@@ -512,13 +521,13 @@ function paintMovers() {
   const box = document.getElementById("intel");
   if (!box) return;
   const shown = moversExpanded ? moverRows : moverRows.slice(0, 3);
-  const empty = moverBaseline ? "No big moves this week." : "Not yet a comparable week of history.";
+  const empty = moverBaseline ? "No big moves in this stretch." : "Not yet a comparable stretch of history.";
   const more = moverRows.length > 3
     ? `<button type="button" class="small" id="movers-expand">${moversExpanded ? "Show top 3" : "Show all " + moverRows.length}</button>`
     : "";
   const listsHref = "lists/" + (location.search || "");
   box.hidden = false;
-  box.innerHTML = `<div class="intel-card"><h3>Movers (~7 days)</h3>${
+  box.innerHTML = `<div class="intel-card"><h3>${esc(moverLabel)}</h3>${
     shown.length ? shown.map(moverLine).join("") : `<p class="meta" style="margin:0">${empty}</p>`
   }<div class="intel-more">${more}<a class="small" href="${esc(listsHref)}">Wide spreads and thin markets</a></div></div>`;
 }
@@ -533,6 +542,7 @@ async function renderIntel() {
   const baseline = marketMoverBaseline(hist || [], liveSellCount);
   const older = baseline.older;
   moverBaseline = baseline.comparable;
+  moverLabel = baseline.comparable ? (baseline.label || "Movers (~7 days)") : "Movers";
   moverRows = !baseline.comparable ? [] : items.map(i => {
     const now = byItem[i].sell;
     const old = older[i];
@@ -654,32 +664,6 @@ function stat(label, m, color) {
     <div class="meta">usual range ${fmtD(m.low * k())} - ${fmtD(m.high * k())} \u00b7 ${m.n} shop${m.n === 1 ? "" : "s"}
       ${m.outliers ? ` \u00b7 ${m.outliers} odd price${m.outliers === 1 ? "" : "s"} ignored` : ""}
       ${m.n < 3 ? ' <span class="tag warn">few shops</span>' : ""}</div></div>`;
-}
-
-function renderItemListings(item) {
-  const box = document.getElementById("d-listings");
-  if (!box) return;
-  const rows = enchantModes.length
-    ? latestUnknownOffers(itemListingsForMode(item).concat(unknownListingsForItemMode(item)).filter(l => dealRate(l, l.sell_item !== item) != null), item)
-    : listingsForCompare(item);
-  const label = enchantModes.length ? ((currentEnchantMode() || {}).label || enchantModeId) : "unenchanted";
-  // Compact rate chips: up to 12 live offers matching the selected enchant mode
-  const chips = rows.slice(0, 12).map(l => {
-    const selling = l.sell_item === item;
-    const rate = dealRate(l, !selling);
-    const unknown = String(l.shop_id || "").startsWith("unk:");
-    const shop = unknown ? null : (allShops || []).find(s => String(s.id) === String(l.shop_id));
-    const shopName = unknown ? "Unknown" : (shop ? shop.name : "Shop");
-    const unknownId = unknown ? String(l.shop_id).slice(4) : "";
-    const href = unknown ? ("../unknown/?id=" + encodeURIComponent(unknownId)) : (l.shops ? shopPath(l.shops) : pageHref("shops", { id: l.shop_id }));
-    const side = selling ? "sells" : "buys";
-    const ench = normalizeListingEnchants(l.enchants);
-    const tip = [shopName, side, ench || "no enchants"].filter(Boolean).join(" · ");
-    return `<a class="chip" href="${href}" title="${esc(tip)}">${esc(shopName)} · ${rate != null ? fmtD(rate * k()) + " d" : "-"}</a>`;
-  }).join("");
-  box.hidden = false;
-  box.innerHTML = `<div class="meta" style="margin:0 0 6px">${rows.length} listing${rows.length === 1 ? "" : "s"} · ${esc(label)}</div>
-    <div class="market-listing-chips">${chips || '<span class="meta">No matching listings right now.</span>'}</div>`;
 }
 
 const LISTING_LINE_COLORS = ["#e07a5f", "#5b8def", "#c77dff", "#2ec4b6", "#f4a261", "#4cc9f0", "#f72585", "#90be6d", "#ffd166", "#9b5de5", "#ef476f", "#06d6a0"];
@@ -833,7 +817,6 @@ function renderDetail() {
   // Enchantable items: rates from filtered listings; others use aggregate byItem
   const e = enchantModes.length ? itemRatesForMode(selected) : (byItem[selected] || {});
   document.getElementById("d-stats").innerHTML = stat("Shops are selling for", e.sell, SELL) + stat("Shops are buying at", e.buy, BUY);
-  renderItemListings(selected);
   paintChartSide();
   document.querySelectorAll("#ranges button[data-range]").forEach(b => b.classList.toggle("on", Number(b.dataset.range) === rangeDays));
   const cut = rangeDays ? Date.now() - rangeDays * DAYMS : 0;
@@ -1043,8 +1026,6 @@ document.getElementById("d-close").onclick = () => {
   selected = null;
   enchantModes = [];
   enchantModeId = "plain";
-  const box = document.getElementById("d-listings");
-  if (box) { box.hidden = true; box.innerHTML = ""; }
   document.getElementById("d-enchant-modes").hidden = true;
   const buyChart = document.getElementById("chart-buy");
   if (buyChart) { buyChart.hidden = true; buyChart.innerHTML = ""; }
