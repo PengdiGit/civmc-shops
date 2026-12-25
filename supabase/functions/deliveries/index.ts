@@ -192,6 +192,31 @@ function pfaOrderCut(itemCost: number) {
   return round4(Math.max(0, itemCost) * PFA_ORDER_CUT_RATE);
 }
 
+/** Quote cut. Finish rewrites pfa_order_cut to the fulfilled cut, so recover the quote from item cost. */
+function quotedOrderCut(d: { item_cost?: unknown; pfa_order_cut?: unknown }) {
+  const stored = Number(d.pfa_order_cut) || 0;
+  if (stored <= 0) return 0;
+  const item = Number(d.item_cost) || 0;
+  return item > 0 ? pfaOrderCut(item) : stored;
+}
+
+/** Older orders took the 5% out of the goods payment. New orders charge it on top. */
+function orderCutChargedOnTop(d: { order_fee_on_top?: unknown }) {
+  return d.order_fee_on_top === true;
+}
+
+function deliveryFeeCharged(d: {
+  item_cost?: unknown;
+  total_charged?: unknown;
+  pfa_order_cut?: unknown;
+  order_fee_on_top?: unknown;
+}) {
+  const item = Number(d.item_cost) || 0;
+  const charged = Number(d.total_charged) || 0;
+  const cut = orderCutChargedOnTop(d) ? quotedOrderCut(d) : 0;
+  return round4(Math.max(0, charged - item - cut));
+}
+
 function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = false) {
   const { distance_pay: distancePay, delivery_fee: deliveryAllIn } = courierDeliveryFee(settings, blocks);
   const rate = Number(settings.pfa_fee_rate) || 0;
@@ -203,13 +228,13 @@ function quoteFrom(settings: Settings, blocks: number, itemCost = 0, storeBuy = 
   return {
     blocks,
     distance_pay: round4(distancePay),
-    // Courier receives delivery share. Network STORE_BUY also reimburses goods, minus the order cut.
-    courier_payout: round4(courierDelivery + (storeBuy ? item - orderCut : 0)),
+    // Courier receives delivery share. Network STORE_BUY also reimburses the full goods cost.
+    courier_payout: round4(courierDelivery + (storeBuy ? item : 0)),
     item_cost: item,
     pfa_fee: pfaFee,
     pfa_order_cut: orderCut,
-    // Buyer pays items + all-in delivery (≤25◆). The order cut comes out of the goods payment.
-    total_charged: round4(item + deliveryAllIn),
+    // Buyer pays items + 5% order fee + all-in delivery (≤25◆).
+    total_charged: round4(item + orderCut + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: deliveryAllIn,
     self_delivery: false as boolean,
@@ -248,7 +273,7 @@ function quoteOwnerDelivery(
     item_cost: item,
     pfa_fee: pfaFee,
     pfa_order_cut: pfaOrderCut(item),
-    total_charged: round4(item + deliveryAllIn),
+    total_charged: round4(item + pfaOrderCut(item) + deliveryAllIn),
     before_fee: round4(item + courierDelivery),
     delivery_fee: round4(deliveryAllIn),
     self_delivery: true,
@@ -1681,6 +1706,7 @@ Deno.serve(async (req) => {
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
           pfa_order_cut: q.pfa_order_cut,
+          order_fee_on_top: true,
           total_charged: q.total_charged,
           items_summary: String(body.items_summary || "").slice(0, 500) || null,
           expires_at: expires.toISOString(),
@@ -1841,6 +1867,7 @@ Deno.serve(async (req) => {
           courier_payout: q.courier_payout,
           pfa_fee: q.pfa_fee,
           pfa_order_cut: q.pfa_order_cut,
+          order_fee_on_top: true,
           total_charged: q.total_charged,
           order_quantity: orderQty,
           items_summary: itemsSummary.slice(0, 500),
@@ -2238,6 +2265,7 @@ Deno.serve(async (req) => {
             courier_payout: q.courier_payout,
             pfa_fee: q.pfa_fee,
             pfa_order_cut: round4(Number(q.pfa_order_cut) || 0),
+            order_fee_on_top: true,
             total_charged: q.total_charged,
             items_summary: jq.items_summary,
             expires_at: expires.toISOString(),
@@ -2443,9 +2471,11 @@ Deno.serve(async (req) => {
 
       // Delivery fee portion of courier_payout (STORE_BUY folds item into payout).
       const originalCourierPay = Number(d.courier_payout) || 0;
+      const cutOnTop = orderCutChargedOnTop(d);
+      const quotedCut = quotedOrderCut(d);
       const deliveryFee =
         d.type === "STORE_BUY" && !d.self_delivery
-          ? round4(Math.max(0, originalCourierPay - itemCost))
+          ? round4(Math.max(0, originalCourierPay - itemCost + (cutOnTop ? 0 : quotedCut)))
           : originalCourierPay;
 
       const escrow = await getEscrowAccount(admin);
@@ -2463,9 +2493,13 @@ Deno.serve(async (req) => {
 
       // Network STORE_BUY: courier gets delivery fee + goods they actually bought.
       // Self-delivery / STORE_DROP: courier gets delivery fee only; seller gets goods.
-      // PFA keeps 5% of the goods payment. The buyer is not charged extra for that cut.
+      // New orders charge the buyer 5% on top. Older orders took that cut from the goods payment.
       const orderCut = pfaOrderCut(fulfilledItemCost);
-      const goodsPaid = round4(Math.max(0, fulfilledItemCost - orderCut));
+      const goodsPaid = cutOnTop
+        ? fulfilledItemCost
+        : round4(Math.max(0, fulfilledItemCost - orderCut));
+      const feeRefund = cutOnTop ? round4(Math.max(0, pfaOrderCut(itemCost) - orderCut)) : 0;
+      const buyerRefund = round4(itemRefund + feeRefund);
       const paySellerItems =
         d.seller_id &&
         fulfilledItemCost > 0 &&
@@ -2500,14 +2534,14 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (itemRefund > 0 && d.sender_id) {
+      if (buyerRefund > 0 && d.sender_id) {
         const { data: buyer } = await admin.from("profiles").select("*").eq("id", d.sender_id).single();
         if (buyer) {
           const buyerAcc = await ensureMonumentAccount(admin, buyer, buyer.username || buyer.id);
           await monumentTransfer(admin, {
             from: escrow.id,
             to: buyerAcc,
-            amount: itemRefund,
+            amount: buyerRefund,
             memo: `Short-stock refund ${id}`,
             deliveryId: id,
           });
@@ -2539,7 +2573,7 @@ Deno.serve(async (req) => {
       }
 
       const summaryNote = isPartial
-        ? ` · short stock: goods ${fulfilledItemCost}d / ${itemCost}d (refund ${itemRefund}d)`
+        ? ` · short stock: goods ${fulfilledItemCost}d / ${itemCost}d (refund ${buyerRefund}d)`
         : "";
       const { data: updated, error: uErr } = await admin
         .from("deliveries")
@@ -2559,7 +2593,7 @@ Deno.serve(async (req) => {
       if (uErr) return json({ error: uErr.message }, 400);
       const jobUrl = `${siteBase()}/deliveries/?job=${id}`;
       const doneBody = isPartial
-        ? `Job ${id} delivered with short stock. Goods ${fulfilledItemCost}d of ${itemCost}d — refund ${itemRefund}d.\n${jobUrl}`
+        ? `Job ${id} delivered with short stock. Goods ${fulfilledItemCost}d of ${itemCost}d — refund ${buyerRefund}d.\n${jobUrl}`
         : `Job ${id} delivered. ${jobUrl}`;
       await notifyUsersOnce(
         admin,
@@ -3446,14 +3480,13 @@ Deno.serve(async (req) => {
         if (deliveryIds.length) {
           const { data: feeRows } = await admin
             .from("deliveries")
-            .select("id, item_cost, fulfilled_item_cost, total_charged, pfa_fee, pfa_order_cut")
+            .select("id, item_cost, fulfilled_item_cost, total_charged, pfa_fee, pfa_order_cut, order_fee_on_top")
             .in("id", deliveryIds);
           for (const row of feeRows || []) {
             const item = Number(row.fulfilled_item_cost ?? row.item_cost) || 0;
-            const charged = Number(row.total_charged) || 0;
             feeByDelivery.set(String(row.id), {
               item_cost: round4(item),
-              delivery_fee: round4(Math.max(0, charged - (Number(row.item_cost) || 0))),
+              delivery_fee: deliveryFeeCharged(row),
               pfa_delivery_cut: round4(Number(row.pfa_fee) || 0),
               pfa_order_cut: round4(Number(row.pfa_order_cut) || 0),
             });
