@@ -3209,6 +3209,106 @@ Deno.serve(async (req) => {
     }
 
     // ---- Head-admin logs page ----
+    if (action === "logs_deliveries") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const { data, error } = await admin
+        .from("deliveries")
+        .select("id, type, status, sender_id, receiver_id, seller_id, courier_id, shop_id, pickup_label, pickup_city, dropoff_city, items_summary, item_cost, total_charged, created_at, delivered_at, self_delivery")
+        .order("created_at", { ascending: false })
+        .limit(120);
+      if (error) return json({ error: error.message }, 400);
+      const rows = data || [];
+      const people = [...new Set(rows.flatMap((d) => [d.sender_id, d.receiver_id, d.seller_id, d.courier_id]).filter(Boolean).map(String))];
+      const names = await profileNames(admin, people);
+      const shopIds = [...new Set(rows.map((d) => d.shop_id).filter(Boolean))];
+      const shops: Record<string, string> = {};
+      if (shopIds.length) {
+        const { data: shopRows } = await admin.from("shops").select("id, name").in("id", shopIds);
+        for (const s of shopRows || []) shops[String(s.id)] = String(s.name || "");
+      }
+      const who = (id: unknown) => {
+        const key = id ? String(id) : "";
+        const p = key ? names[key] : null;
+        return p ? (p.username || p.mc_username || key) : null;
+      };
+      return json({
+        deliveries: rows.map((d) => ({
+          id: d.id,
+          type: d.type,
+          status: d.status,
+          self_delivery: !!d.self_delivery,
+          shop: d.shop_id ? (shops[String(d.shop_id)] || d.pickup_label || null) : (d.pickup_label || null),
+          buyer: who(d.sender_id),
+          courier: who(d.courier_id),
+          items_summary: d.items_summary,
+          item_cost: d.item_cost,
+          total_charged: d.total_charged,
+          pickup_city: d.pickup_city,
+          dropoff_city: d.dropoff_city,
+          created_at: d.created_at,
+          delivered_at: d.delivered_at,
+        })),
+      });
+    }
+
+    if (action === "logs_delivery") {
+      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      const id = String(body.delivery_id || "");
+      if (!id) return json({ error: "delivery_id required." }, 400);
+      const { data: d, error } = await admin.from("deliveries").select("*, delivery_items(*)").eq("id", id).maybeSingle();
+      if (error || !d) return json({ error: "Not found." }, 404);
+      const names = await profileNames(admin, [d.sender_id, d.receiver_id, d.seller_id, d.courier_id].filter(Boolean).map(String));
+      const who = (pid: unknown) => {
+        const key = pid ? String(pid) : "";
+        const p = key ? names[key] : null;
+        return key ? { id: key, name: p ? (p.username || p.mc_username || key) : key } : null;
+      };
+      let shop: { id: string; name: string } | null = null;
+      if (d.shop_id) {
+        const { data: s } = await admin.from("shops").select("id, name").eq("id", d.shop_id).maybeSingle();
+        if (s) shop = { id: String(s.id), name: String(s.name || "") };
+      }
+      const { data: tele } = await admin
+        .from("telemetry_logs")
+        .select("id, event_type, x, y, z, dimension, payload_json, created_at, courier_id")
+        .eq("delivery_id", id)
+        .order("created_at", { ascending: true })
+        .limit(800);
+      const rows = (tele || []) as LogRow[];
+      const pings = rows.filter((r) => r.event_type === "PING").map((r) => ({
+        t: r.created_at, x: r.x, y: r.y, z: r.z, dimension: r.dimension,
+      }));
+      const snapshots = rows.filter((r) => r.event_type === "INVENTORY_DIFF").map((r) => ({
+        id: r.id, t: r.created_at, x: r.x, y: r.y, z: r.z, payload: r.payload_json,
+      }));
+      const drops = rows.filter((r) => r.event_type === "ITEM_DROP").map((r) => ({
+        id: r.id, t: r.created_at, x: r.x, y: r.y, z: r.z, payload: r.payload_json,
+      }));
+      const milestones = [
+        { t: d.created_at, label: "Ordered" },
+        { t: d.claimed_at, label: "Claimed" },
+        { t: d.pickup_arrived_at, label: "Reached pickup" },
+        { t: d.dropoff_arrived_at, label: "Reached drop-off" },
+        { t: d.delivered_at, label: "Delivered" },
+      ].filter((m) => m.t);
+      return json({
+        delivery: {
+          ...d,
+          buyer: who(d.sender_id),
+          receiver: who(d.receiver_id),
+          seller: who(d.seller_id),
+          courier: who(d.courier_id),
+          shop,
+          delivery_earn: courierDeliveryEarn(d),
+          item_payback: courierItemPayback(d),
+        },
+        pings,
+        snapshots,
+        drops,
+        milestones,
+      });
+    }
+
     if (action === "logs_summary") {
       if (!me.is_head) return json({ error: "Head admin only." }, 403);
       const { data: rows, error: sErr } = await admin.rpc("courier_log_summary");

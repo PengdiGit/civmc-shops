@@ -7,7 +7,7 @@
 <title>Deliveries - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 <style>
   .del-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 18px; }
   .del-tabs button {
@@ -214,7 +214,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -742,7 +742,7 @@ function paintDetail(d) {
       <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>`;
   return `<div class="del-detail" id="job-${d.id}" data-deadline="${esc(stage.deadline || "")}">
-    <p class="meta">Job · <code>${esc(d.id)}</code></p>
+    <p class="meta">Job · <code>${esc(d.id)}</code>${me && me.is_head ? ` · <a class="head-mini" href="${esc(pageHref("logs", "delivery=" + encodeURIComponent(d.id)))}">Logs</a>` : ""}${me && me.is_head && !isImpersonating() && d.courier_id && d.courier_id !== me.id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.courier_id)}">Log into courier</button>` : ""}${me && me.is_head && !isImpersonating() && d.sender_id && d.sender_id !== me.id && d.sender_id !== d.courier_id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.sender_id)}">Log into buyer</button>` : ""}</p>
     <h2 style="margin:4px 0 0">${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
     ${payHero.label === "Pay" ? courierPayExtraHtml(d) : ""}
@@ -894,6 +894,12 @@ document.getElementById("app").addEventListener("click", async (e) => {
     e.stopPropagation();
     const id = actBtn.dataset.id;
     const act = actBtn.dataset.act;
+    if (act === "head-login") {
+      actBtn.disabled = true;
+      const r = await logIntoUser(actBtn.dataset.id);
+      if (!r.ok) { actBtn.disabled = false; setMsg(msg, r.message, "err"); }
+      return;
+    }
     if (act === "track") {
       const pre = document.getElementById("track-" + id);
       const r = await callFn("deliveries", { action: "track", delivery_id: id });

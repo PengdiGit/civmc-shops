@@ -7,7 +7,7 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 </head>
 <body class="admin-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -512,7 +512,7 @@ POST /wallets/transfer           {"from":"a","to":"b","amount":5}</pre>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -719,7 +719,7 @@ function statusBadge(a) {
 
 function impersonateBtn(u) {
   if (!me.is_head || u.is_head || u.id === me.id || u.timed_out) return "";
-  return `<button class="small btn-impersonate" data-act="impersonate" data-id="${u.id}" title="Browse the site as this user">Log into user</button>`;
+  return `<button type="button" class="head-mini btn-impersonate" data-act="impersonate" data-id="${u.id}" title="Browse the site as this user">Log into user</button>`;
 }
 
 function roleButtons(u) {
@@ -1206,15 +1206,9 @@ document.querySelector("main").addEventListener("click", async e => {
   if (act === "impersonate") {
     const a = accounts.find(x => x.id === btn.dataset.id);
     const name = a ? userName(a) : "this user";
-    if (!await confirmModal({
-      title: "Log in as user",
-      body: "Log into " + name + "? You'll see the site as them until you press Exit on the yellow bar.",
-      confirmLabel: "Log in"
-    })) return;
     setMsg(usermsg, "Switching to " + name + "...");
-    r = await startImpersonation(btn.dataset.id);
+    r = await logIntoUser(btn.dataset.id);
     if (!r.ok) { setMsg(usermsg, r.message, "err"); return; }
-    location.href = "../home/";
     return;
   }
   if (act === "deletion-accept" || act === "deletion-deny") {

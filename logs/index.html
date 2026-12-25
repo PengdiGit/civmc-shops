@@ -8,7 +8,7 @@
 <title>Logs - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=85">
+<link rel="stylesheet" href="../style.css?v=86">
 <style>
   .logs-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 12px; }
   .logs-tabs button.on { border-color:var(--accent); color:var(--accent); }
@@ -25,6 +25,14 @@
   .logs-row .tm { font-variant-numeric: tabular-nums; color:var(--dim); font-size:.85rem; }
   .logs-row .what { min-width:0; overflow-wrap:anywhere; }
   .logs-row .loc { color:var(--dim); font-size:.82rem; }
+  .del-log-facts { display:grid; grid-template-columns: 140px minmax(0,1fr); gap:4px 10px; margin:8px 0 14px; }
+  .del-log-facts dt { color:var(--dim); }
+  .del-log-facts dd { margin:0; overflow-wrap:anywhere; }
+  .route-map { width:100%; max-width:520px; height:280px; border:1px solid var(--line); border-radius:8px; background:color-mix(in srgb, var(--panel) 70%, #000); }
+  .route-steps { list-style:none; padding:0; margin:8px 0 14px; }
+  .route-steps li { display:grid; grid-template-columns: 92px minmax(0,1fr); gap:8px; padding:4px 0; border-bottom:1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+  .snap { margin:0 0 10px; }
+  .snap summary { cursor:pointer; }
   .logs-visit { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:10px; background:var(--panel); }
   .logs-visit-head { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:baseline; }
   .logs-visit-head .range { font-variant-numeric: tabular-nums; font-weight:600; }
@@ -74,7 +82,7 @@
     <div class="mod-hero-copy">
       <span class="mod-eyebrow">Head admin</span>
       <h1>Logs</h1>
-      <p class="sub">Every courier we have logs on: position, inventory scans, item drops, job milestones, and post-office visits. Times are shown in your local timezone.</p>
+      <p class="sub">Courier logs, deliveries, inventory scans, item drops, job milestones, and post-office visits. Times are shown in your local timezone.</p>
     </div>
   </header>
 
@@ -86,6 +94,7 @@
     <button type="button" class="small" data-tab="visits">Post office visits</button>
     <button type="button" class="small" data-tab="warnings">Warnings</button>
     <button type="button" class="small" data-tab="unmodded">Unmodded sessions</button>
+    <button type="button" class="small" data-tab="deliveries">Deliveries</button>
   </div>
 
   <section id="tab-players">
@@ -173,11 +182,20 @@
 
   <section id="tab-warnings" hidden><div id="warnings"></div></section>
   <section id="tab-unmodded" hidden><div id="unmodded"></div></section>
+  <section id="tab-deliveries" hidden>
+    <div class="logs-split">
+      <div>
+        <input id="delivery-filter" aria-label="Filter deliveries" type="search" placeholder="Filter deliveries…" autocomplete="off" style="width:100%;margin-bottom:8px">
+        <div class="logs-players" id="delivery-list"></div>
+      </div>
+      <div id="delivery-detail"><p class="meta">Pick a delivery.</p></div>
+    </div>
+  </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=104"></script>
+<script src="../app.js?v=105"></script>
 <script>
 (function () {
 const msg = document.getElementById("msg");
@@ -615,7 +633,7 @@ document.getElementById("tabs").addEventListener("click", e => {
   if (!b) return;
   const tab = b.dataset.tab;
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
-  ["players", "search", "visits", "warnings", "unmodded"].forEach(t => {
+  ["players", "search", "visits", "warnings", "unmodded", "deliveries"].forEach(t => {
     document.getElementById("tab-" + t).hidden = t !== tab;
   });
   if (!loaded[tab]) {
@@ -623,13 +641,207 @@ document.getElementById("tabs").addEventListener("click", e => {
     if (tab === "visits") loadVisits();
     if (tab === "warnings") loadOther("warnings", "warnings");
     if (tab === "unmodded") loadOther("unmodded", "unmodded");
+    if (tab === "deliveries") loadDeliveries();
   }
+});
+
+function dia(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "—";
+  return (Math.round(v * 100) / 100) + "d";
+}
+function personLink(p) {
+  if (!p || !p.id) return "—";
+  return `<a href="${esc(pageHref("profile", "id=" + encodeURIComponent(p.id)))}">${esc(p.name || "unknown")}</a>`;
+}
+function statusText(s) {
+  return ({
+    PENDING_DROP: "Waiting to be marked ready",
+    OPEN_FOR_CLAIM: "Waiting for a courier",
+    CLAIMED: "Courier assigned",
+    IN_TRANSIT: "On the way",
+    DELIVERED: "Delivered",
+    COMPLETED: "Delivered",
+    CANCELLED: "Cancelled",
+    EXPIRED: "Expired",
+    REFUNDED: "Refunded"
+  })[s] || s || "";
+}
+let deliveryRows = [];
+let selectedDelivery = null;
+function renderDeliveryList() {
+  const q = document.getElementById("delivery-filter").value.trim().toLowerCase();
+  const box = document.getElementById("delivery-list");
+  const list = deliveryRows.filter(d => {
+    if (!q) return true;
+    return [d.id, d.shop, d.buyer, d.courier, d.items_summary, d.status, d.pickup_city, d.dropoff_city]
+      .some(v => String(v || "").toLowerCase().includes(q));
+  });
+  box.innerHTML = list.length ? list.map(d => `
+    <button type="button" class="logs-player${selectedDelivery === d.id ? " on" : ""}" data-delivery="${esc(d.id)}">
+      <span class="nm">${esc(d.shop || d.items_summary || "Delivery")}</span>
+      <span class="st">${esc(statusText(d.status))} · ${esc(d.buyer || "—")} → ${esc(d.courier || "no courier")}</span>
+      <span class="st">${esc(fmtFull(d.delivered_at || d.created_at))} · ${esc(dia(d.total_charged))}</span>
+    </button>`).join("") : `<p class="meta">No deliveries match.</p>`;
+}
+async function loadDeliveries() {
+  const r = await callFn("deliveries", { action: "logs_deliveries" });
+  if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+  deliveryRows = r.data.deliveries || [];
+  renderDeliveryList();
+  const want = new URLSearchParams(location.search).get("delivery");
+  if (want) openDeliveryLog(want);
+}
+function routeMap(d, pings, snaps) {
+  const pts = [];
+  if (d.pickup_x != null && d.pickup_z != null) pts.push({ x: Number(d.pickup_x), z: Number(d.pickup_z), kind: "pickup" });
+  for (const p of pings || []) if (p.x != null && p.z != null) pts.push({ x: Number(p.x), z: Number(p.z), kind: "ping" });
+  if (d.dropoff_x != null && d.dropoff_z != null) pts.push({ x: Number(d.dropoff_x), z: Number(d.dropoff_z), kind: "drop" });
+  if (pts.length < 2) return `<p class="meta">Not enough positions to draw the route.</p>`;
+  const xs = pts.map(p => p.x), zs = pts.map(p => p.z);
+  for (const s of snaps || []) if (s.x != null && s.z != null) { xs.push(Number(s.x)); zs.push(Number(s.z)); }
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const pad = 18, w = 520, h = 280;
+  const sx = (maxX - minX) || 1, sz = (maxZ - minZ) || 1;
+  const xy = p => {
+    const x = pad + ((Number(p.x) - minX) / sx) * (w - pad * 2);
+    const y = pad + ((Number(p.z) - minZ) / sz) * (h - pad * 2);
+    return [x, y];
+  };
+  const line = pts.map(p => xy(p).join(",")).join(" ");
+  const mark = (p, color, label, r) => {
+    const [x, y] = xy(p);
+    return `<circle cx="${x}" cy="${y}" r="${r || 5}" fill="${color}"><title>${label}</title></circle>`;
+  };
+  const pickup = pts.find(p => p.kind === "pickup");
+  const drop = [...pts].reverse().find(p => p.kind === "drop");
+  const snapMarks = (snaps || []).filter(s => s.x != null && s.z != null).map(s => mark(s, "#d7b4ff", "Inventory snapshot", 3.5)).join("");
+  return `<svg class="route-map" viewBox="0 0 ${w} ${h}" role="img" aria-label="Delivery route">
+    <polyline fill="none" stroke="#7fb35a" stroke-width="2" points="${line}"></polyline>
+    ${snapMarks}
+    ${pickup ? mark(pickup, "#6ec3ff", "Pickup") : ""}
+    ${drop ? mark(drop, "#f0d9a0", "Drop-off") : ""}
+  </svg>
+  <p class="meta">Blue is pickup, gold is drop-off, purple dots are inventory snapshots. The line follows the courier from pickup to drop-off. X increases to the right and Z increases downward.</p>`;
+}
+function routeStopsHtml(d, pings, snaps, miles) {
+  const stops = [];
+  stops.push({ t: d.created_at, label: "Pickup", where: d.pickup_label || d.pickup_city || "", x: d.pickup_x, y: d.pickup_y, z: d.pickup_z });
+  for (const m of miles || []) {
+    if (m.label === "Ordered" || m.label === "Delivered") continue;
+    stops.push({ t: m.t, label: m.label, where: "", x: null, y: null, z: null });
+  }
+  for (const s of snaps || []) stops.push({ t: s.t, label: "Inventory snapshot", where: "", x: s.x, y: s.y, z: s.z });
+  if ((!snaps || !snaps.length) && pings && pings.length) {
+    const step = Math.max(1, Math.ceil(pings.length / 8));
+    for (let i = 0; i < pings.length; i += step) {
+      const p = pings[i];
+      stops.push({ t: p.t, label: "Courier position", where: "", x: p.x, y: p.y, z: p.z });
+    }
+  }
+  stops.push({ t: d.delivered_at || d.dropoff_arrived_at, label: "Drop-off", where: d.dropoff_label || d.dropoff_city || "", x: d.dropoff_x, y: d.dropoff_y, z: d.dropoff_z });
+  stops.sort((a, b) => Date.parse(a.t || 0) - Date.parse(b.t || 0));
+  return `<ol class="route-steps">${stops.map(s => {
+    const at = (s.x == null && s.z == null) ? "" : ` · (${s.x ?? "?"}, ${s.y ?? "?"}, ${s.z ?? "?"})`;
+    const where = s.where ? ` · ${esc(s.where)}` : "";
+    return `<li><span class="tm">${esc(s.t ? fmtTime(s.t) : "—")}</span><span>${esc(s.label)}${where}${esc(at)}</span></li>`;
+  }).join("")}</ol>`;
+}
+async function openDeliveryLog(id) {
+  selectedDelivery = id;
+  renderDeliveryList();
+  const box = document.getElementById("delivery-detail");
+  box.innerHTML = `<p class="meta">Loading delivery…</p>`;
+  const r = await callFn("deliveries", { action: "logs_delivery", delivery_id: id });
+  if (!r.ok) { box.innerHTML = `<p class="msg err">${esc(r.message)}</p>`; return; }
+  const d = r.data.delivery || {};
+  const pings = r.data.pings || [];
+  const snaps = r.data.snapshots || [];
+  const drops = r.data.drops || [];
+  const miles = r.data.milestones || [];
+  const shop = d.shop ? `<a href="${esc(pageHref("shops", "id=" + encodeURIComponent(d.shop.id)))}">${esc(d.shop.name || "Shop")}</a>` : esc(d.pickup_label || "—");
+  const items = (d.delivery_items || []).map(it => `${esc(it.quantity)} ${esc(it.item_name || "")}`).join(", ") || esc(d.items_summary || "—");
+  box.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px">
+      <h2 style="margin:0;font-size:1.15rem">${esc(d.shop && d.shop.name ? d.shop.name : "Delivery")}</h2>
+      <span class="tag">${esc(statusText(d.status))}</span>
+      <a class="head-mini" href="${esc(pageHref("deliveries", "job=" + encodeURIComponent(d.id)))}">Open job</a>
+      ${d.courier && d.courier.id ? `<button type="button" class="head-mini" data-log-into="${esc(d.courier.id)}">Log into courier</button>` : ""}
+      ${d.buyer && d.buyer.id ? `<button type="button" class="head-mini" data-log-into="${esc(d.buyer.id)}">Log into buyer</button>` : ""}
+    </div>
+    <p class="meta"><code>${esc(d.id)}</code></p>
+    <h3 style="margin:12px 0 4px;font-size:1rem">People and shop</h3>
+    <dl class="del-log-facts">
+      <dt>Ordered by</dt><dd>${personLink(d.buyer)}</dd>
+      <dt>Receiver</dt><dd>${personLink(d.receiver)}</dd>
+      <dt>Seller</dt><dd>${personLink(d.seller)}</dd>
+      <dt>Shop</dt><dd>${shop}</dd>
+      <dt>Courier</dt><dd>${personLink(d.courier)}</dd>
+      <dt>Items</dt><dd>${items}</dd>
+    </dl>
+    <h3 style="margin:12px 0 4px;font-size:1rem">Money</h3>
+    <dl class="del-log-facts">
+      <dt>Item cost</dt><dd>${esc(dia(d.item_cost))}</dd>
+      <dt>Fulfilled goods</dt><dd>${d.fulfilled_item_cost == null ? "—" : esc(dia(d.fulfilled_item_cost))}</dd>
+      <dt>Order fee</dt><dd>${esc(dia(d.pfa_order_cut))} <span class="meta">${d.order_fee_on_top ? "paid by the buyer" : "taken from the goods payment"}</span></dd>
+      <dt>Delivery pay</dt><dd>${esc(dia(d.delivery_earn))}</dd>
+      <dt>Paid back for items</dt><dd>${esc(dia(d.item_payback))}</dd>
+      <dt>Courier payout</dt><dd>${esc(dia(d.courier_payout))}</dd>
+      <dt>PFA delivery cut</dt><dd>${esc(dia(d.pfa_fee))}</dd>
+      <dt>Total charged</dt><dd><strong>${esc(dia(d.total_charged))}</strong></dd>
+    </dl>
+    <h3 style="margin:12px 0 4px;font-size:1rem">Route</h3>
+    <dl class="del-log-facts">
+      <dt>Pickup</dt><dd>${esc(d.pickup_label || d.pickup_city || "—")} · (${d.pickup_x ?? "?"}, ${d.pickup_y ?? "?"}, ${d.pickup_z ?? "?"})</dd>
+      <dt>Drop-off</dt><dd>${esc(d.dropoff_label || d.dropoff_city || "—")} · (${d.dropoff_x ?? "?"}, ${d.dropoff_y ?? "?"}, ${d.dropoff_z ?? "?"})</dd>
+      <dt>Distance</dt><dd>${esc(d.blocks_distance)} blocks</dd>
+      <dt>Positions</dt><dd>${pings.length} logged</dd>
+    </dl>
+    ${routeMap(d, pings, snaps)}
+    <h3 style="margin:12px 0 4px;font-size:1rem">Route stops</h3>
+    ${routeStopsHtml(d, pings, snaps, miles)}
+    <h3 style="margin:12px 0 4px;font-size:1rem">Inventory snapshots</h3>
+    ${snaps.length ? snaps.map((s, i) => `<details class="snap"${i === snaps.length - 1 ? " open" : ""}>
+      <summary>${esc(fmtFull(s.t))} · (${s.x ?? "?"}, ${s.y ?? "?"}, ${s.z ?? "?"}) · ${esc((s.payload && s.payload.nonempty) != null ? s.payload.nonempty : ((s.payload && s.payload.items) || []).length)} stacks</summary>
+      ${inventoryHtml(s.payload)}
+    </details>`).join("") : `<p class="meta">No inventory snapshots on this delivery.</p>`}
+    <h3 style="margin:12px 0 4px;font-size:1rem">Item drops</h3>
+    ${drops.length ? drops.map(s => `<p class="meta">${esc(fmtFull(s.t))} · (${s.x ?? "?"}, ${s.y ?? "?"}, ${s.z ?? "?"})</p>`).join("") : `<p class="meta">No item drops on this delivery.</p>`}
+  `;
+}
+document.getElementById("delivery-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-delivery]");
+  if (!b) return;
+  const id = b.dataset.delivery;
+  const url = new URL(location.href);
+  url.searchParams.set("delivery", id);
+  history.replaceState(null, "", url.pathname + url.search);
+  openDeliveryLog(id);
+});
+document.getElementById("delivery-filter").addEventListener("input", renderDeliveryList);
+document.getElementById("delivery-detail").addEventListener("click", async e => {
+  const b = e.target.closest("[data-log-into]");
+  if (!b) return;
+  b.disabled = true;
+  const r = await logIntoUser(b.dataset.logInto);
+  if (!r.ok) { b.disabled = false; setMsg(msg, r.message, "err"); }
 });
 
 (async function init() {
   const ctx = await requireLogin("head");
   if (!ctx) return;
   await loadPlayers();
+  const params = new URLSearchParams(location.search);
+  const courier = params.get("courier");
+  if (courier) {
+    selected = courier;
+    document.getElementById("event-filters").hidden = false;
+    renderPlayers();
+    loadEvents(false);
+  }
+  if (params.get("delivery")) {
+    document.querySelector('#tabs button[data-tab="deliveries"]').click();
+  }
 })();
 
 })();
