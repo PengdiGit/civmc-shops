@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=86">
+<link rel="stylesheet" href="../style.css?v=87">
 </head>
 <body class="profile-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -44,7 +44,6 @@
     </div>
   </div>
   <div class="msg" id="msg"></div>
-  <div class="stats" id="stats"></div>
 
   <div id="edit-wrap" hidden>
     <div class="edit-panel" id="own" hidden>
@@ -91,29 +90,43 @@
     </div>
   </div>
 
-  <div class="profile-tabs" role="tablist" aria-label="Profile sections">
+  <div class="profile-tabs" id="domain-tabs" role="tablist" aria-label="Profile sections" hidden>
     <button type="button" class="profile-tab on" role="tab" aria-selected="true" data-tab="shops" id="tab-shops">Shops</button>
-    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-tab="reviews" id="tab-reviews">Reviews written</button>
+    <button type="button" class="profile-tab" role="tab" aria-selected="false" data-tab="courier" id="tab-courier">Courier</button>
   </div>
-  <section class="profile-tab-panel" id="panel-shops" role="tabpanel" aria-labelledby="tab-shops">
-    <div class="profile-section-head">
-      <h2>Shops</h2>
-      <p class="meta" id="shops-sub"></p>
+  <div class="stats" id="stats" hidden></div>
+  <section class="profile-tab-panel" id="panel-shops" role="tabpanel" aria-labelledby="tab-shops" hidden>
+    <div class="profile-tabs profile-subtabs" id="shop-subtabs" role="tablist" aria-label="Shop activity">
+      <button type="button" class="profile-tab on" role="tab" aria-selected="true" data-shop-tab="shops" id="tab-shop-list">Shops</button>
+      <button type="button" class="profile-tab" role="tab" aria-selected="false" data-shop-tab="reviews" id="tab-reviews">Reviews written</button>
     </div>
-    <div id="shops" class="shop-grid profile-shop-grid"></div>
+    <div id="shop-list-pane">
+      <div class="profile-section-head">
+        <h2>Shops</h2>
+        <p class="meta" id="shops-sub"></p>
+      </div>
+      <div id="shops" class="shop-grid profile-shop-grid"></div>
+    </div>
+    <div id="panel-reviews" hidden>
+      <div class="profile-section-head">
+        <h2>Reviews written</h2>
+        <p class="meta" id="reviews-sub"></p>
+      </div>
+      <div id="myreviews"></div>
+    </div>
   </section>
-  <section class="profile-tab-panel" id="panel-reviews" role="tabpanel" aria-labelledby="tab-reviews" hidden>
+  <section class="profile-tab-panel" id="panel-courier" role="tabpanel" aria-labelledby="tab-courier" hidden>
     <div class="profile-section-head">
-      <h2>Reviews written</h2>
-      <p class="meta" id="reviews-sub"></p>
+      <h2>Courier</h2>
+      <p class="meta" id="courier-sub"></p>
     </div>
-    <div id="myreviews"></div>
+    <p class="meta">Courier rating and completed jobs are public. Job details stay on Deliveries.</p>
   </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=105"></script>
+<script src="../app.js?v=106"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -133,6 +146,11 @@ let isFollowing = false;
 let followerCount = 0;
 let lastField = null;
 let activeTab = "shops";
+let activeShopTab = "shops";
+let availableTabs = [];
+let shopStatsHtml = "";
+let courierStatsHtml = "";
+const requestedTab = (params.get("tab") || "").toLowerCase();
 
 function paintFollowUi() {
   const btn = document.getElementById("followbtn");
@@ -177,20 +195,71 @@ function memberSinceText(ts) {
   return d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
 }
 
-function switchTab(tab) {
-  activeTab = tab === "reviews" ? "reviews" : "shops";
-  document.querySelectorAll(".profile-tab").forEach(btn => {
-    const on = btn.dataset.tab === activeTab;
+function defaultProfileTab() {
+  if (availableTabs.includes("shops")) return "shops";
+  if (availableTabs.includes("courier")) return "courier";
+  return "";
+}
+
+function resolveProfileTab(want) {
+  const tab = typeof profileTabName === "function" ? profileTabName(want) : "";
+  if (tab && availableTabs.includes(tab)) return tab;
+  return defaultProfileTab();
+}
+
+function paintDomainTabs() {
+  const bar = document.getElementById("domain-tabs");
+  document.getElementById("tab-shops").hidden = !availableTabs.includes("shops");
+  document.getElementById("tab-courier").hidden = !availableTabs.includes("courier");
+  bar.hidden = availableTabs.length < 2;
+}
+
+function paintStats() {
+  const stats = document.getElementById("stats");
+  if (!availableTabs.length) {
+    stats.hidden = true;
+    stats.innerHTML = "";
+    return;
+  }
+  stats.hidden = false;
+  stats.innerHTML = activeTab === "courier" ? courierStatsHtml : shopStatsHtml;
+}
+
+function switchShopTab(tab) {
+  activeShopTab = tab === "reviews" ? "reviews" : "shops";
+  document.querySelectorAll("#shop-subtabs .profile-tab").forEach(btn => {
+    const on = btn.dataset.shopTab === activeShopTab;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-selected", on ? "true" : "false");
   });
-  document.getElementById("panel-shops").hidden = activeTab !== "shops";
-  document.getElementById("panel-reviews").hidden = activeTab !== "reviews";
+  document.getElementById("shop-list-pane").hidden = activeShopTab !== "shops";
+  document.getElementById("panel-reviews").hidden = activeShopTab !== "reviews";
 }
 
-document.querySelector(".profile-tabs").addEventListener("click", e => {
+function switchTab(tab, updateUrl) {
+  activeTab = resolveProfileTab(tab);
+  document.querySelectorAll("#domain-tabs .profile-tab").forEach(btn => {
+    const on = !!activeTab && btn.dataset.tab === activeTab;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  const showShops = availableTabs.includes("shops") && activeTab === "shops";
+  const showCourier = availableTabs.includes("courier") && activeTab === "courier";
+  document.getElementById("panel-shops").hidden = !showShops;
+  document.getElementById("panel-courier").hidden = !showCourier;
+  paintStats();
+  if (updateUrl && shown) {
+    try { history.replaceState(null, "", profilePath(shown, shown.id, activeTab || undefined)); } catch (e) {}
+  }
+}
+
+document.getElementById("domain-tabs").addEventListener("click", e => {
   const btn = e.target.closest("[data-tab]");
-  if (btn) switchTab(btn.dataset.tab);
+  if (btn && !btn.hidden) switchTab(btn.dataset.tab, true);
+});
+document.getElementById("shop-subtabs").addEventListener("click", e => {
+  const btn = e.target.closest("[data-shop-tab]");
+  if (btn) switchShopTab(btn.dataset.shopTab);
 });
 const HL_SWATCHES = ["#7fb35a", "#c9953a", "#6a9fb5", "#5aaf9a", "#b87333", "#c4a574", "#c25b4e", "#98998c"];
 document.querySelectorAll(".pfa").forEach(el => el.textContent = PFA_HELP);
@@ -328,7 +397,7 @@ async function load() {
 
   const primary = profileDisplayName(p);
   document.title = primary + " - CivShops";
-  const prettyPath = profilePath(p, p.id);
+  const prettyPath = profilePath(p, p.id, requestedTab);
   try {
     if ((location.pathname + location.search) !== prettyPath) {
       history.replaceState(null, "", prettyPath);
@@ -513,12 +582,31 @@ async function load() {
   if (!org && isTrustedTrader(allReviews)) {
     document.getElementById("tags").innerHTML += " " + trustedBadge(allReviews);
   }
-  document.getElementById("stats").innerHTML = `
+  shopStatsHtml = `
     <div class="stat"><div class="big">${full.length}</div><div class="lbl">Shops</div></div>
     <div class="stat"><div class="big">${totalListings}</div><div class="lbl">Listings</div></div>
     <div class="stat"><div class="big">${rating ? rating.avg.toFixed(1) : " - "}</div><div class="lbl">${rating ? (org ? "Shop rating (" : "Avg rating (") + rating.count + ")" : "No ratings"}</div></div>
-    <div class="stat"><div class="big">${active ? "Active" : "Quiet"}</div><div class="lbl">${active ? "Updated in last 7 days" : "No recent listing updates"}</div></div>
-    <div class="stat"><div class="big" style="font-size:1rem">${esc(since)}</div><div class="lbl">${org ? "Since" : "Member since"}</div></div>`;
+    <div class="stat"><div class="big">${active ? "Active" : "Quiet"}</div><div class="lbl">${active ? "Updated in last 7 days" : "No recent listing updates"}</div></div>`;
+
+  let jobCount = 0;
+  if (!org) {
+    const jobsRes = await sb.rpc("courier_completed_jobs", { p_id: p.id });
+    if (!jobsRes.error && jobsRes.data != null) jobCount = Number(jobsRes.data) || 0;
+  }
+  const courierRating = p.courier_rating == null ? 5 : Number(p.courier_rating);
+  courierStatsHtml = `
+    <div class="stat"><div class="big">${Number.isFinite(courierRating) ? courierRating.toFixed(1) : "5.0"}</div><div class="lbl">Courier rating</div></div>
+    <div class="stat"><div class="big">${jobCount}</div><div class="lbl">Jobs completed</div></div>`;
+  document.getElementById("courier-sub").textContent = jobCount
+    ? jobCount + " delivered job" + (jobCount === 1 ? "" : "s")
+    : "No completed courier jobs yet.";
+
+  const showShops = org || own || full.length > 0;
+  const showCourier = !org && (!!p.is_courier || jobCount > 0);
+  availableTabs = [];
+  if (showShops) availableTabs.push("shops");
+  if (showCourier) availableTabs.push("courier");
+  paintDomainTabs();
 
   const shopCountLine = full.length
     ? full.length + " shop" + (full.length === 1 ? "" : "s") + " \u00b7 " + totalListings + " listing" + (totalListings === 1 ? "" : "s")
@@ -527,6 +615,8 @@ async function load() {
     ? [(p.is_nation ? "Run by this nation" : "Run by this business"), shopCountLine].filter(Boolean).join(" \u00b7 ")
     : shopCountLine;
   document.getElementById("tab-shops").textContent = "Shops" + (full.length ? " (" + full.length + ")" : "");
+  document.getElementById("tab-shop-list").textContent = "Shops" + (full.length ? " (" + full.length + ")" : "");
+  document.getElementById("tab-courier").textContent = "Courier";
 
   const shopBox = document.getElementById("shops");
   if (!full.length) {
@@ -544,9 +634,9 @@ async function load() {
     }).join("");
   }
 
-  document.querySelector(".profile-tabs").hidden = org;
+  document.getElementById("shop-subtabs").hidden = org;
   if (org) {
-    if (activeTab === "reviews") activeTab = "shops";
+    switchShopTab("shops");
   } else {
     const { data: written } = await sb.from("reviews")
       .select("*, shops(id, name, styled_name)")
@@ -573,8 +663,9 @@ async function load() {
               ${r.owner_reply_at ? `<span class="meta">${agoText(r.owner_reply_at)}</span>` : ""}</div>` : ""}
           </div>`).join("")}</div>`
       : '<p class="meta">No public reviews written yet.</p>';
+    switchShopTab(activeShopTab);
   }
-  switchTab(activeTab);
+  switchTab(requestedTab || activeTab, true);
 }
 
 document.getElementById("followbtn").onclick = async () => {
