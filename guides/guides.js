@@ -449,7 +449,7 @@ const GUIDES = [
     icon: "delivery",
     cover: "deliveries.jpg",
     body: `
-      <p class="guide-lead">Open <a href="../../deliveries/">Deliveries</a> and sign in. <b>My deliveries</b> lists active and past jobs. Deliveries is not available logged out.</p>
+      <p class="guide-lead">Open <a href="../../deliveries/">Deliveries</a> and sign in. <b>My deliveries</b> lists active and past jobs, and each job shows the courier once one is assigned. Deliveries is not available logged out.</p>
       ${shot("deliveries.jpg", "CivShops deliveries page", "My deliveries shows active and past orders. Store orders go to your mailbox.")}
       ${toc([["need", "What you need"], ["stages", "Stages"], ["job", "Open a job"], ["courier", "Courier jobs"], ["shop", "Shop deliveries"]])}
       <h2 id="need">What you need</h2>
@@ -467,7 +467,7 @@ const GUIDES = [
         <li>When the job is finished, the items should be in your mailbox. Check the mailbox you entered at checkout.</li>
       </ul>
       <h2 id="job">Open a job</h2>
-      <p>Open a job to see the items, the mailbox, the cost, the PFA delivery cut, the PFA order cut, and who is delivering it. The job page also shows the current stage. Keep the mailbox clear enough for the delivery. If something is missing after a finish, use the job page and notifications as the record of what was ordered and delivered.</p>
+      <p>Open a job to see the items, the mailbox, the cost, the PFA delivery cut, the PFA order cut, and who is delivering it. While the job is underway the page names the courier. After it is finished it names who delivered it. The job page also shows the current stage. Keep the mailbox clear enough for the delivery. If something is missing after a finish, use the job page and notifications as the record of what was ordered and delivered.</p>
       <h2 id="courier">Courier jobs</h2>
       <p>A courier has 30 minutes from the claim to reach the pickup, and a finish window that starts at 3 hours from the claim. You can watch the job. The courier is the one who presses Finish. If the courier marks short stock, you are refunded for the goods that were not delivered.</p>
       <h2 id="shop">Shop deliveries</h2>
@@ -582,7 +582,7 @@ const GUIDES = [
       <div class="guide-note">Apply with the Discord account that is linked on CivShops. A head admin matches the application to that link. If Discord is not linked, connect it before you apply.</div>
       <h2 id="after">After you are a courier</h2>
       <p>Open <a href="../../deliveries/">Deliveries</a>. The <b>Courier board</b> tab appears once the account is a courier. The Apply tab is hidden for couriers. Your courier rating is shown on Deliveries.</p>
-      <p>Read <a href="../couriers/">Do a courier job</a> before you claim one. For a store order you also need diamonds in game to buy the goods. The Pay on the job is what you receive when you finish.</p>`
+      <p>Read <a href="../couriers/">Do a courier job</a> before you claim one. For a store order you also need diamonds in game to buy the goods. Pay is what the delivery earns. The job also shows Paid back for items, which is the amount you get back for buying the goods.</p>`
   },
   {
     slug: "couriers",
@@ -601,7 +601,7 @@ const GUIDES = [
         "Apply to be a courier on the PFA Discord: <a href=\"https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708\">application thread</a>. Join the Discord first if you need to: <a href=\"https://discord.com/invite/cNHvQb567c\">https://discord.com/invite/cNHvQb567c</a>.",
         "Install the CivShops mod for your Minecraft version: <a href=\"../../mod/\">mod page</a>.",
         "Log in to the mod with the same CivShops account, and join CivMC with the mod running.",
-        "For a store order, bring enough diamonds to buy the goods. Pay is what the delivery earns. The job also shows Paid back for items, which is the amount you get back for buying the goods. The 5% PFA order fee is paid by the buyer."
+        "For a store order, bring enough diamonds to buy the goods. Pay is what the delivery earns. The job also shows Paid back for items, which is the amount you get back for buying the goods. The Discord job post uses the same Pay and Paid back for items amounts. The 5% PFA order fee is paid by the buyer."
       ])}
       ${shot("mod.jpg", "CivShops mod download page", "Claim and finish need the mod running. Pick the jar for the Minecraft version you launch.")}
       <h2 id="claim">Find and claim a job</h2>
@@ -835,7 +835,7 @@ const GUIDES = [
     icon: "download",
     cover: "mod.jpg",
     body: `
-      <p class="guide-lead">The mod adds the directory inside Minecraft. It needs Fabric and Fabric API. CivShops 1.1.6 is the current release, for Minecraft 1.21 through 26.4.1. CivMC uses 1.21.11 and Java 21. The 26.x jars need Java 25.</p>
+      <p class="guide-lead">The mod adds the directory inside Minecraft. It needs Fabric and Fabric API. CivShops 1.1.7 is the current release, for Minecraft 1.21 through 26.4.1. CivMC uses 1.21.11 and Java 21. The 26.x jars need Java 25.</p>
       ${shot("mod.jpg", "CivShops mod download page", "Pick the Minecraft version, then download the jar. The table also shows the loader and Java version.")}
       ${toc([["install", "Install"], ["login", "Log in"], ["who", "Who needs it running"], ["can", "What the mod can do"]])}
       <h2 id="install">Install</h2>

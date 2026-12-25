@@ -107,7 +107,7 @@
     <p class="sub">Store orders are delivered to your mailbox. Player delivery requests stay closed until post offices are set up.</p>
   </header>
   <p class="meta" id="wallet-line" hidden></p>
-  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.6-1.21.11.jar" download>Download CivShops mod 1.1.6</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
+  <p class="meta">Couriers and shop owners delivering their own orders need the mod running. <a href="../mod/CivShops-1.1.7-1.21.11.jar" download>Download CivShops mod 1.1.7</a> for Minecraft 1.21.11. Other Minecraft versions are on the <a href="../mod/">mod page</a>.</p>
   <p class="meta" id="courier-apply-note">You can apply to be a courier on the PFA Discord <a href="https://discord.com/channels/1547194944253460501/1547194946044305426/1585309163666415708" target="_blank" rel="noopener noreferrer">here</a>. Join the Discord: <a href="https://discord.com/invite/cNHvQb567c" target="_blank" rel="noopener noreferrer">https://discord.com/invite/cNHvQb567c</a></p>
   <p class="meta" id="courier-rating-line" hidden></p>
   <p class="msg" id="mod-line" hidden></p>
@@ -483,7 +483,9 @@ async function loadCourierPeople(rows) {
 }
 function courierPerson(d) {
   if (!d || !d.courier_id) return null;
-  return courierPeople[d.courier_id] || (me && me.id === d.courier_id ? me : null);
+  if (courierPeople[d.courier_id]) return courierPeople[d.courier_id];
+  if (d.courier_username) return { username: d.courier_username };
+  return me && me.id === d.courier_id ? me : null;
 }
 function courierDone(d) {
   return !!(d && (d.status === "DELIVERED" || d.status === "COMPLETED"));
