@@ -8,7 +8,7 @@
 <title>Wallet - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=63">
+<link rel="stylesheet" href="../style.css?v=64">
 <style>
   .wallet-totals { display:flex; gap:28px; flex-wrap:wrap; }
   .wallet-totals [hidden] { display:none; }
@@ -133,7 +133,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=96"></script>
+<script src="../app.js?v=97"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -438,7 +438,14 @@
       document.getElementById("requests-panel").hidden = true;
       document.getElementById("history-panel").hidden = true;
     }
-    if (me.is_head) document.getElementById("staff").hidden = false;
+    if (me.is_head) {
+      document.getElementById("staff").hidden = false;
+      const sub = document.getElementById("wallet-sub");
+      if (sub && !sub.dataset.pfaNote) {
+        sub.dataset.pfaNote = "1";
+        sub.textContent = "This is the same PFA wallet. " + sub.textContent;
+      }
+    }
     if (typeof pageReady === "function") pageReady();
     await refresh();
   }

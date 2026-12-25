@@ -465,7 +465,10 @@ function canUsePostOffices(p) {
 }
 let _navProfileForLinks = null;
 function brandHtml() {
-  return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span></a>`;
+  const pfa = _navProfileForLinks && _navProfileForLinks.is_head
+    ? `<span class="brand-pfa">A PFA site</span>`
+    : "";
+  return `<a class="brand" href="${pageHref("home")}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">CivShops</span>${pfa}</a>`;
 }
 /** Icon-only nav links for Deliveries + Basket. `where` = "d" (desktop, in nav-left) or "m" (phone, top button row). */
 function navDeliveryIconsHtml(where) {
@@ -654,9 +657,143 @@ function wireNavMenu() {
     });
   }
 }
+const HEAD_SHARE_KEY = "civshops_head_share";
+function headShareOn() {
+  try { return localStorage.getItem(HEAD_SHARE_KEY) === "1"; } catch (e) { return false; }
+}
+function setHeadShare(on) {
+  try {
+    if (on) localStorage.setItem(HEAD_SHARE_KEY, "1");
+    else localStorage.removeItem(HEAD_SHARE_KEY);
+  } catch (e) {}
+}
+function authStorageKey() {
+  try { return "sb-" + new URL(SUPABASE_URL).hostname.split(".")[0] + "-auth-token"; }
+  catch (e) { return "sb-auth-token"; }
+}
+/** Shared pengworld.net login. CivShops only uses it for the head admin. */
+function pengworldAuthStorage() {
+  const host = typeof location !== "undefined" ? (location.hostname || "") : "";
+  const shared = host === "pengworld.net" || host.endsWith(".pengworld.net");
+  const CHUNK = 1400;
+  const prefix = "pwauth.";
+  const outName = "pwauth.out";
+  function cookieGet(name) {
+    const raw = "; " + (document.cookie || "");
+    const parts = raw.split("; " + name + "=");
+    if (parts.length < 2) return null;
+    try { return decodeURIComponent(parts.pop().split(";").shift()); } catch (e) { return null; }
+  }
+  function cookieSet(name, value, maxAge) {
+    let s = name + "=" + encodeURIComponent(value) + "; Path=/; SameSite=Lax";
+    if (shared) s += "; Domain=.pengworld.net";
+    if (location.protocol === "https:") s += "; Secure";
+    if (maxAge != null) s += "; Max-Age=" + maxAge;
+    document.cookie = s;
+  }
+  function cookieClear(name) {
+    cookieSet(name, "", 0);
+    if (shared) document.cookie = name + "=; Path=/; Max-Age=0; SameSite=Lax";
+  }
+  function clearChunks(key) {
+    const n = Number(cookieGet(prefix + key + ".n") || "0");
+    for (let i = 0; i < Math.max(n, 12); i++) cookieClear(prefix + key + "." + i);
+    cookieClear(prefix + key + ".n");
+  }
+  function readChunks(key) {
+    const n = Number(cookieGet(prefix + key + ".n") || "0");
+    if (!n) return null;
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const part = cookieGet(prefix + key + "." + i);
+      if (part == null) return null;
+      out += part;
+    }
+    return out;
+  }
+  function writeChunks(key, value) {
+    clearChunks(key);
+    const n = Math.max(1, Math.ceil(String(value).length / CHUNK));
+    const ttl = 60 * 60 * 24 * 400;
+    for (let i = 0; i < n; i++) cookieSet(prefix + key + "." + i, String(value).slice(i * CHUNK, (i + 1) * CHUNK), ttl);
+    cookieSet(prefix + key + ".n", String(n), ttl);
+  }
+  window.pengworldWriteSession = function (key, value) {
+    if (!shared || !value) return;
+    try { writeChunks(key, value); cookieClear(outName); } catch (e) {}
+  };
+  window.pengworldClearSession = function (key) {
+    if (!shared) return;
+    try { clearChunks(key); cookieSet(outName, "1", 60 * 60 * 24 * 400); } catch (e) {}
+  };
+  return {
+    getItem(key) {
+      let local = null;
+      try { local = localStorage.getItem(key); } catch (e) {}
+      if (!shared) return local;
+      try {
+        if (headShareOn()) {
+          if (cookieGet(outName) === "1") {
+            try { localStorage.removeItem(key); } catch (e) {}
+            return null;
+          }
+          const cookie = readChunks(key);
+          if (cookie != null) {
+            try { localStorage.setItem(key, cookie); } catch (e) {}
+            return cookie;
+          }
+        } else if (!local && cookieGet(outName) !== "1") {
+          const cookie = readChunks(key);
+          if (cookie != null) {
+            window._civshopsProvisionalShare = true;
+            return cookie;
+          }
+        }
+      } catch (e) {}
+      return local;
+    },
+    setItem(key, value) {
+      try { localStorage.setItem(key, value); } catch (e) {}
+      if (shared && headShareOn()) {
+        try { writeChunks(key, value); cookieClear(outName); } catch (e) {}
+      }
+    },
+    removeItem(key) {
+      try { localStorage.removeItem(key); } catch (e) {}
+      if (shared && headShareOn()) {
+        try { clearChunks(key); cookieSet(outName, "1", 60 * 60 * 24 * 400); } catch (e) {}
+      }
+      setHeadShare(false);
+    }
+  };
+}
+async function syncHeadShare(session, profile) {
+  const head = !!(session && profile && profile.is_head && !stillTimedOut(profile));
+  if (head) {
+    setHeadShare(true);
+    window._civshopsProvisionalShare = false;
+    try {
+      const key = authStorageKey();
+      const raw = localStorage.getItem(key);
+      if (raw && typeof window.pengworldWriteSession === "function") window.pengworldWriteSession(key, raw);
+    } catch (e) {}
+    return true;
+  }
+  if (window._civshopsProvisionalShare) {
+    window._civshopsProvisionalShare = false;
+    setHeadShare(false);
+    try { await sb.auth.signOut({ scope: "local" }); } catch (e) {}
+    try { localStorage.removeItem(authStorageKey()); } catch (e) {}
+    return false;
+  }
+  setHeadShare(false);
+  return true;
+}
 let sb;
 try {
-  sb = USE_MOCK ? mockClient() : supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  sb = USE_MOCK ? mockClient() : supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { storage: pengworldAuthStorage(), persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
 } catch (e) { console.error(e); }
 // users log in with a username, supabase wants an email, so we fake one
 const FAKE_DOMAIN = "@civmc.local";
@@ -2951,7 +3088,7 @@ let navUnreadForHint = 0;
 async function renderNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
-  const session = await getSession();
+  let session = await getSession();
   let nagProfile = null;
   let drawer = "";
   let rightExtra = "";
@@ -2961,6 +3098,14 @@ async function renderNav() {
     unreadP = countUnreadNotifications(session.user.id).catch(() => 0);
     const profile = await getProfile(session.user.id);
     if (profile && stillTimedOut(profile)) { await kickTimedOut(); return; }
+    const keepShare = await syncHeadShare(session, profile);
+    if (!keepShare) {
+      session = null;
+      unreadP = null;
+    }
+  }
+  if (session) {
+    const profile = await getProfile(session.user.id);
     hadSession = true;
     nagProfile = profile;
     rememberCurrentAccount().catch(() => {});

@@ -142,6 +142,9 @@ nav .brand-mark {
     0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent),
     inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent);
 }
+nav .brand-pfa {
+  font-size: .72rem; font-weight: 650; color: var(--dim); letter-spacing: 0;
+}
 nav .brand:hover { color: var(--accent); }
 nav .brand:hover .brand-mark {
   box-shadow:
