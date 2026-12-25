@@ -9,6 +9,7 @@ import {
   normItem,
   normUnit,
 } from "../_shared/apply-scan.ts";
+import { customItemFromNote } from "../_shared/custom-item.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -104,9 +105,20 @@ Deno.serve(async (req) => {
   const enchantsRaw = body.enchants != null && String(body.enchants).trim()
     ? String(body.enchants).trim()
     : null;
-  const notesRaw = body.notes != null && String(body.notes).trim()
+  let notesRaw = body.notes != null && String(body.notes).trim()
     ? String(body.notes).trim().slice(0, 400)
     : null;
+  let resolvedIn = inItem;
+  let resolvedOut = outItem;
+  const outFromNote = customItemFromNote(resolvedOut, notesRaw);
+  const inFromNote = customItemFromNote(resolvedIn, notesRaw);
+  if (outFromNote) {
+    resolvedOut = outFromNote;
+    notesRaw = null;
+  } else if (inFromNote) {
+    resolvedIn = inFromNote;
+    notesRaw = null;
+  }
 
   if (!player || player.length > 32) return json({ error: "Need player name." }, 400);
   if (!/^[A-Za-z0-9_]{1,32}$/.test(player)) return json({ error: "Bad player name." }, 400);
@@ -155,10 +167,10 @@ Deno.serve(async (req) => {
     blockY,
     blockZ,
     inAmt,
-    inItem,
+    inItem: resolvedIn,
     inUnit,
     outAmt,
-    outItem,
+    outItem: resolvedOut,
     outUnit,
     enchantsRaw,
     notesRaw,
