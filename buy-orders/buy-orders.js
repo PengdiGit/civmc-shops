@@ -6,6 +6,11 @@
   let current = null, offers = [], comments = [], progress = {};
   let people = {};
   let busy = false;
+  let messageContacts = new Set();
+  function messageLink(id, label = "Message") {
+    if (!me || !id || id === me || !current || current.status === "removed" || !messageContacts.has(id)) return "";
+    return `<a class="small" href="${esc(pageHref("messages", { to: id, buy_order: current.id }))}">${esc(label)}</a>`;
+  }
   let listState = null;
 
   const url = p => pageHref("buy-orders", p || {});
@@ -388,6 +393,7 @@
         actions += btn("resolve_refund", "Admin: cancel and refund", o, "danger", "Cancel this deal and refund any held diamonds to the buyer?");
       }
     }
+    if (participant) actions += messageLink(other, buyer ? "Message seller" : "Message buyer");
     const contact = (o.status === "accepted" || o.status === "completed") && participant && people[other]?.discord_username
       ? `<p class="meta">Discord: ${esc(people[other].discord_username)}</p>` : "";
     let note = "";
@@ -418,7 +424,9 @@
   function commentHtml(c) {
     return `<article class="bo-entry ${c.parent_id ? "bo-reply" : ""}">
       <div class="bo-top"><h3>${person(c.author_id)} <span class="meta">${esc(date(c.created_at))}</span></h3>
-      <div class="row">${canWrite() && current.status !== "removed" ? `<button type="button" class="small" data-act="reply" data-comment="${esc(c.parent_id || c.id)}">Reply</button>` : ""}
+      <div class="row">${current.buyer_id === me || c.author_id === me ? "" : current.buyer_id === c.author_id ? messageLink(c.author_id) : ""}
+      ${current.buyer_id === me ? messageLink(c.author_id) : ""}
+      ${canWrite() && current.status !== "removed" ? `<button type="button" class="small" data-act="reply" data-comment="${esc(c.parent_id || c.id)}">Reply</button>` : ""}
       ${me && (c.author_id === me || profile?.is_head) ? `<button type="button" class="small danger" data-act="delete_comment" data-comment="${esc(c.id)}" data-confirm="Delete this comment?">Delete</button>` : ""}</div></div>
       <p class="bo-text">${esc(c.body)}</p></article>`;
   }
@@ -436,6 +444,18 @@
       loadProgress([id])
     ]);
     offers = offerRows; comments = commentRows; progress = pr;
+    messageContacts = new Set();
+    if (me) {
+      try {
+        const allowed = await sb.rpc("feature_access", { p_feature: "messages" });
+        if (!allowed.error && allowed.data?.allowed) {
+          const r = await sb.rpc("chat", { p_action: "contacts", p_data: {
+            user_ids: [...new Set([current.buyer_id, ...offers.map(o => o.seller_id), ...comments.map(c => c.author_id)].filter(Boolean))]
+          } });
+          if (!r.error) messageContacts = new Set(r.data?.user_ids || []);
+        }
+      } catch (_) {}
+    }
     await loadPeople([b.buyer_id, ...offers.map(o => o.seller_id), ...comments.map(c => c.author_id)]);
     document.title = b.title + " - Buy orders - CivShops";
     const buyer = b.buyer_id === me;
@@ -477,7 +497,7 @@
       <div class="bo-detail" style="margin-top:14px">
         <div class="bo-detail-main">
           <section class="card bo-panel"><h2>Items needed</h2>${itemsHtml(b)}
-            <dl class="bo-facts"><dt>Buyer</dt><dd>${person(b.buyer_id)}</dd>
+            <dl class="bo-facts"><dt>Buyer</dt><dd>${person(b.buyer_id)} ${messageLink(b.buyer_id, "Message buyer")}</dd>
             ${b.receive_method ? `<dt>Receiving items</dt><dd>${receiveHtml(b)}</dd>` : ""}
             <dt>City</dt><dd>${esc(b.city || "Any city")}</dd>
             ${b.handover ? `<dt>Handover</dt><dd>${esc(b.handover)}</dd>` : ""}

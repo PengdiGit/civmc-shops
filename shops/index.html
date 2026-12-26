@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=112"></script>
+<script src="../app.js?v=113"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -475,6 +475,26 @@ async function load() {
   const quiet = shopFreshnessHtml(allListings);
   if (quiet) parts.push(quiet);
   document.getElementById("glance").innerHTML = parts.join('<span class="sep">\u00b7</span>');
+  if (me && s.owner_id && s.owner_id !== me.id && !USE_MOCK) {
+    const contactShop = s;
+    const glance = document.getElementById("glance");
+    const firstGlance = glance.firstChild;
+    (async () => {
+      try {
+        const { data, error } = await sb.rpc("feature_access", { p_feature: "messages" });
+        if (error || !data?.allowed) return;
+        const contact = await sb.rpc("chat", { p_action: "contact", p_data: { user_id: contactShop.owner_id } });
+        if (contact.error || !contact.data?.allowed || glance.firstChild !== firstGlance) return;
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        sep.textContent = "\u00b7";
+        const link = document.createElement("a");
+        link.href = pageHref("messages", { to: contactShop.owner_id, shop: String(contactShop.id) });
+        link.textContent = "Message seller";
+        glance.append(sep, link);
+      } catch (_) {}
+    })();
+  }
 
   if (me) {
     const { data: f } = await sb.from("favorites").select("id").eq("user_id", me.id).eq("shop_id", shopId);
