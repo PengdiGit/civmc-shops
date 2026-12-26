@@ -3,6 +3,7 @@
 // Secrets: DISCORD_BOT_TOKEN, DISCORD_DELIVERIES_CHANNEL_ID, DISCORD_COURIER_ROLE_ID
 // Optional: CIVSHOPS_BOT_SECRET. If unset, the Discord bot secret is read from discord_bot_settings.
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buildOpenJobMessage, shopIdsForJob } from "./job-message.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -707,9 +708,6 @@ function siteBase() {
   return Deno.env.get("CIVSHOPS_PUBLIC_URL") || "https://civshops.pengworld.net";
 }
 
-/** Guild custom diamond emoji (renders as :diamond: in Discord). */
-const DISCORD_DIAMOND = "<:diamond:1557888997035081849>";
-
 const UNIT_MULT: Record<string, number> = { "": 1, ci: 64, cs: 4096 };
 function rawItemCount(amount: number, unit: string | null | undefined) {
   const u = String(unit || "").toLowerCase();
@@ -717,7 +715,7 @@ function rawItemCount(amount: number, unit: string | null | undefined) {
 }
 
 async function discordChannelMessage(
-  content: string,
+  content: string | Record<string, unknown>,
   opts: { roleIds?: string[]; userIds?: string[] } = {}
 ) {
   const token = Deno.env.get("DISCORD_BOT_TOKEN");
@@ -732,13 +730,16 @@ async function discordChannelMessage(
     roles: opts.roleIds || [],
     users: opts.userIds || [],
   };
+  const payload = typeof content === "string"
+    ? { content, allowed_mentions }
+    : { ...content, allowed_mentions };
   const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bot ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ content, allowed_mentions }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -760,27 +761,51 @@ async function notifyOpenJob(admin: Admin, delivery: Record<string, unknown>) {
     .update({ discord_notified_at: stamp })
     .eq("id", delivery.id)
     .is("discord_notified_at", null)
-    .select("id")
+    .select("*")
     .maybeSingle();
   if (claimErr || !claimed) return { ok: true, skipped: true };
 
+  const job = { ...delivery, ...claimed };
   const roleId = Deno.env.get("DISCORD_COURIER_ROLE_ID") || "1582390330790121593";
-  const jobUrl = `${siteBase()}/deliveries/?job=${delivery.id}`;
-  const type = delivery.type;
-  const pay = courierDeliveryEarn(delivery);
-  const payback = courierItemPayback(delivery);
-  const from = `(${delivery.pickup_x}, ${delivery.pickup_y}, ${delivery.pickup_z})`;
-  const to = `(${delivery.dropoff_x}, ${delivery.dropoff_y}, ${delivery.dropoff_z})`;
-  const paybackLine = payback > 0
-    ? `Paid back for items: **${DISCORD_DIAMOND} ${payback}d**\n`
-    : "";
-  const content =
-    `<@&${roleId}> **New delivery job** \`${type}\`\n` +
-    `Pickup ${from} → Drop-off ${to} (${delivery.dropoff_city || "?"})\n` +
-    `Pay: **${DISCORD_DIAMOND} ${pay}d** · Distance: ${delivery.blocks_distance} blocks\n` +
-    paybackLine +
-    `Open job: ${jobUrl}`;
-  const r = await discordChannelMessage(content, { roleIds: [roleId] });
+  let payload: Record<string, unknown>;
+  try {
+    const { data: itemRows, error: itemErr } = await admin
+      .from("delivery_items")
+      .select("item_name, quantity, notes, sort_order")
+      .eq("delivery_id", job.id)
+      .order("sort_order");
+    if (itemErr) console.warn("job item lookup failed", job.id, itemErr.message);
+    const items = itemRows || [];
+    const shopIds = shopIdsForJob(job, items);
+    let shops: Record<string, unknown>[] = [];
+    if (shopIds.length) {
+      const { data: shopRows, error: shopErr } = await admin
+        .from("shops")
+        .select("id, name, styled_name, icon_item, icon_path, city")
+        .in("id", shopIds);
+      if (shopErr) console.warn("job shop lookup failed", job.id, shopErr.message);
+      const byId = new Map((shopRows || []).map((shop) => [String(shop.id), shop]));
+      shops = shopIds.map((id) => byId.get(String(id))).filter(Boolean) as Record<string, unknown>[];
+    }
+    const storageRoot = (Deno.env.get("SUPABASE_URL") || "https://isxjyehkrpyyupltbbna.supabase.co").replace(/\/$/, "");
+    payload = buildOpenJobMessage({
+      delivery: job,
+      shops,
+      items,
+      roleId,
+      site: siteBase(),
+      storageBase: `${storageRoot}/storage/v1/object/public/uploads`,
+    });
+  } catch (err) {
+    await admin
+      .from("deliveries")
+      .update({ discord_notified_at: null })
+      .eq("id", delivery.id)
+      .eq("discord_notified_at", stamp);
+    console.error("notifyOpenJob build failed for", delivery.id, err);
+    return { ok: false, error: String(err) };
+  }
+  const r = await discordChannelMessage(payload, { roleIds: [roleId] });
   if (!r.ok) {
     // Allow a retry later if Discord rejected the message.
     await admin
