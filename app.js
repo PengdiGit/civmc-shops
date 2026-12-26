@@ -180,7 +180,7 @@ function pickTimeoutDuration(opts) {
 
 /** Clean folder URLs on GitHub Pages / custom domain (no *.html in the address bar). */
 const PAGE_SLUGS = new Set([
-  "home", "market", "dashboard", "shops", "profile", "favourites",
+  "home", "market", "buy-orders", "dashboard", "shops", "profile", "favourites",
   "settings", "moderation", "admin", "ads", "login", "signup", "welcome", "verify", "unknown",
   "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod", "guides"
 ]);
@@ -458,6 +458,7 @@ function navPageKey() {
   const slug = currentPageSlug();
   if (slug === "home") return "find";
   if (slug === "market") return "market";
+  if (slug === "buy-orders") return "buy-orders";
   if (slug === "deliveries") return "deliveries";
   if (slug === "basket") return "basket";
   if (slug === "wallet") return "wallet";
@@ -503,11 +504,30 @@ function navBellHtml(unread) {
   const label = n > 0 ? `Notifications (${n} unread)` : "Notifications";
   return `<a class="nav-bell" href="${pageHref("notifications")}" title="${label}" aria-label="${label}">${uiIcon("bell", 20)}${badge}</a>`;
 }
+let buyOrdersNavAllowed = false;
+let buyOrdersAccessCache = null;
+async function refreshBuyOrdersAccess(session) {
+  const uid = session?.user?.id || "";
+  if (buyOrdersAccessCache && buyOrdersAccessCache.uid === uid && Date.now() - buyOrdersAccessCache.at < 30000) {
+    buyOrdersNavAllowed = await buyOrdersAccessCache.promise;
+    return;
+  }
+  const promise = (async () => {
+    try {
+      if (USE_MOCK) return false;
+      const { data, error } = await sb.rpc("feature_access", { p_feature: "buy_orders" });
+      return !error && !!data?.allowed;
+    } catch (_) { return false; }
+  })();
+  buyOrdersAccessCache = { uid, at: Date.now(), promise };
+  buyOrdersNavAllowed = await promise;
+}
 function navLeftHtml() {
   const k = navPageKey();
   return '<span class="nav-left">' +
     `<a href="${pageHref("home")}"${k === "find" ? ' class="nav-active" aria-current="page"' : ""}>Find shops</a>` +
     `<a href="${pageHref("market")}"${k === "market" ? ' class="nav-active" aria-current="page"' : ""}>Market</a>` +
+    (buyOrdersNavAllowed ? `<a href="${pageHref("buy-orders")}"${k === "buy-orders" ? ' class="nav-active" aria-current="page"' : ""}>Buy orders</a>` : "") +
     `<a href="${pageHref("mod")}"${k === "mod" ? ' class="nav-active" aria-current="page"' : ""}>Mod</a>` +
     navDeliveryIconsHtml("d") +
     "</span>";
@@ -3241,6 +3261,7 @@ async function renderNav() {
     rightExtra += `<span class="tag warn" title="add ?resetmock to the URL to wipe test data">local test mode</span>`;
   }
 
+  await refreshBuyOrdersAccess(session);
   const wasOpen = document.body.classList.contains("nav-menu-open");
   nav.classList.toggle("nav-logged", !!session);
   nav.innerHTML =

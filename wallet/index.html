@@ -133,7 +133,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=107"></script>
+<script src="../app.js?v=111"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -147,6 +147,10 @@
 
   function historyTitle(h) {
     const kind = h.kind || "";
+    const buyMemo = String(h.memo || "");
+    if (buyMemo.startsWith("Buy order: ")) return "Buy order payment held";
+    if (buyMemo.startsWith("Buy order payment: ")) return "Buy order payout";
+    if (buyMemo.startsWith("Buy order refund: ")) return "Buy order refund";
     if (kind === "deposit") return "Deposit";
     if (kind === "withdraw") return h.direction === "out" ? "Withdrawal" : "Withdrawal returned";
     if (kind === "transfer") return h.direction === "out" ? "Transfer sent" : "Transfer received";
