@@ -604,7 +604,8 @@
 
     out.push(
       `# Gemini request: compare ${cell(a)} and ${cell(b)}`, "",
-      `Create a detailed, well-structured document comparing the economies of **${cell(a)}** and **${cell(b)}** on CivMC, a Minecraft civilization server. Use the CivShops data below. If you can create a document or Canvas, put the report there; otherwise write the complete document in your response.`, "",
+      `Create a separate, editable document in Gemini Canvas comparing the economies of **${cell(a)}** and **${cell(b)}** on CivMC, a Minecraft civilization server. Use the CivShops data below.`, "",
+      `Put the entire detailed report in a Canvas document titled "Economy comparison: ${cell(a)} and ${cell(b)}", formatted so I can export it to Google Docs. Use a title, headings, short paragraphs, bullet points, and tables. If you cannot open Canvas, create a downloadable Word document (.docx). Keep your chat reply to a brief confirmation and do not put the full report only in the chat.`, "",
       "## Requested document", "",
       "1. **Executive summary:** the main findings and the most important differences.",
       `2. **Brief on ${cell(a)}:** what its economy looks like, its main shops, goods, strengths, and weaknesses.`,
@@ -905,7 +906,7 @@
     table(out, ["Item", "Mode", "Watchers", "Average maximum price (diamonds)"],
       (data.server_watches || []).map(w => [w.item, w.mode, w.count, w.average_max_diamonds]));
 
-    out.push("End of CivShops export.", "");
+    out.push(`End of CivShops export. Now create the complete comparison as a separate document in Gemini Canvas, ready to export to Google Docs. If Canvas is unavailable, create a downloadable Word document (.docx).`, "");
     return { text: out.join("\n"), analyses: both };
   }
 
