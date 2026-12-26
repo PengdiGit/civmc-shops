@@ -4827,3 +4827,30 @@ html[data-theme="light"] [data-tone="red"] { --guide-tone: #a34438; }
 .market-unit { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .owner-alerts-actions { display: inline-flex; gap: 8px; margin-left: auto; flex-shrink: 0; }
 .owner-alerts-toggle { margin-top: 8px; }
+
+#economy-wrap [hidden] { display: none !important; }
+#economy-wrap .economy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#economy-wrap .economy-side { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+#economy-wrap .economy-side legend { padding: 0 5px; font-weight: 600; }
+#economy-wrap label { display: block; margin-bottom: 5px; }
+#economy-wrap input:not([type="checkbox"]), #economy-wrap select { width: 100%; box-sizing: border-box; }
+#economy-wrap .economy-side select { margin-bottom: 10px; }
+#economy-wrap .economy-side select:not([hidden]) { display: block; }
+#economy-wrap .economy-mode { max-width: 320px; margin-bottom: 12px; }
+#economy-wrap .economy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+#economy-wrap .economy-options { margin-top: 16px; }
+#economy-wrap .economy-checks { display: grid; gap: 8px; margin: 16px 0; }
+#economy-wrap .economy-checks label { display: flex; align-items: center; gap: 8px; margin: 0; }
+#economy-wrap .economy-checks input { width: auto; margin: 0; }
+#economy-wrap .economy-details { margin: 12px 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+#economy-wrap summary { cursor: pointer; font-weight: 600; }
+#economy-wrap .economy-radius { max-width: 220px; margin-bottom: 12px; }
+#economy-wrap .economy-coords { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#economy-wrap .economy-focus { margin: 16px 0; }
+#economy-wrap #economy-output { width: 100%; min-height: 360px; box-sizing: border-box; font: 12px/1.5 ui-monospace, monospace; white-space: pre; overflow: auto; }
+#economy-wrap .economy-card { min-width: 0; overflow-wrap: anywhere; }
+#economy-wrap .economy-gemini { color: var(--accent); padding: 6px 4px; }
+@media (max-width: 650px) {
+  #economy-wrap .economy-grid { grid-template-columns: minmax(0, 1fr); }
+  #economy-wrap .economy-mode { max-width: none; }
+}
