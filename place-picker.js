@@ -63,8 +63,11 @@
   }
 
   function positionBox(input, box) {
-    // Prefer absolute under the wrap (CSS); keep fixed fallback if clipped
-    box.style.minWidth = Math.max(input.offsetWidth, 160) + "px";
+    if (typeof positionSuggestionDropdown === "function") {
+      positionSuggestionDropdown(input, box);
+    } else {
+      box.style.minWidth = Math.max(input.offsetWidth, 160) + "px";
+    }
   }
 
   function closeBox(wrap) {
@@ -96,10 +99,15 @@
       btn.className = "ac-item";
       btn.setAttribute("role", "option");
       btn.textContent = label;
-      btn.addEventListener("mousedown", (e) => {
+      let picked = false;
+      const pick = (e) => {
         e.preventDefault();
+        if (picked) return;
+        picked = true;
         onPick(label);
-      });
+      };
+      btn.addEventListener("mousedown", pick);
+      btn.addEventListener("click", pick);
       box.appendChild(btn);
     });
     box.hidden = false;
@@ -151,7 +159,9 @@
       }
     });
     input.addEventListener("blur", () => {
-      setTimeout(() => closeBox(wrap), 120);
+      setTimeout(() => {
+        if (document.activeElement !== input) closeBox(wrap);
+      }, 250);
     });
   }
 
