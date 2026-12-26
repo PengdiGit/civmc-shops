@@ -126,7 +126,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=114"></script>
+<script src="../items.js?v=2"></script>
+<script src="../app.js?v=115"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -275,7 +276,7 @@ function itemListingsForMode(item) {
   return (allListings || []).filter(l => {
     if (!(l.in_stock && !l.timed_out && shopOk[String(l.shop_id)])) return false;
     if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return false;
-    if (l.sell_item !== item && l.want_item !== item) return false;
+    if (!marketListingMatches(l, item)) return false;
     if (enchantModes.length && mode && !listingMatchesEnchantMode(l, mode)) return false;
     return true;
   });
@@ -290,7 +291,7 @@ function unknownListingsForItemMode(item) {
   return (allUnknown || []).map(mapUnknownListingForMarket).filter(l => {
     if (!l || l.in_stock === false) return false;
     if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return false;
-    if (l.sell_item !== item && l.want_item !== item) return false;
+    if (!marketListingMatches(l, item)) return false;
     if (enchantModes.length) {
       if (mode && !listingMatchesEnchantMode(l, mode)) return false;
     } else if (String(l.enchants || "").trim()) {
@@ -307,7 +308,9 @@ function itemRatesForMode(item) {
   // mixes Efficiency III picks into Max + Fortune rates.
   const rows = computeMarketNow(filtered, allShops, allProfiles, marketPlaceFilter(), {
     unenchantedOnly: false,
-    unknownListings: unknownListingsForItemMode(item)
+    unknownListings: unknownListingsForItemMode(item),
+    referenceListings: allListings,
+    referenceUnknown: marketComputeOpts().unknownListings
   });
   const out = { sell: null, buy: null };
   (rows || []).forEach(m => { if (m.item === item) out[m.side] = m; });
@@ -341,7 +344,7 @@ function enchantFindQuery() {
 function findHref(mode, item) {
   const q = new URLSearchParams();
   q.set("mode", mode);
-  q.set("q", item);
+  q.set("q", marketBaseItem(item));
   const { nation, city } = marketPlaceFilter();
   if (nation) q.set("nation", nation);
   if (city) q.set("city", city);
@@ -696,16 +699,16 @@ function listingsForCompare(item) {
       shopOk[String(s.id)] = true;
     });
     rows = (allListings || []).filter(l => l.in_stock && !l.timed_out && shopOk[String(l.shop_id)]
-      && (l.sell_item === item || l.want_item === item)
+      && marketListingMatches(l, item)
       && !isBundleItem(l.sell_item) && !isBundleItem(l.want_item)
       && !String(l.enchants || "").trim());
     if (includeUnknownMarket && !nation && !city) {
       rows = rows.concat((allUnknown || []).map(mapUnknownListingForMarket).filter(l => l && l.in_stock !== false
-        && (l.sell_item === item || l.want_item === item)
+        && marketListingMatches(l, item)
         && !String(l.enchants || "").trim()));
     }
   }
-  return latestUnknownOffers(rows.filter(l => dealRate(l, l.sell_item !== item) != null), item);
+  return latestUnknownOffers(rows.filter(l => dealRate(l, marketListingItem(l, "sell") !== item) != null), item);
 }
 /** Keep the newest unknown row for each chest, item, and side. */
 function latestUnknownOffers(rows, item) {
@@ -713,7 +716,7 @@ function latestUnknownOffers(rows, item) {
   const claimed = [];
   (rows || []).forEach(l => {
     if (!String(l.shop_id || "").startsWith("unk:")) { claimed.push(l); return; }
-    const side = l.sell_item === item ? "sell" : "buy";
+    const side = marketListingItem(l, "sell") === item ? "sell" : "buy";
     const key = unknownChestShopId(l) + "|" + item + "|" + side;
     const prev = best.get(key);
     if (!prev || unknownVoteNewer(l, prev)) best.set(key, l);
@@ -723,7 +726,7 @@ function latestUnknownOffers(rows, item) {
 function compareListingSeries(item, days) {
   const groups = new Map();
   listingsForCompare(item).forEach(l => {
-    const selling = l.sell_item === item;
+    const selling = marketListingItem(l, "sell") === item;
     const rate = dealRate(l, !selling);
     if (rate == null || !isFinite(rate) || rate <= 0) return;
     const side = selling ? "sells" : "buys";
