@@ -241,8 +241,9 @@
             ${coordInputs("delivered", v.receive_method === "delivered" ? v.receive_details : !b ? { x: profile.default_dropoff_x, y: profile.default_dropoff_y, z: profile.default_dropoff_z } : {})}
             <div class="bo-field"><label for="bo-box-notes">Box details (optional)<input id="bo-box-notes" name="box_notes" maxlength="300" value="${esc(v.receive_method === "delivered" ? v.receive_details?.notes || "" : !b ? profile.default_dropoff_label || "" : "")}" placeholder="e.g. Mailbox next to the town hall"></label></div>
           </div>
-          <div id="bo-receive-meetup" class="bo-receive-panel" hidden>
-            <div class="bo-payments">
+          <fieldset id="bo-receive-meetup" class="bo-receive-panel bo-meetup-section" hidden>
+            <legend>Where will you meet?</legend>
+            <div class="bo-meetup-options">
               <label class="bo-payment"><input type="radio" name="meetup" value="location" required ${v.receive_details?.meetup === "location" ? "checked" : ""}><span><b>Specific location</b></span></label>
               <label class="bo-payment"><input type="radio" name="meetup" value="anywhere" required ${v.receive_details?.meetup === "anywhere" ? "checked" : ""}><span><b>Anywhere</b></span></label>
             </div>
@@ -250,7 +251,7 @@
               <div data-city-slot="meetup"></div>
               ${coordInputs("meetup", v.receive_method === "meetup" ? v.receive_details : {})}
             </div>
-          </div>
+          </fieldset>
           <div id="bo-receive-other" class="bo-receive-panel" hidden>
             <div class="bo-field"><label for="bo-other-notes">How will you receive the items?<input id="bo-other-notes" name="other_notes" maxlength="300" value="${esc(v.receive_method === "other" ? v.receive_details?.notes || "" : b && !b.receive_method ? b.handover || "" : "")}" placeholder="Describe how the seller should give you the items"></label></div>
             <div data-city-slot="other"></div>

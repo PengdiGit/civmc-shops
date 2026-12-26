@@ -78,3 +78,22 @@
 @media(max-width:520px) {
  .bo-receive-options { grid-template-columns:minmax(0,1fr); gap:8px; }
 }
+.bo-meetup-section {
+ margin:22px 0 0;
+ padding:14px;
+ border:1px solid var(--line);
+ border-left:3px solid var(--accent);
+ border-radius:6px;
+ background:var(--bg);
+}
+.bo-meetup-section > legend { padding:0 6px; font-weight:600; color:var(--text); }
+.bo-meetup-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.bo-meetup-options .bo-payment { align-items:center; background:var(--panel); }
+#bo-meetup-location { margin-top:0; padding-top:12px; border-top:1px solid var(--line); }
+@media(max-width:360px) {
+ .bo-meetup-section { padding:10px; }
+ .bo-meetup-options { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:520px) {
+ .bo-meetup-options { grid-template-columns:minmax(0,1fr); gap:8px; }
+}
