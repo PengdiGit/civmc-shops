@@ -4854,3 +4854,5 @@ html[data-theme="light"] [data-tone="red"] { --guide-tone: #a34438; }
   #economy-wrap .economy-grid { grid-template-columns: minmax(0, 1fr); }
   #economy-wrap .economy-mode { max-width: none; }
 }
+
+#economy-wrap .economy-grid.economy-single { grid-template-columns: minmax(0, 1fr); }
