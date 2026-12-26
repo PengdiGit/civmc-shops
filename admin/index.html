@@ -7,7 +7,7 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=87">
+<link rel="stylesheet" href="../style.css?v=88">
 </head>
 <body class="admin-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -408,6 +408,120 @@
     </div>
   </section>
 
+  <section class="mod-section" id="economy-wrap" data-admin-page="compare" hidden>
+    <div class="mod-section-head">
+      <h2>Economy comparison</h2>
+    </div>
+    <p class="meta">Head admin only. Collect the shop and market data for two places into a prompt that asks Gemini to write a full comparison.</p>
+    <form id="economy-form">
+      <div class="economy-mode">
+        <label for="economy-mode">Compare</label>
+        <select id="economy-mode">
+          <option value="city">Two cities</option>
+          <option value="nation">Two nations</option>
+          <option value="mixed">A city and a nation</option>
+        </select>
+      </div>
+      <div class="economy-grid">
+      <fieldset class="economy-side">
+        <legend>First place</legend>
+        <select id="economy-type-1" hidden aria-label="First place type">
+          <option value="city">City</option>
+          <option value="nation">Nation</option>
+        </select>
+        <label for="economy-name-1">City or nation</label>
+        <input id="economy-name-1" type="text" list="economy-list-1" maxlength="100" autocomplete="off" required>
+        <datalist id="economy-list-1"></datalist>
+      </fieldset>
+      <fieldset class="economy-side">
+        <legend>Second place</legend>
+        <select id="economy-type-2" hidden aria-label="Second place type">
+          <option value="city">City</option>
+          <option value="nation">Nation</option>
+        </select>
+        <label for="economy-name-2">City or nation</label>
+        <input id="economy-name-2" type="text" list="economy-list-2" maxlength="100" autocomplete="off" required>
+        <datalist id="economy-list-2"></datalist>
+      </fieldset>
+      </div>
+      <div class="row economy-actions">
+        <button type="button" class="small" id="economy-swap">Swap places</button>
+        <button type="button" class="small" id="economy-retry">Reload place list</button>
+      </div>
+
+      <div class="economy-grid economy-options">
+        <div>
+          <label for="economy-detail">Export detail</label>
+          <select id="economy-detail">
+            <option value="full">Full data — every listing and all details</option>
+            <option value="summary">Summary — smaller file</option>
+          </select>
+        </div>
+        <div>
+          <label for="economy-days">History and deliveries period</label>
+          <select id="economy-days">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All recorded time</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="economy-checks">
+        <label><input type="checkbox" id="economy-scanned" checked> Include nearby unclaimed scanned listings</label>
+        <label><input type="checkbox" id="economy-feedback" checked> Include reviews, comments, and reports</label>
+        <label><input type="checkbox" id="economy-deliveries" checked> Include deliveries and pickup points</label>
+      </div>
+
+      <details class="economy-details">
+        <summary>Scanned listing locations</summary>
+        <p class="meta">Scanned listings have coordinates but no city name. Each one is assigned to the nearest known location. Add coordinates below for a place that has no registered shops or to cover another area.</p>
+        <div class="economy-radius">
+          <label for="economy-radius">Search radius (blocks)</label>
+          <input id="economy-radius" type="number" min="1" max="5000" step="1" value="250" required>
+        </div>
+        <div class="economy-grid">
+          <fieldset class="economy-side">
+            <legend>Additional location for first place</legend>
+            <div class="economy-coords">
+              <label>X <input id="economy-x-1" type="number" step="any"></label>
+              <label>Z <input id="economy-z-1" type="number" step="any"></label>
+            </div>
+          </fieldset>
+          <fieldset class="economy-side">
+            <legend>Additional location for second place</legend>
+            <div class="economy-coords">
+              <label>X <input id="economy-x-2" type="number" step="any"></label>
+              <label>Z <input id="economy-z-2" type="number" step="any"></label>
+            </div>
+          </fieldset>
+        </div>
+      </details>
+
+      <div class="economy-focus">
+        <label for="economy-focus">Additional instructions for Gemini (optional)</label>
+        <textarea id="economy-focus" maxlength="3000" placeholder="For example, focus on construction materials and opportunities for new players."></textarea>
+      </div>
+      <button type="submit" class="primary" id="economy-generate">Generate Gemini export</button>
+    </form>
+
+    <div class="msg" id="economy-msg" role="status" aria-live="polite"></div>
+
+    <div id="economy-result" hidden>
+      <div class="economy-grid" id="economy-summary"></div>
+      <p class="meta">Copy the prompt into Gemini, or download the file and attach it there. The file includes all instructions. Review the contents before sharing them with an external service.</p>
+      <div class="row economy-actions">
+        <button type="button" class="primary" id="economy-copy">Copy prompt</button>
+        <button type="button" id="economy-download">Download file</button>
+        <a class="economy-gemini" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Open Gemini</a>
+      </div>
+      <label for="economy-output">Generated prompt and data</label>
+      <p class="meta" id="economy-size"></p>
+      <textarea id="economy-output" readonly spellcheck="false"></textarea>
+    </div>
+  </section>
+
   <section class="mod-section" id="money-wrap" data-admin-page="money" hidden>
     <div class="mod-section-head">
       <h2>Money</h2>
@@ -514,6 +628,7 @@ POST /wallets/transfer           {"from":"a","to":"b","amount":5}</pre>
 <script src="../place-picker.js"></script>
 <script src="../app.js?v=106"></script>
 <script src="../directory-ads-admin.js?v=37"></script>
+<script src="economy-compare.js?v=1"></script>
 <script>
 const msg = document.getElementById("msg");
 const usermsg = document.getElementById("usermsg");
@@ -1470,6 +1585,7 @@ const ADMIN_PAGES = [
   ["deliveries", "Deliveries"],
   ["sales", "Sales"],
   ["analytics", "Analytics"],
+  ["compare", "Economy comparison"],
   ["money", "Money"],
   ["api", "API"],
   ["unknowns", "Unknowns"],
@@ -1490,7 +1606,7 @@ function adminPageAvailable(id) {
   const el = adminPageEl(id);
   if (!el) return false;
   if (el.style.display === "none") return false;
-  if ((id === "money" || id === "analytics" || id === "api") && !me?.is_head) return false;
+  if ((id === "money" || id === "analytics" || id === "api" || id === "compare") && !me?.is_head) return false;
   return true;
 }
 
@@ -1512,6 +1628,7 @@ function showAdminPage(id) {
   if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
   if (page === "money") loadMoneyPage();
   if (page === "api") loadApiPage();
+  if (page === "compare") window.economyCompare?.open();
   if (page === "analytics") loadAnalyticsPage();
   else stopAnalyticsRefresh();
 }
