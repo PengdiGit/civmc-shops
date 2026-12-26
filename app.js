@@ -5344,6 +5344,203 @@ async function declineSaleInvite(notification) {
   return markNotificationRead(notification.id, { ...p, response: "declined" });
 }
 
+// Shared positioning for all suggestion dropdowns, including mobile keyboards.
+function mobileSuggestionLayout() {
+  return window.innerWidth <= 720 || window.matchMedia("(pointer: coarse)").matches;
+}
+function suggestionViewport(input) {
+  const vv = window.visualViewport;
+  const left = vv ? vv.offsetLeft : 0;
+  const top = vv ? vv.offsetTop : 0;
+  const width = vv ? vv.width : window.innerWidth;
+  const height = vv ? vv.height : window.innerHeight;
+  let visibleTop = top + 8;
+  let visibleBottom = top + height - 8;
+  if (!input.closest(".modal-overlay, .picker-overlay, .find-overlay, dialog")) {
+    const inputRect = input.getBoundingClientRect();
+    document.querySelectorAll("#nav, #impersonate-bar, #verify-banner").forEach(el => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      if ((cs.position === "fixed" || cs.position === "sticky") && r.height && r.bottom > visibleTop && r.top <= top + 120) {
+        visibleTop = r.bottom + 6;
+      }
+    });
+    document.querySelectorAll(".stickybar").forEach(el => {
+      if (el.contains(input)) return;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      if (cs.position === "sticky" && r.height && r.top <= visibleTop + 2 &&
+          r.bottom > visibleTop && inputRect.top >= r.top) {
+        visibleTop = r.bottom + 6;
+      }
+    });
+    document.querySelectorAll(".compare-tray").forEach(el => {
+      if (el.contains(input)) return;
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top < visibleBottom && r.bottom > visibleTop &&
+          r.top > visibleTop + (visibleBottom - visibleTop) / 2) {
+        visibleBottom = r.top - 6;
+      }
+    });
+  }
+  return { left, top, width, height, visibleTop, visibleBottom };
+}
+
+const suggestionPopovers = new WeakSet();
+function showSuggestionLayer(box) {
+  if (typeof box.showPopover !== "function" || !box.isConnected) return;
+  try {
+    if (!suggestionPopovers.has(box)) {
+      box.setAttribute("popover", "manual");
+      suggestionPopovers.add(box);
+      new MutationObserver(() => {
+        if (box.hidden && box.matches(":popover-open")) box.hidePopover();
+      }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    if (box.hasAttribute("popover") && !box.matches(":popover-open")) box.showPopover();
+  } catch (_) {
+    box.removeAttribute("popover");
+  }
+}
+
+function positionSuggestionDropdown(input, box) {
+  if (!input || !box || box.hidden) return;
+  showSuggestionLayer(box);
+  const v = suggestionViewport(input);
+  const r = input.getBoundingClientRect();
+  const mobile = mobileSuggestionLayout();
+  const margin = mobile ? 10 : 8;
+  const width = mobile
+    ? Math.max(0, v.width - margin * 2)
+    : Math.min(Math.max(r.width, 200), v.width - margin * 2);
+  const left = mobile ? v.left + margin
+    : Math.max(v.left + margin, Math.min(r.left, v.left + v.width - width - margin));
+
+  const set = (key, value) => box.style.setProperty(key, value, "important");
+  set("position", "fixed");
+  set("right", "auto");
+  set("bottom", "auto");
+  set("min-width", "0");
+  set("max-width", "none");
+  set("margin", "0");
+  set("height", "auto");
+  set("color", "var(--text)");
+  set("box-sizing", "border-box");
+  set("z-index", "10000");
+  set("background", "var(--panel)");
+  set("left", left + "px");
+  set("width", width + "px");
+  set("overscroll-behavior", "contain");
+  set("touch-action", "pan-y");
+
+  const below = Math.max(0, v.visibleBottom - r.bottom - 4);
+  const above = Math.max(0, r.top - v.visibleTop - 4);
+  const limit = mobile ? 220 : 280;
+  const desired = Math.min(limit, Math.max(box.scrollHeight + 2, 44));
+  const openAbove = below < desired && above > below;
+  const available = openAbove ? above : below;
+  set("max-height", Math.floor(Math.min(limit, available)) + "px");
+
+  const h = box.getBoundingClientRect().height;
+  let top = openAbove ? r.top - h - 4 : r.bottom + 4;
+  top = Math.max(v.visibleTop, Math.min(top, v.visibleBottom - h));
+  set("top", top + "px");
+
+  // Compensate if an animated or transformed ancestor contains fixed elements.
+  const actual = box.getBoundingClientRect();
+  const dx = actual.left - left, dy = actual.top - top;
+  if (Math.abs(dx) > .5) set("left", (left - dx) + "px");
+  if (Math.abs(dy) > .5) set("top", (top - dy) + "px");
+
+  const offscreen = r.bottom <= v.visibleTop || r.top >= v.visibleBottom || available < 44;
+  set("visibility", offscreen ? "hidden" : "visible");
+  box.classList.toggle("suggestion-mobile", mobile);
+}
+
+(function () {
+  const style = document.createElement("style");
+  style.textContent = `
+    .ac-box.suggestion-mobile { -webkit-overflow-scrolling: touch; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+    .ac-box.suggestion-mobile .ac-item { min-height: 44px; padding: 10px 12px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+    @media (hover: none) { .ac-box.suggestion-mobile .ac-item:hover:not(.on) { background: transparent; color: var(--text); } }
+  `;
+  document.head.appendChild(style);
+
+  function activeDropdown() {
+    const input = document.activeElement;
+    if (!input) return null;
+    const wrap = input.closest(".place-combo");
+    if (wrap) {
+      const box = wrap.querySelector(".place-combo-list");
+      if (box && !box.hidden) return { input, box };
+    }
+    const shared = document.getElementById("shared-suggestions");
+    if (shared && !shared.hidden && input.getAttribute("aria-controls") === shared.id) return { input, box: shared };
+    const main = document.getElementById("ac-box");
+    if (main && !main.hidden && input.id === "q") return { input, box: main };
+    return null;
+  }
+
+  let frame = 0;
+  function update() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const d = activeDropdown();
+      if (d) positionSuggestionDropdown(d.input, d.box);
+    });
+  }
+
+  let focusTimer = null;
+  function revealInput() {
+    const d = activeDropdown();
+    if (!d || !mobileSuggestionLayout()) return;
+    const { input } = d;
+    const v = suggestionViewport(input);
+    const r = input.getBoundingClientRect();
+    const below = v.visibleBottom - r.bottom;
+    const above = r.top - v.visibleTop;
+    if (r.top < v.visibleTop || r.bottom > v.visibleBottom || (below < 150 && above < 150)) {
+      const target = v.visibleTop + Math.max(8, Math.min(48, (v.visibleBottom - v.visibleTop) * .12));
+      const delta = r.top - target;
+      let scroller = input.parentElement;
+      while (scroller && scroller !== document.body && scroller !== document.documentElement) {
+        const cs = getComputedStyle(scroller);
+        if (/(auto|scroll)/.test(cs.overflowY) && scroller.scrollHeight > scroller.clientHeight) break;
+        scroller = scroller.parentElement;
+      }
+      if (scroller && scroller !== document.body && scroller !== document.documentElement) {
+        scroller.scrollBy({ top: delta, behavior: "instant" });
+      } else {
+        window.scrollBy({ top: delta, behavior: "instant" });
+      }
+    }
+    update();
+  }
+
+  document.addEventListener("focusin", () => {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(revealInput, 350);
+  });
+  let lastHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  function viewportChanged() {
+    const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if (height < lastHeight - 80) {
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(revealInput, 100);
+    }
+    lastHeight = height;
+    update();
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", viewportChanged);
+    window.visualViewport.addEventListener("scroll", update);
+  }
+  window.addEventListener("resize", viewportChanged);
+  window.addEventListener("scroll", e => {
+    if (!(e.target instanceof Element && e.target.classList.contains("ac-box"))) update();
+  }, true);
+})();
+
 // ---- find autocomplete (all modes); Tab accepts highlighted suggestion
 function wireSearchAutocomplete(input, getSuggestions, opts) {
   const o = opts || {};
@@ -5358,11 +5555,7 @@ function wireSearchAutocomplete(input, getSuggestions, opts) {
   let items = [];
   let hi = 0;
   const reposition = () => {
-    if (box.hidden) return;
-    const r = input.getBoundingClientRect();
-    box.style.left = Math.round(r.left) + "px";
-    box.style.top = Math.round(r.bottom + 4) + "px";
-    box.style.width = Math.round(r.width) + "px";
+    if (!box.hidden) positionSuggestionDropdown(input, box);
   };
   const hide = () => { box.hidden = true; items = []; };
   const paint = () => {
@@ -5389,7 +5582,9 @@ function wireSearchAutocomplete(input, getSuggestions, opts) {
   };
   input.addEventListener("input", refresh);
   input.addEventListener("focus", refresh);
-  input.addEventListener("blur", () => setTimeout(hide, 150));
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement !== input) hide();
+  }, 250));
   input.addEventListener("keydown", e => {
     if (e.key === "Tab" && !e.shiftKey) {
       if (!items.length) refresh();
@@ -5404,6 +5599,12 @@ function wireSearchAutocomplete(input, getSuggestions, opts) {
   box.addEventListener("mousedown", e => {
     const b = e.target.closest("[data-i]");
     if (!b) return;
+    e.preventDefault();
+    accept(Number(b.dataset.i));
+  });
+  box.addEventListener("click", e => {
+    const b = e.target.closest("[data-i]");
+    if (!b || box.hidden) return;
     e.preventDefault();
     accept(Number(b.dataset.i));
   });
@@ -5847,23 +6048,7 @@ startSiteAnalytics();
   function position() {
     if (!box || box.hidden || !input) return;
     if (!input.isConnected) { close(); return; }
-    const r = input.getBoundingClientRect();
-    const width = Math.min(Math.max(r.width, 200), window.innerWidth - 16);
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    const below = window.innerHeight - r.bottom - 8;
-    const above = r.top - 8;
-    box.style.left = left + "px";
-    box.style.width = width + "px";
-    box.style.boxSizing = "border-box";
-    if (below < 160 && above > below) {
-      box.style.top = "auto";
-      box.style.bottom = (window.innerHeight - r.top + 4) + "px";
-      box.style.maxHeight = Math.max(80, Math.min(280, above)) + "px";
-    } else {
-      box.style.bottom = "auto";
-      box.style.top = (r.bottom + 4) + "px";
-      box.style.maxHeight = Math.max(80, Math.min(280, below)) + "px";
-    }
+    positionSuggestionDropdown(input, box);
   }
 
   function getSegment(el, type) {
@@ -6027,7 +6212,9 @@ startSiteAnalytics();
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", "false");
         option.textContent = value;
-        option.addEventListener("pointerdown", e => e.preventDefault());
+        option.addEventListener("pointerdown", e => {
+          if (e.pointerType !== "touch") e.preventDefault();
+        });
         option.addEventListener("mousedown", e => e.preventDefault());
         option.addEventListener("click", e => {
           e.preventDefault();
@@ -6055,7 +6242,13 @@ startSiteAnalytics();
     refresh(e.target);
   });
   document.addEventListener("focusout", e => {
-    if (e.target === input) close();
+    if (e.target === input) {
+      const previous = input;
+      // Allow a tap on a suggestion to finish if the browser moves focus first.
+      setTimeout(() => {
+        if (input === previous && document.activeElement !== previous) close();
+      }, 250);
+    }
   });
   document.addEventListener("pointerdown", e => {
     if (box && !box.hidden && e.target !== input && !box.contains(e.target)) close();
