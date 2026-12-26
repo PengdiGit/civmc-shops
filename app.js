@@ -4817,6 +4817,146 @@ function marketReferenceData(groups, rows) {
   };
 }
 
+let marketLocalUnknownEnabled = false;
+let marketLocalAccessPromise = null;
+let marketPlacesPromise = null;
+let marketPlaceIndexes = null;
+
+function marketLocalAccess() {
+  if (!marketLocalAccessPromise) {
+    marketLocalAccessPromise = (async () => {
+      try {
+        const { data, error } = await sb.rpc("feature_access", { p_feature: "market_local_unknown" });
+        marketLocalUnknownEnabled = !error && !!data?.allowed;
+      } catch (_) {
+        marketLocalUnknownEnabled = false;
+      }
+      return marketLocalUnknownEnabled;
+    })();
+  }
+  return marketLocalAccessPromise;
+}
+
+async function prepareMarketLocalUnknown() {
+  if (!await marketLocalAccess()) return false;
+  if (typeof MARKET_PLACES !== "undefined") return true;
+  if (!marketPlacesPromise) {
+    marketPlacesPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = siteBase() + "/market-places.js?v=1";
+      script.onload = () => resolve(true);
+      script.onerror = () => {
+        script.remove();
+        marketPlacesPromise = null;
+        reject(new Error("Couldn't load city and nation borders."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return marketPlacesPromise;
+}
+
+function marketPlaceKey(name) {
+  return canonicalPlace(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function findMarketPlace(kind, name) {
+  if (typeof MARKET_PLACES === "undefined" || !name) return null;
+  if (!marketPlaceIndexes) {
+    marketPlaceIndexes = { cities: new Map(), nations: new Map() };
+    for (const k of ["cities", "nations"]) {
+      for (const [n, v] of Object.entries(MARKET_PLACES[k])) {
+        const key = marketPlaceKey(n);
+        if (!marketPlaceIndexes[k].has(key)) marketPlaceIndexes[k].set(key, v);
+      }
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(MARKET_PLACES[kind], name)) return MARKET_PLACES[kind][name];
+  return marketPlaceIndexes[kind].get(marketPlaceKey(name)) || null;
+}
+
+function marketCoordinate(v) {
+  if (v == null || typeof v === "boolean" || (typeof v === "string" && !v.trim())) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function marketBorderContains(borders, x, z) {
+  for (const p of borders) {
+    if (x < p[0] || x > p[2] || z < p[1] || z > p[3]) continue;
+    let inside = false;
+    for (const r of p[4]) {
+      for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+        const ax = r[j], az = r[j + 1], bx = r[i], bz = r[i + 1];
+        if ((bz > z) !== (az > z) && x < (ax - bx) * (z - bz) / (az - bz) + bx) inside = !inside;
+        if (x >= Math.min(ax, bx) && x <= Math.max(ax, bx) && z >= Math.min(az, bz) && z <= Math.max(az, bz)
+            && Math.abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) < 1e-7) return true;
+      }
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
+function marketPlaceArea(place, shops) {
+  const city = String(place?.city || "").trim();
+  const nation = String(place?.nation || "").trim();
+  if (!city && !nation) return null;
+  const kind = city ? "cities" : "nations";
+  const name = city || nation;
+  const entry = findMarketPlace(kind, name);
+  const radius = city ? 500 : 1250;
+  let centers = [];
+  let borders = null;
+  if (entry && entry.border != null) borders = MARKET_PLACES.borders[entry.border];
+  else if (entry && entry.center) centers = [entry.center];
+  else {
+    const points = (shops || []).filter(s => s && placeFilterMatch(s, city, nation))
+      .map(s => [marketCoordinate(s.x), marketCoordinate(s.z)])
+      .filter(p => p[0] != null && p[1] != null);
+    if (points.length) {
+      centers = [[
+        marketQuantile(points.map(p => p[0]).sort((a, b) => a - b), .5),
+        marketQuantile(points.map(p => p[1]).sort((a, b) => a - b), .5)
+      ]];
+    }
+  }
+
+  let consistent = true;
+  if (city && nation && entry) {
+    const owners = entry.nations || [];
+    const shopMatch = (shops || []).some(s => s && placeFilterMatch(s, city, nation));
+    if (owners.length && !owners.some(n => marketPlaceKey(n) === marketPlaceKey(nation)) && !shopMatch) {
+      const n = findMarketPlace("nations", nation);
+      consistent = !!(n && n.border != null && entry.center
+        && marketBorderContains(MARKET_PLACES.borders[n.border], entry.center[0], entry.center[1]));
+    }
+  }
+  return { name, borders, centers, radius, consistent };
+}
+
+function marketUnknownPlaceMatcher(place, shops) {
+  const city = String(place?.city || "").trim();
+  const nation = String(place?.nation || "").trim();
+  if (!city && !nation) return () => true;
+  if (!marketLocalUnknownEnabled || typeof MARKET_PLACES === "undefined") return () => false;
+  const area = marketPlaceArea({ city, nation }, shops);
+  if (!area.consistent) return () => false;
+  const cache = new Map();
+  return l => {
+    if (!l) return false;
+    const x = marketCoordinate(l.x), z = marketCoordinate(l.z);
+    if (x == null || z == null) return false;
+    const key = x + "," + z;
+    if (cache.has(key)) return cache.get(key);
+    const match = area.borders
+      ? marketBorderContains(area.borders, x, z)
+      : area.centers.some(c => (x - c[0]) ** 2 + (z - c[1]) ** 2 <= area.radius ** 2);
+    cache.set(key, match);
+    return match;
+  };
+}
+
 /** Client-side market_now(). Default skips enchanted listings; pass { unenchantedOnly: false } when the caller already filtered by enchant mode. */
 function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
   const unenchantedOnly = !(opts && opts.unenchantedOnly === false);
@@ -4852,9 +4992,9 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
     if (sellRate != null) push(marketListingItem(l, "sell"), "sell", l.shop_id, sellRate);
     if (buyRate != null) push(marketListingItem(l, "buy"), "buy", l.shop_id, buyRate);
   }
-  const scoped = !!(city || nation);
-  if (!scoped && unknownRows.length) {
-    for (const l of latestUnknownMarketVotes(unknownRows, unenchantedOnly)) {
+  const unknownInPlace = marketUnknownPlaceMatcher({ city, nation }, shops);
+  if (unknownRows.length) {
+    for (const l of latestUnknownMarketVotes(unknownRows.filter(unknownInPlace), unenchantedOnly)) {
       const sid = unknownChestShopId(l);
       const sellRate = marketTradeRate(l, "sell");
       const buyRate = marketTradeRate(l, "buy");
@@ -4887,7 +5027,7 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
       }
     };
     refListings.forEach(l => { if (l && shopOk[String(l.shop_id)]) addReference(l, l.shop_id); });
-    if (!scoped) latestUnknownMarketVotes(refUnknown, true).forEach(l => addReference(l, unknownChestShopId(l)));
+    latestUnknownMarketVotes((refUnknown || []).filter(unknownInPlace), true).forEach(l => addReference(l, unknownChestShopId(l)));
     refPer.forEach(g => {
       const key = g.item + "|" + g.side;
       (referenceGroups[key] = referenceGroups[key] || { item: g.item, side: g.side, v: [] }).v.push(marketQuantile(g.rates.slice().sort((a, b) => a - b), .5));
@@ -4899,8 +5039,8 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
   refListings.forEach(l => {
     if (eligibleReference(l) && shopOk[String(l.shop_id)]) referenceRows.push({ l, sid: "s:" + l.shop_id });
   });
-  if (!scoped) (refUnknown || []).forEach(l => {
-    if (eligibleReference(l)) referenceRows.push({ l, sid: "u:" + unknownChestShopId(l) });
+  (refUnknown || []).forEach(l => {
+    if (eligibleReference(l) && unknownInPlace(l)) referenceRows.push({ l, sid: "u:" + unknownChestShopId(l) });
   });
   const references = marketReferenceData(referenceGroups, referenceRows);
   return Object.values(groups).map(g => {
