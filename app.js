@@ -1143,7 +1143,7 @@ const ITEM_IMG_ALIAS = {
   fossils: "prismarine shard",
 };
 const itemImg = name => {
-  const key = norm(name || "");
+  const key = norm(String(name || "").replace(/ \(custom\)$/, ""));
   // Also match aliases keyed with underscores (DB sometimes stores slime_ball).
   const file = ITEM_IMG_ALIAS[key] || ITEM_IMG_ALIAS[key.replace(/ /g, "_")] || key;
   const filePart = encodeURIComponent(file.replace(/ /g, "_")) + ".png";
@@ -4562,6 +4562,9 @@ function mapUnknownListingForMarket(u) {
     in_stock: u.in_stock !== false,
     timed_out: false,
     enchants: u.enchants,
+    notes: u.notes,
+    group_name: u.group_name,
+    bundle_contents: u.bundle_contents,
     x: u.x,
     y: u.y,
     z: u.z,
@@ -4590,6 +4593,228 @@ function saveMarketFilterPrefs(p) {
       includeUnknown: !excludeUnknown
     }));
   } catch (e) {}
+}
+
+
+const MARKET_CIVMC_ITEMS = new Set(["advanced cauldron repair kit", "advanced frame", "advanced mechanical component", "advanced ore smelter repair kit", "aluminium ingot", "animal husbandry repair kit", "apollo's bow", "argon gas canister", "arid trim fragment", "armour repair kit", "barren trim fragment", "basic cauldron repair kit", "basic frame", "bastion", "bastion factory repair kit", "bauxite", "bauxite (compacted)", "bio factory repair kit", "bio-component", "book copy", "broken advanced oxygen tank", "broken basic oxygen tank", "casing", "city bastion", "cold biome bundle", "compact repair kit", "concrete mixer repair kit", "copper workshop repair kit", "crate", "crude oil", "crude oil factory repair kit", "cryolite", "egg of creation", "electricity capacitor", "electricity connector", "electricity pylon", "electrode", "elite ore smelter repair kit", "empty advanced oxygen tank", "empty basic oxygen tank", "energizer", "essence", "filled advanced oxygen tank", "filled basic oxygen tank", "forest trim fragment", "gearbox", "gem factory repair kit", "generator chassis", "grill factory repair kit", "heliodor gem", "hot biome bundle", "hoverpack", "hoverpack transmitter", "humid biome bundle", "imcando pickaxe", "infused fuel", "iron forge repair kit", "lithium", "lithium ingot", "lithium pickaxe", "meteoric iron axe", "meteoric iron axe silk", "meteoric iron boots", "meteoric iron chestplate", "meteoric iron helmet", "meteoric iron ingot", "meteoric iron leggings", "meteoric iron nugget", "meteoric iron pickaxe", "meteoric iron pickaxe silk", "meteoric iron sword", "meteoric iron sword knockback", "mining bundle", "mob bundle", "mob repellator", "nether bundle", "ore smelter repair kit", "oxygen bastion", "oxygen filters", "oxygen rebreather", "oxygen suit", "pamphlet", "plains trim fragment", "printer factory repair kit", "printing plate", "purified aluminium", "radar", "rail cleaner", "rail factory repair kit", "redstone factory repair kit", "refractor", "relic trim fragment", "research note", "research station repair kit", "rocket fuel", "rough heliodor gem", "salt", "salt (compacted)", "secure note", "small oxygen bladder", "space bundle", "space chemistry factory repair kit", "space factory repair kit", "space kelp (compacted)", "temperate biome bundle", "tricky trim fragment", "wayfinder armor trim", "wind essence"]);
+const MARKET_STANDARD_ALIASES = ["block of coal", "block of copper", "block of emerald", "block of gold", "block of iron", "block of raw iron", "book and quill", "ender chest", "leather cap", "leather pants", "leather tunic", "raw salmon", "redstone comparator", "redstone dust", "vines"];
+let marketStandardCache = null;
+function marketStandardItems() {
+  if (marketStandardCache) return marketStandardCache;
+  if (typeof ITEMS === "undefined" || !Array.isArray(ITEMS)) return null;
+  marketStandardCache = new Set(ITEMS.filter(i => !MARKET_CIVMC_ITEMS.has(i)).concat(MARKET_STANDARD_ALIASES));
+  return marketStandardCache;
+}
+
+function marketItemVariant(item, other, notes, group, bundle) {
+  if (item == null) return item;
+  const base = String(item).trim().toLowerCase();
+  const o = String(other || "").trim().toLowerCase();
+  const g = String(group || "").trim().toLowerCase();
+  const hasBundle = Array.isArray(bundle) && bundle.length > 0;
+  const raw = String(notes || "");
+  if (!raw.trim() && !g && !hasBundle && base !== "written book") return item;
+  let n = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  if (base === "chest" && n === "crate") return "crate";
+  if ((base === "eye of ender" || base === "ender eye") && (n === "essence" || n === "player essence")) return "essence";
+  const standard = marketStandardItems();
+  const isStandard = x => standard ? standard.has(x) : (!MARKET_CIVMC_ITEMS.has(x) && !/[\"“”]/.test(x));
+  if (!isStandard(base)) return item;
+  const custom = item + " (custom)";
+  if (base === "written book" || hasBundle) return custom;
+
+  n = raw.toLowerCase().split(/[;\n\r]+/).map(p => p.trim().replace(/\s+/g, " ")).filter(p =>
+    p && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p)
+    && p !== "activity reward used to fuel pearls"
+    && !/^group:/.test(p)
+    && !/^(condition:\s*)?(un)?damaged\.?$/.test(p)
+    && !/^repair level [0-9]+( or less)?\.?$/.test(p)
+  ).join("; ");
+
+  const otherStandard = o === "diamond" || isStandard(o);
+  if ((base === "map" || base === "filled map") && n && !/^(empty|plain|normal|blank|vanilla)( map)?\.?$/.test(n)) return custom;
+  if (otherStandard || !o) {
+    if (/\bcopy protected by\b/.test(n)) return custom;
+    if (n.includes("this world is unforgiving") && n.includes("be sure to get a good night")) return custom;
+    if (/§[tuvwypq]/.test(n)) return custom;
+  }
+  if (n.includes("gift from the admins")) {
+    if (base === "cookie" || o === "diamond" || !o) return custom;
+    if (otherStandard && o !== "cookie") return custom;
+  }
+  const nn = n.replace(/\b(not|no|non)[ -]+(a )?(custom|renamed|token|tokens)\b/g, "");
+  if (/\b(custom|renamed|nickname|nicknamed|token|tokens|voucher|vouchers|coupon|coupons|ticket|tickets|wordbank|map art|limited edition|redeem|redeemable|scavenger)\b/.test(nn)) {
+    if (!(o !== "diamond" && /(token|ticket|voucher|coupon)/.test(o) && !/\b(custom|renamed)\b/.test(nn)) && (otherStandard || !o || /\b(custom|renamed|nickname|nicknamed)\b/.test(nn))) {
+      return custom;
+    }
+  }
+  const named = n.match(/^(.+?)\.\s*(?:condition:\s*)?(?:un)?damaged\b/);
+  if (named && !["", "condition", "new", "brand new", "used", "fully repaired", "repaired"].includes(named[1].trim())) return custom;
+  if (/^(custom name|item name|name|title|book title)\s*[:=]\s*\S/.test(n)) return custom;
+  if (["book", "book and quill", "writable book"].includes(base) && /\b(author|written by|signed by|original|copy of)\b/.test(n)) return custom;
+  if (base.endsWith("shulker box") && /\b(filled|contains|contents|packed|loaded)\b/.test(n) && !/\bempty\b/.test(n)) return custom;
+  if (/\b(custom|tokens?|vouchers?|tickets?|map art)\b/.test(g)) return custom;
+  return item;
+}
+
+function marketListingItem(l, side) {
+  if (!l) return "";
+  return side === "sell"
+    ? marketItemVariant(l.sell_item, l.want_item, l.notes, l.group_name, l.bundle_contents)
+    : marketItemVariant(l.want_item, l.sell_item, l.notes, l.group_name, l.bundle_contents);
+}
+function marketListingMatches(l, item) {
+  return !!l && (marketListingItem(l, "sell") === item || marketListingItem(l, "buy") === item);
+}
+function marketBaseItem(item) {
+  return String(item || "").replace(/ \(custom\)$/, "");
+}
+
+function marketPriceClusters(values) {
+  const v = (values || []).slice().sort((a, b) => a - b);
+  const out = [];
+  v.forEach(x => {
+    if (!out.length || x / out[out.length - 1][out[out.length - 1].length - 1] >= 4) out.push([x]);
+    else out[out.length - 1].push(x);
+  });
+  return out;
+}
+function marketClusterCenter(values) {
+  const cs = marketPriceClusters(values);
+  if (!cs.length) return null;
+  let best = cs[0];
+  cs.forEach(c => { if (c.length > best.length) best = c; });
+  return marketQuantile(best, 0.5);
+}
+function marketItemFamily(item) {
+  const s = String(item || "");
+  if (["egg", "brown egg", "blue egg"].includes(s)) return "* egg";
+  if (["big dripleaf", "small dripleaf"].includes(s)) return "* dripleaf";
+  let m = s.match(/^(light blue|light gray|white|orange|magenta|yellow|lime|pink|gray|cyan|purple|blue|brown|green|red|black) (wool|concrete|concrete powder|terracotta|carpet|stained glass|stained glass pane|candle|bed|banner|dye|glazed terracotta|shulker box)$/);
+  if (m) return "* " + m[2];
+  m = s.match(/^(pale oak|dark oak|oak|spruce|birch|jungle|acacia|mangrove|cherry|bamboo) (log|wood|planks|leaves|sapling|slab|stairs|fence|door|button|pressure plate)$/);
+  return m ? "* " + m[2] : null;
+}
+
+const MARKET_CRAFT_REFERENCES = {"paper": [["sugar cane", 1.0]], "sugar": [["sugar cane", 1.0]], "book": [["sugar cane", 3.0]], "stick": [["oak log", 0.125], ["spruce log", 0.125], ["birch log", 0.125], ["jungle log", 0.125], ["acacia log", 0.125], ["dark oak log", 0.125]]};
+
+function marketFilterRates(side, values, sources) {
+  const v = (values || []).filter(x => x > 0 && isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return [];
+  sources = sources || {};
+  const other = sources.other || [], barter = sources.barter || [];
+  const family = sources.family || [], craft = sources.craft || [];
+  if (v.length === 1) {
+    const direct = [other, barter, craft].filter(a => a.length);
+    const count = direct.reduce((sum, a) => sum + a.length, 0);
+    if (count >= 2 && direct.every(a => v[0] / marketClusterCenter(a) >= 32)) return [];
+    return v;
+  }
+  const cs = marketPriceClusters(v);
+  if (cs.length === 1) return marketKeptRates(v);
+  if (v[v.length - 1] / v[0] < 8) {
+    const existing = marketKeptRates(v);
+    if (existing.length >= v.length / 2) return existing;
+  }
+  const scores = cs.map(c => c.length);
+  const refs = [
+    [other, other.length >= 2 ? 2 : 1, true],
+    [barter, barter.length >= 2 ? 1.5 : .75, false],
+    [family, .75, false],
+    [craft, 2, false]
+  ];
+  refs.forEach(([arr, weight, opposite]) => {
+    if (!arr.length) return;
+    cs.forEach((c, k) => {
+      let hits = 0;
+      const cm = marketQuantile(c, .5);
+      arr.forEach(ref => {
+        let nearest = 0, bestD = Infinity;
+        cs.forEach((cc, j) => {
+          const lo = cc[0], hi = cc[cc.length - 1];
+          const d = lo <= ref && ref <= hi ? 0 : Math.min(Math.abs(Math.log(ref / lo)), Math.abs(Math.log(ref / hi)));
+          if (d < bestD) { bestD = d; nearest = j; }
+        });
+        if (nearest !== k || bestD > Math.log(4)) return;
+        if (opposite && side === "buy" && cm > ref * 3) return;
+        if (opposite && side === "sell" && cm < ref / 4) return;
+        hits++;
+      });
+      scores[k] += weight * hits / arr.length;
+    });
+  });
+  let best = 0, largest = 0;
+  for (let k = 1; k < cs.length; k++) {
+    if (scores[k] > scores[best] + 1e-9 ||
+        (Math.abs(scores[k] - scores[best]) <= 1e-9 && cs[k].length > cs[best].length)) best = k;
+    if (cs[k].length > cs[largest].length) largest = k;
+  }
+  if (cs[largest].length > v.length / 2 && cs[largest].length >= 3 && best !== largest) {
+    if (cs[largest].length >= 2 * cs[best].length || scores[best] < scores[largest] + 1) best = largest;
+  }
+  const chosen = cs[best];
+  if (chosen.length >= 3 && chosen[chosen.length - 1] / chosen[0] > 4) return marketKeptRates(chosen);
+  return chosen;
+}
+
+function marketReferenceData(groups, rows) {
+  const combined = new Map();
+  Object.values(groups).forEach(g => {
+    if (!combined.has(g.item)) combined.set(g.item, []);
+    combined.get(g.item).push(...g.v);
+  });
+  const prices = new Map();
+  ["iron ingot", "emerald", "essence", "gold ingot"].forEach(item => {
+    if (combined.has(item)) prices.set(item, marketClusterCenter(combined.get(item)));
+  });
+  prices.set("diamond block", 9);
+
+  const barter = new Map(), seen = new Set();
+  (rows || []).forEach(entry => {
+    const l = entry.l;
+    if (!l || CURRENCY[l.sell_item] != null || CURRENCY[l.want_item] != null || l.sell_item === l.want_item) return;
+    const sq = rawCount(l.sell_amount, l.sell_unit), wq = rawCount(l.want_amount, l.want_unit);
+    if (!(sq > 0) || !(wq > 0)) return;
+    for (const side of ["sell", "buy"]) {
+      const other = side === "sell" ? l.want_item : l.sell_item;
+      if (!prices.has(other)) continue;
+      const rate = (side === "sell" ? wq / sq : sq / wq) * prices.get(other);
+      if (!(rate > 0) || !isFinite(rate)) continue;
+      const item = marketListingItem(l, side);
+      const key = JSON.stringify([entry.sid, item, other, rate]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!barter.has(item)) barter.set(item, []);
+      barter.get(item).push(rate);
+    }
+  });
+
+  const families = new Map();
+  combined.forEach((vals, item) => {
+    const f = marketItemFamily(item);
+    if (!f) return;
+    const cs = marketPriceClusters(vals);
+    const max = Math.max(...cs.map(c => c.length));
+    if (cs.length > 1 && !(max >= 2 && cs.filter(c => c.length === max).length === 1)) return;
+    if (!families.has(f)) families.set(f, []);
+    families.get(f).push({ item, price: marketClusterCenter(vals) });
+  });
+
+  return (item, side) => {
+    const opposite = Object.values(groups).find(g => g.item === item && g.side !== side);
+    const f = marketItemFamily(item);
+    const craft = [];
+    (MARKET_CRAFT_REFERENCES[item] || []).forEach(([src, factor]) => {
+      const vals = combined.get(src);
+      if (vals && vals.length >= 2) craft.push(marketClusterCenter(vals) * factor);
+    });
+    return {
+      other: opposite ? opposite.v : [],
+      barter: barter.get(item) || [],
+      family: f ? (families.get(f) || []).filter(x => x.item !== item).map(x => x.price) : [],
+      craft
+    };
+  };
 }
 
 /** Client-side market_now(). Default skips enchanted listings; pass { unenchantedOnly: false } when the caller already filtered by enchant mode. */
@@ -4624,8 +4849,8 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
     if (unenchantedOnly && String(l.enchants || "").trim()) continue;
     const sellRate = marketTradeRate(l, "sell");
     const buyRate = marketTradeRate(l, "buy");
-    if (sellRate != null) push(l.sell_item, "sell", l.shop_id, sellRate);
-    if (buyRate != null) push(l.want_item, "buy", l.shop_id, buyRate);
+    if (sellRate != null) push(marketListingItem(l, "sell"), "sell", l.shop_id, sellRate);
+    if (buyRate != null) push(marketListingItem(l, "buy"), "buy", l.shop_id, buyRate);
   }
   const scoped = !!(city || nation);
   if (!scoped && unknownRows.length) {
@@ -4633,8 +4858,8 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
       const sid = unknownChestShopId(l);
       const sellRate = marketTradeRate(l, "sell");
       const buyRate = marketTradeRate(l, "buy");
-      if (sellRate != null) push(l.sell_item, "sell", sid, sellRate);
-      if (buyRate != null) push(l.want_item, "buy", sid, buyRate);
+      if (sellRate != null) push(marketListingItem(l, "sell"), "sell", sid, sellRate);
+      if (buyRate != null) push(marketListingItem(l, "buy"), "buy", sid, buyRate);
     }
   }
   const groups = {};
@@ -4643,15 +4868,51 @@ function computeMarketNow(listings, shops, profiles, placeFilter, opts) {
     const key = g.item + "|" + g.side;
     (groups[key] = groups[key] || { item: g.item, side: g.side, v: [] }).v.push(marketQuantile(r, 0.5));
   });
+  const refListings = opts && opts.referenceListings ? opts.referenceListings : (listings || []);
+  const refUnknown = opts && opts.referenceUnknown ? opts.referenceUnknown : unknownRows;
+  let referenceGroups = groups;
+  if (opts && (opts.referenceListings || opts.referenceUnknown)) {
+    referenceGroups = {};
+    const refPer = new Map();
+    const addReference = (l, sid) => {
+      if (!l || !l.in_stock || l.timed_out || isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return;
+      if (String(l.enchants || "").trim()) return;
+      for (const side of ["sell", "buy"]) {
+        const rate = marketTradeRate(l, side);
+        if (rate == null) continue;
+        const item = marketListingItem(l, side);
+        const key = JSON.stringify([item, side, sid]);
+        if (!refPer.has(key)) refPer.set(key, { item, side, rates: [] });
+        refPer.get(key).rates.push(rate);
+      }
+    };
+    refListings.forEach(l => { if (l && shopOk[String(l.shop_id)]) addReference(l, l.shop_id); });
+    if (!scoped) latestUnknownMarketVotes(refUnknown, true).forEach(l => addReference(l, unknownChestShopId(l)));
+    refPer.forEach(g => {
+      const key = g.item + "|" + g.side;
+      (referenceGroups[key] = referenceGroups[key] || { item: g.item, side: g.side, v: [] }).v.push(marketQuantile(g.rates.slice().sort((a, b) => a - b), .5));
+    });
+  }
+  const referenceRows = [];
+  const eligibleReference = l => l && l.in_stock && !l.timed_out
+    && !isBundleItem(l.sell_item) && !isBundleItem(l.want_item) && !String(l.enchants || "").trim();
+  refListings.forEach(l => {
+    if (eligibleReference(l) && shopOk[String(l.shop_id)]) referenceRows.push({ l, sid: "s:" + l.shop_id });
+  });
+  if (!scoped) (refUnknown || []).forEach(l => {
+    if (eligibleReference(l)) referenceRows.push({ l, sid: "u:" + unknownChestShopId(l) });
+  });
+  const references = marketReferenceData(referenceGroups, referenceRows);
   return Object.values(groups).map(g => {
     const v = g.v.slice().sort((a, b) => a - b);
-    const kept = marketKeptRates(v);
+    const kept = marketFilterRates(g.side, v, references(g.item, g.side));
+    if (!kept.length) return null;
     return {
       item: g.item, side: g.side,
       median: marketQuantile(kept, 0.5), low: kept[0], high: kept[kept.length - 1],
       n: kept.length, outliers: v.length - kept.length
     };
-  });
+  }).filter(Boolean);
 }
 
 function marketTradeRate(l, side) {
@@ -4690,7 +4951,7 @@ function latestUnknownMarketVotes(rows, unenchantedOnly) {
     if (unenchantedOnly && String(l.enchants || "").trim()) continue;
     const side = marketTradeRate(l, "sell") != null ? "sell" : (marketTradeRate(l, "buy") != null ? "buy" : "");
     if (!side) continue;
-    const item = side === "sell" ? l.sell_item : l.want_item;
+    const item = marketListingItem(l, side);
     const key = unknownChestShopId(l) + "|" + item + "|" + side;
     const prev = best.get(key);
     if (!prev || unknownVoteNewer(l, prev)) best.set(key, l);
