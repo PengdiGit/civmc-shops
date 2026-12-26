@@ -47,7 +47,10 @@
   }
   function contextHtml(m) {
     let html = "";
-    if (m.buy_order) html += `<a class="chat-context-link" href="${esc(pageHref("buy-orders", { id: m.buy_order.id }))}">Buy order: ${esc(m.buy_order.title)}</a>`;
+    if (m.buy_order) {
+      const label = m.buy_order.offer_kind === "counter" ? "Counteroffer from buy order" : m.buy_order.offer_kind === "offer" ? "Offer from buy order" : "Buy order";
+      html += `<a class="chat-context-link" href="${esc(pageHref("buy-orders", { id: m.buy_order.id }))}">${label}: ${esc(m.buy_order.title)}</a>`;
+    }
     if (m.shop) html += `<a class="chat-context-link" href="${esc(shopPath(m.shop))}">Shop: ${esc(stripCodes(m.shop.name || ""))}</a>`;
     return html;
   }

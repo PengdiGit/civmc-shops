@@ -409,6 +409,7 @@
       <div class="bo-top"><h3>${buyer || !participant ? "Seller: " + person(o.seller_id) : "Your offer"} ${tag(o.status)}</h3><span class="bo-price">${esc(dia(o.price))}</span></div>
       <div style="margin-top:10px">${offerItems(o)}</div>
       ${o.message ? `<p class="bo-text">${esc(o.message)}</p>` : ""}
+      ${o.message_in_chat && participant ? `<p class="meta">Private message sent. <a href="${esc(pageHref("messages", { to: other }))}">Open conversation</a></p>` : ""}
       <p class="meta">${esc(pay(o.payment_method))}${note ? " · " + esc(note) : ""}</p>
       ${o.status === "accepted" && o.cancel_requested_by ? `<p class="meta">${person(o.cancel_requested_by)} requested cancellation.</p>` : ""}
       ${contact}
@@ -416,7 +417,7 @@
       ${o.status === "pending" && participant && b.status === "open" && canWrite() ? `<details style="margin-top:10px"><summary>Propose a different price</summary>
         <form class="bo-offer-form" data-form="counter" data-offer="${esc(o.id)}" data-revision="${o.revision}">
           <div class="bo-field"><label>Total price in diamonds<input type="number" name="price" min="0.01" max="1000000" step="0.01" required value="${esc(o.price)}"></label></div>
-          <div class="bo-field"><label>Message (optional)<input type="text" name="message" maxlength="500"></label></div>
+          <div class="bo-field"><label>Message (optional)<input type="text" name="message" maxlength="500"></label>${messageContacts.has(other) ? '<div class="meta">This will be sent as a private message linked to this buy order.</div>' : ''}</div>
           <div><button type="submit" class="small">Send counteroffer</button></div>
         </form></details>` : ""}
     </article>`;
@@ -484,7 +485,7 @@
         ${b.items.map((x, i) => remaining(b, i) > 0 ? `<div class="bo-offer-qty"><label for="bo-offer-${i}">${esc(x.item)}<span class="meta"> (${esc(num(remaining(b, i)))} needed)</span></label>
           <input id="bo-offer-${i}" data-offer-index="${i}" type="number" min="0" max="${remaining(b, i)}" step="1" required value="${initial[i]}" ${b.allow_partial ? "" : "readonly"}></div>` : "").join("")}
         <div class="bo-field"><label for="bo-offer-price">Total price in diamonds</label><input id="bo-offer-price" name="price" type="number" min="0.01" max="1000000" step="0.01" required value="${pendingMine ? esc(pendingMine.price) : b.price != null ? esc(b.price) : ""}"></div>
-        <div class="bo-field"><label for="bo-offer-message">Message (optional)</label><textarea id="bo-offer-message" name="message" maxlength="500" placeholder="When and where can you hand over the items?">${esc(pendingMine?.message || "")}</textarea></div>
+        <div class="bo-field"><label for="bo-offer-message">Message (optional)</label><textarea id="bo-offer-message" name="message" maxlength="500" placeholder="When and where can you hand over the items?">${esc(pendingMine?.message || "")}</textarea>${messageContacts.has(b.buyer_id) ? '<div class="meta">This will be sent as a private message to the buyer, linked to this buy order.</div>' : ''}</div>
         <div><button class="primary" type="submit">${pendingMine ? "Update offer" : "Send offer"}</button></div>
         </form></section>`;
     } else if (!me || (!canWrite() && !buyer)) sellerForm = `<section class="card bo-panel">${loginNote()}</section>`;
