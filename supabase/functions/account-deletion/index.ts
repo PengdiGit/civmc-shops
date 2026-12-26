@@ -6,6 +6,7 @@
 //   deny    : head admin — leave account, mark request denied (user may request again)
 // Deploy: supabase functions deploy account-deletion
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions, protectedTarget } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -92,7 +93,7 @@ Deno.serve(async (req) => {
   }
 
   // ---- head admin ----
-  if (!me.is_head) return json({ error: "Head admin only." }, 403);
+  if (!me.is_head && !(await grantedPermissions(admin, caller.user.id)).includes("admin_deletions")) return json({ error: "Head admin only." }, 403);
 
   if (action === "list") {
     const { data, error } = await admin
@@ -117,9 +118,10 @@ Deno.serve(async (req) => {
     if (reqRow.status !== "pending") return json({ error: "That request is no longer pending." }, 400);
     if (reqRow.user_id === me.id) return json({ error: "You can't process your own deletion request." }, 403);
 
-    const { data: target } = await admin.from("profiles").select("id, is_head, username, mc_username").eq("id", reqRow.user_id).single();
+    const { data: target } = await admin.from("profiles").select("id, is_head, is_admin, is_mod, username, mc_username").eq("id", reqRow.user_id).single();
     if (!target) return json({ error: "No such account." }, 404);
     if (target.is_head) return json({ error: "The head admin account can't be deleted here." }, 403);
+    if (!me.is_head && await protectedTarget(admin, target)) return json({ error: "Only the head admin can process deletion requests for staff accounts." }, 403);
 
     if (action === "deny") {
       const { error } = await admin.from("deletion_requests").update({

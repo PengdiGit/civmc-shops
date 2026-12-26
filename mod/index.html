@@ -123,7 +123,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 (function () {
   const ranges = [
@@ -322,7 +322,7 @@
       const session = await getSession();
       if (!session) return;
       const profile = await getProfile(session.user.id);
-      if (!profile || !profile.is_head || stillTimedOut(profile)) return;
+      if (!profile || !canPerm(profile, "mod_downloads")) return;
       document.querySelectorAll("[data-head-download]").forEach(el => { el.hidden = false; });
     } catch (e) {}
   })();

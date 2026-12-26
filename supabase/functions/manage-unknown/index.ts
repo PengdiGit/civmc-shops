@@ -3,6 +3,7 @@
 //   delete : remove one unknown listing by id
 // Deploy: supabase functions deploy manage-unknown
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions, protectedTarget } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -20,7 +21,7 @@ Deno.serve(async (req) => {
   const { data: caller } = await admin.auth.getUser(token);
   if (!caller?.user) return json({ error: "Not logged in." }, 401);
   const { data: me } = await admin.from("profiles").select("is_head, timed_out").eq("id", caller.user.id).single();
-  if (!me?.is_head || me.timed_out) return json({ error: "Head admin only." }, 403);
+  if (!me || me.timed_out || !(me.is_head || (await grantedPermissions(admin, caller.user.id)).includes("admin_unknowns"))) return json({ error: "Head admin only." }, 403);
 
   const body = await req.json().catch(() => ({}));
   const action = body?.action;

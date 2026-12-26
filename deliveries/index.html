@@ -214,7 +214,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 const msg = document.getElementById("msg");
 let me = null;
@@ -525,7 +525,7 @@ function mustUseMod() {
 /** Stage 3: pickup AND drop-off visited in game, with the mod running. */
 function canFinishNow(d) {
   if (!d) return false;
-  if (me && me.is_head && !iAmCourierOn(d) && !iAmReceiverOn(d) && d.seller_id !== me.id) return true;
+  if (me && canPerm(me, "delivery_override") && !iAmCourierOn(d) && !iAmReceiverOn(d) && d.seller_id !== me.id) return true;
   if (!(d.pickup_arrived_at && d.dropoff_arrived_at)) return false;
   if (iAmCourierOn(d) && !modOnline()) return false;
   return true;
@@ -534,19 +534,19 @@ function canClaimJob(d) {
   if (!d || d.status !== "OPEN_FOR_CLAIM" || !me) return false;
   // Never claim a job you placed / receive / sell (self-delivery is already auto-claimed).
   if (d.sender_id === me.id || d.receiver_id === me.id || d.seller_id === me.id) return false;
-  return !!(me.is_courier || me.is_head);
+  return !!(me.is_courier || canPerm(me, "delivery_override"));
 }
 function jobActionsHtml(d, opts) {
   const o = opts || {};
   let actions = "";
   if (o.board && canClaimJob(d)) {
-    if (!me.is_head && !modOnline()) {
+    if (!canPerm(me, "delivery_override") && !modOnline()) {
       actions += `<button type="button" class="primary small" disabled title="Open CivMC with the CivShops mod running to claim">Claim locked · mod offline</button>`;
     } else {
       actions += `<button type="button" class="primary small" data-act="claim" data-id="${d.id}">Claim</button>`;
     }
   }
-  const staffFinish = me.is_head && !iAmReceiverOn(d) && d.seller_id !== me.id;
+  const staffFinish = canPerm(me, "delivery_override") && !iAmReceiverOn(d) && d.seller_id !== me.id;
   if (iAmCourierOn(d) && (d.status === "CLAIMED" || d.status === "IN_TRANSIT")) {
     actions += `<button type="button" class="small" data-act="courier-cancel" data-id="${d.id}">Cancel</button>`;
   }
@@ -565,13 +565,13 @@ function jobActionsHtml(d, opts) {
       actions += `<button type="button" class="primary small" disabled title="${why}">Finish locked · ${need === "mod" ? "mod offline" : "reach " + need}</button>`;
     }
   }
-  if ((d.sender_id === me.id || d.seller_id === me.id || me.is_head) && d.status === "PENDING_DROP") {
+  if ((d.sender_id === me.id || d.seller_id === me.id || canPerm(me, "delivery_override")) && d.status === "PENDING_DROP") {
     actions += `<button type="button" class="primary small" data-act="ready" data-id="${d.id}">Mark ready at PO</button>`;
   }
   // Store deliveries are not cancellable/refundable.
   if (
     !isStoreDelivery(d) &&
-    (d.sender_id === me.id || me.is_head) &&
+    (d.sender_id === me.id || canPerm(me, "delivery_override")) &&
     (d.status === "PENDING_DROP" || d.status === "OPEN_FOR_CLAIM")
   ) {
     actions += `<button type="button" class="small" data-act="cancel" data-id="${d.id}">Cancel / refund</button>`;
@@ -621,7 +621,7 @@ function jobStageInfo(d, courierView) {
   if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
     return { label: esc(statusLabel(d.status)), deadline: null, hint: "" };
   }
-  const forCourier = courierView !== false && (iAmCourierOn(d) || (me && me.is_head && !iAmReceiverOn(d)));
+  const forCourier = courierView !== false && (iAmCourierOn(d) || (me && canPerm(me, "delivery_override") && !iAmReceiverOn(d)));
   if (!d.pickup_arrived_at) {
     const hours = Number(d.sla_hours) || 48;
     if (!forCourier) {
@@ -708,9 +708,9 @@ function paintDetail(d) {
   const courierView = iAmCourierOn(d);
   const receiverView = iAmReceiverOn(d);
   const actions = jobActionsHtml(d, { board: d.status === "OPEN_FOR_CLAIM" && canClaimJob(d) });
-  const showCourierPay = courierView || (me.is_head && !receiverView);
+  const showCourierPay = courierView || (canPerm(me, "delivery_override") && !receiverView);
   const showBilling =
-    me.is_head ||
+    canPerm(me, "delivery_override") ||
     d.sender_id === me.id ||
     d.receiver_id === me.id ||
     d.seller_id === me.id;
@@ -723,12 +723,12 @@ function paintDetail(d) {
       : (d.seller_id === me.id)
         ? { label: "Order", amt: d.total_charged }
         : { label: "Pay", amt: courierTakeHome(d) };
-  const stage = jobStageInfo(d, courierView || (me.is_head && !receiverView));
+  const stage = jobStageInfo(d, courierView || (canPerm(me, "delivery_override") && !receiverView));
   const showLive =
     showCourierPay ||
     d.sender_id === me.id ||
     d.receiver_id === me.id ||
-    me.is_head;
+    canPerm(me, "delivery_override");
   const liveCoords =
     d.last_courier_x != null
       ? `(${d.last_courier_x}, ${d.last_courier_y ?? "?"}, ${d.last_courier_z})`
@@ -742,7 +742,7 @@ function paintDetail(d) {
       <dt>Drop-off</dt><dd>${placeLine(d.dropoff_city, d.dropoff_label, d.dropoff_x, d.dropoff_y, d.dropoff_z)}</dd>
       <dt>Distance</dt><dd>${d.blocks_distance} blocks <span class="meta">(X/Z)</span></dd>`;
   return `<div class="del-detail" id="job-${d.id}" data-deadline="${esc(stage.deadline || "")}">
-    <p class="meta">Job · <code>${esc(d.id)}</code>${me && me.is_head ? ` · <a class="head-mini" href="${esc(pageHref("logs", "delivery=" + encodeURIComponent(d.id)))}">Logs</a>` : ""}${me && me.is_head && !isImpersonating() && d.courier_id && d.courier_id !== me.id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.courier_id)}">Log into courier</button>` : ""}${me && me.is_head && !isImpersonating() && d.sender_id && d.sender_id !== me.id && d.sender_id !== d.courier_id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.sender_id)}">Log into buyer</button>` : ""}</p>
+    <p class="meta">Job · <code>${esc(d.id)}</code>${me && canPerm(me, "logs") ? ` · <a class="head-mini" href="${esc(pageHref("logs", "delivery=" + encodeURIComponent(d.id)))}">Logs</a>` : ""}${me && canPerm(me, "impersonate") && !isImpersonating() && d.courier_id && d.courier_id !== me.id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.courier_id)}">Log into courier</button>` : ""}${me && canPerm(me, "impersonate") && !isImpersonating() && d.sender_id && d.sender_id !== me.id && d.sender_id !== d.courier_id ? ` · <button type="button" class="head-mini" data-act="head-login" data-id="${esc(d.sender_id)}">Log into buyer</button>` : ""}</p>
     <h2 style="margin:4px 0 0">${esc(jobTypeLabel(d))} · <span class="tag">${esc(statusLabel(d.status))}</span></h2>
     <div class="del-detail-pay" title="${payHero.label}">${payHero.label}: ${diaPay(payHero.amt)}</div>
     ${payHero.label === "Pay" ? courierPayExtraHtml(d) : ""}
@@ -838,7 +838,7 @@ async function openJobDetail(id, { push = true } = {}) {
 async function loadMine() {
   const activeEl = document.getElementById("mine-active");
   const pastEl = document.getElementById("mine-past");
-  const r = await callFn("deliveries", { action: "list", scope: "mine" });
+  const r = await callFn("deliveries", { action: "list", scope: grantedPerm(me, "delivery_override") && !me.is_head ? "admin" : "mine" });
   if (!r.ok) {
     activeEl.innerHTML = `<p class="msg err">${esc(r.message)}</p>`;
     pastEl.innerHTML = "";
@@ -1196,7 +1196,7 @@ async function load() {
       if (w.ok) line.innerHTML = `Wallet: ${diamondPayHtml(w.data.balance)}. <a href="${pageHref("wallet")}">Deposit money</a>`;
     });
   }
-  if (me.is_courier || me.is_head || me.self_delivery_enabled) {
+  if (me.is_courier || canPerm(me, "delivery_override") || me.self_delivery_enabled) {
     document.getElementById("tab-board").hidden = false;
   }
   paintModLine();

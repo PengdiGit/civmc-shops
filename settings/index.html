@@ -100,7 +100,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 const msg = document.getElementById("msg");
 const deletemsg = document.getElementById("deletemsg");
@@ -181,7 +181,7 @@ async function load() {
   const ctx = await requireLogin();
   if (!ctx) return;
   me = ctx.profile;
-  if (me.is_head && !isImpersonating()) {
+  if (canPerm(me, "impersonate") && !isImpersonating()) {
     document.getElementById("head-login-panel").hidden = false;
     document.getElementById("head-login-user").addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); document.getElementById("head-login-go").click(); }

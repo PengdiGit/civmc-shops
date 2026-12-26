@@ -963,7 +963,7 @@
   let busy = false;
 
   function allowed() {
-    return typeof me !== "undefined" && !!me?.is_head;
+    return typeof me !== "undefined" && canPerm(me, "admin_compare");
   }
 
   function message(text, kind) {
@@ -1172,7 +1172,7 @@
   async function verifiedOutput() {
     if (!generated || !allowed()) return null;
     const current = generated;
-    const r = await sb.rpc("is_head");
+    const r = await sb.rpc(me?.is_head ? "is_head" : "has_permission", me?.is_head ? undefined : { p_permission: "admin_compare" });
     if (r.error || r.data !== true) {
       clearOutput();
       message(r.error ? errorText(r.error) : "Only the head admin can use economy comparisons.", "err");
@@ -1303,7 +1303,10 @@
           loaded = false;
           for (const i of [1, 2]) $(`economy-list-${i}`).replaceChildren();
           $("economy-wrap").hidden = true;
-          if (me) me.is_head = false;
+          if (me) {
+            me.is_head = false;
+            me.custom_permissions = [];
+          }
           document.querySelector('#admin-nav [data-page="compare"]')?.remove();
         }
       });

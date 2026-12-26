@@ -7,7 +7,7 @@
 <title>Admin - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=88">
+<link rel="stylesheet" href="../style.css?v=89">
 </head>
 <body class="admin-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -338,7 +338,7 @@
             <span class="collapse-chevron" aria-hidden="true"></span>
             <span class="mod-section-head-text">
               <span class="mod-section-title">Unknown listings</span>
-              <span class="meta">Head admin only. Crowd-scanned exchanges not claimed on the site. Delete removes them until a new scan rediscovers them.</span>
+              <span class="meta">Crowd-scanned exchanges not claimed on the site. Delete removes them until a new scan rediscovers them.</span>
             </span>
           </button>
         </h2>
@@ -412,7 +412,7 @@
     <div class="mod-section-head">
       <h2>Economy reports</h2>
     </div>
-    <p class="meta">Head admin only. Collect the shop and market data for one place, or compare two places, in a prompt that asks Gemini to write a full document.</p>
+    <p class="meta">Collect the shop and market data for one place, or compare two places, in a prompt that asks Gemini to write a full document.</p>
     <form id="economy-form">
       <div class="economy-mode">
         <label for="economy-mode">Report type</label>
@@ -627,9 +627,10 @@ POST /wallets/transfer           {"from":"a","to":"b","amount":5}</pre>
 <script src="../config.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=106"></script>
-<script src="../directory-ads-admin.js?v=37"></script>
-<script src="economy-compare.js?v=5"></script>
+<script src="../app.js?v=107"></script>
+<script src="../directory-ads-admin.js?v=38"></script>
+<script src="economy-compare.js?v=6"></script>
+<script src="permissions.js?v=1"></script>
 <script>
 const msg = document.getElementById("msg");
 const usermsg = document.getElementById("usermsg");
@@ -680,14 +681,70 @@ function showHeadAdminPanels() {
   setupDeliveriesAdmin();
 }
 
+function hideAdminSection(name) {
+  const el = document.querySelector(`section[data-collapse="${name}"]`);
+  if (el) el.style.display = "none";
+}
+
+function showDelegatedPanels() {
+  const show = (id, permission) => {
+    if (!grantedPerm(me, ...permission)) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = "block";
+    el.hidden = false;
+  };
+  show("pending-wrap", ADMIN_TAB_PERMISSIONS.review);
+  show("deliveries-wrap", ["admin_deliveries"]);
+  show("sales-wrap", ["admin_sales"]);
+  show("unknowns-wrap", ["admin_unknowns"]);
+  show("money-wrap", ["admin_money"]);
+  show("api-wrap", ["admin_api"]);
+  show("analytics-wrap", ["admin_analytics"]);
+  show("economy-wrap", ["admin_compare"]);
+
+  if (!grantedPerm(me, "admin_review")) {
+    hideAdminSection("awaiting");
+    hideAdminSection("ready");
+  }
+  if (!grantedPerm(me, "admin_deletions")) hideAdminSection("deletion");
+
+  if (!me.is_admin) {
+    if (!grantedPerm(me, "admin_accounts", "admin_edit_accounts", "admin_delete_accounts", "impersonate")) hideAdminSection("accounts");
+    if (!grantedPerm(me, "admin_accounts", "admin_delete_shops", "admin_transfer_shops")) {
+      hideAdminSection("shops");
+      hideAdminSection("stale");
+    }
+    if (!grantedPerm(me, "admin_accounts", "admin_delete_shops")) hideAdminSection("listings");
+    if (!grantedPerm(me, "admin_create", "admin_create_shared")) hideAdminSection("create");
+    if (!grantedPerm(me, "admin_alias")) hideAdminSection("alias");
+
+  }
+  if (grantedPerm(me, "admin_create_shared")) {
+    const role = document.getElementById("role");
+    role.innerHTML += '<option value="business">Business</option><option value="nation">Nation</option>';
+    if (!me.is_admin && !grantedPerm(me, "admin_create")) role.querySelector('option[value="user"]').remove();
+    syncCreateRole();
+    role.addEventListener("change", syncCreateRole);
+    if (typeof bindPlaceFieldsIn === "function") bindPlaceFieldsIn(document.getElementById("form"));
+  }
+  const seed = document.getElementById("del-seed");
+  if (seed && !grantedPerm(me, "delivery_seed")) seed.style.display = "none";
+
+  if (grantedPerm(me, "admin_sales")) setupSalesUi();
+  if (grantedPerm(me, "admin_deliveries")) setupDeliveriesAdmin();
+}
+
 async function load() {
-  const ctx = await requireLogin("admin");
+  const ctx = await requireLogin("admin-any");
   if (!ctx) return;
   me = ctx.profile;
   const head = await resolveIsHead(me);
   if (head) {
     me.is_head = true;
     showHeadAdminPanels();
+  } else {
+    showDelegatedPanels();
   }
   updateAdsDebugNote(me, head);
   setupAdminPages();
@@ -805,9 +862,12 @@ function accountById(id) {
 }
 
 function canEditAccount(u) {
-  if (!me || !me.is_admin || !u) return false;
+  if (!me || !u) return false;
+  const delegated = grantedPerm(me, "admin_edit_accounts");
+  if (!me.is_admin && !delegated) return false;
   if (u.is_head && u.id !== me.id) return false;
   if (u.is_admin && !me.is_head && u.id !== me.id) return false;
+  if (!me.is_admin && !me.is_head && u.is_mod && u.id !== me.id) return false;
   return true;
 }
 
@@ -834,15 +894,23 @@ function statusBadge(a) {
 }
 
 function impersonateBtn(u) {
-  if (!me.is_head || u.is_head || u.id === me.id || u.timed_out) return "";
+  if (!canPerm(me, "impersonate") || u.is_head || u.id === me.id || u.timed_out) return "";
+  if (!me.is_head && (u.is_admin || u.is_mod)) return "";
   return `<button type="button" class="head-mini btn-impersonate" data-act="impersonate" data-id="${u.id}" title="Browse the site as this user">Log into user</button>`;
 }
 
 function roleButtons(u) {
+  if (!me.is_head && !u.is_head) {
+    let out = impersonateBtn(u);
+    if (grantedPerm(me, "admin_delete_accounts") && u.id !== me.id && !u.is_admin && !u.is_mod) {
+      out += iconBtn("trash", { danger: true, cls: "btn-report", title: "Delete account", attrs: `data-act="delete-account" data-id="${u.id}"` });
+    }
+    return out;
+  }
   if (!me.is_head || u.is_head) return impersonateBtn(u);
   const b = (act, text, cls) => `<button class="small ${cls}" data-act="${act}" data-id="${u.id}">${text}</button>`;
   const del = iconBtn("trash", { danger: true, cls: "btn-report", title: "Delete account", attrs: `data-act="delete-account" data-id="${u.id}"` });
-  const imp = impersonateBtn(u);
+  const imp = permissionsButton(u) + impersonateBtn(u);
   if (u.is_business || u.is_nation) return imp + del;
   if (u.is_admin) return b("remove_admin", "Remove admin", "btn-role-admin") + imp + b("make_mod", "Make mod", "btn-role-mod") + del;
   if (u.is_mod) return b("make_admin", "Make admin", "btn-role-admin") + imp + b("remove_mod", "Remove mod", "btn-role-mod") + del;
@@ -866,7 +934,7 @@ function paintLists() {
       .filter(u => hit(userName(u), u.mc_username, u.discord_username, u.login_username, u.place_city, u.place_nation))
       .map(u => `<div class="listing">${accountOpen(u, `${roleBadge(u)}
         ${u.verified_at ? '<span class="tag ok">verified</span>' : '<span class="tag warn">unverified</span>'}
-        ${u.timed_out ? '<span class="tag bad">timed out</span>' : ""}`)}</div>`).join("") || '<p class="meta">None.</p>';
+        ${u.timed_out ? '<span class="tag bad">timed out</span>' : ""}`)}<div class="acct-actions">${roleButtons(u)}</div></div>`).join("") || '<p class="meta">None.</p>';
   }
 
   document.getElementById("shops").innerHTML = shopRows
@@ -876,8 +944,8 @@ function paintLists() {
         <div><a href="${shopPath(s)}" style="color:inherit">${esc(s.name)}</a>
           <span class="meta">\u00b7 ${esc(s.profiles ? userName(s.profiles) : "?")} \u00b7 ${placeHtml(s) || "no place"} \u00b7 ${(s.listings || []).length} listings</span></div>
         <div class="inline-actions">
-          ${me.is_head ? `<button class="small" data-act="transfer" data-id="${s.id}" title="Reassign this shop to another account">Transfer</button>` : ""}
-          ${iconBtn("trash", { danger: true, cls: "btn-report", title: "Delete shop", attrs: 'data-act="del"' })}
+          ${canPerm(me, "admin_transfer_shops") ? `<button class="small" data-act="transfer" data-id="${s.id}" title="Reassign this shop to another account">Transfer</button>` : ""}
+          ${me.is_admin || me.is_head || grantedPerm(me, "admin_delete_shops") ? iconBtn("trash", { danger: true, cls: "btn-report", title: "Delete shop", attrs: 'data-act="del"' }) : ""}
         </div>
       </div>`).join("") || '<p class="meta">No shops yet.</p>';
 
@@ -887,6 +955,7 @@ function paintLists() {
       <div>${itemText(l.want_amount, l.want_item, l.want_unit)} <span class="arrow">&rarr;</span> ${itemText(l.sell_amount, l.sell_item, l.sell_unit)}
         <span class="meta">\u00b7 <a href="${l.shops ? shopPath(l.shops, { listing: l.id }) : pageHref("shops", { id: l.shop_id, listing: l.id })}">${esc(l.shops ? l.shops.name : "?")}</a></span>
         ${l.timed_out ? '<span class="tag bad">timed out</span>' : ""}</div>
+      ${grantedPerm(me, "admin_delete_shops") && !me.is_head ? `<div class="inline-actions">${iconBtn("trash", { danger: true, cls: "btn-report", title: "Delete listing", attrs: `data-act="del-listing" data-id="${l.id}"` })}</div>` : ""}
     </div>`).join("") || '<p class="meta">None.</p>';
 
   paintUnknowns(hit);
@@ -897,7 +966,7 @@ function paintScanPlayers(hitFn) {
   const body = document.getElementById("scan-players-body");
   const summary = document.getElementById("scan-players-summary");
   const msgEl = document.getElementById("scan-players-msg");
-  if (!body || !me || !me.is_head) return;
+  if (!body || !me || !canPerm(me, "admin_analytics")) return;
   const hit = hitFn || (() => true);
   const rows = scanPlayerRows.filter(r => hit(r.player));
   if (summary) {
@@ -921,7 +990,7 @@ function paintScanPlayers(hitFn) {
 
 async function loadScanPlayers() {
   const msgEl = document.getElementById("scan-players-msg");
-  if (!me || !me.is_head) {
+  if (!me || !canPerm(me, "admin_analytics")) {
     scanPlayerRows = [];
     scanPlayerTotal = 0;
     return;
@@ -944,7 +1013,7 @@ async function loadScanPlayers() {
 
 function paintUnknowns(hitFn) {
   const box = document.getElementById("unknowns");
-  if (!box || !me || !me.is_head) return;
+  if (!box || !me || !canPerm(me, "admin_unknowns")) return;
   const hit = hitFn || (() => true);
   const rows = unknownRows.filter(u => hit(
     u.sell_item, u.want_item, u.last_player, u.notes, u.enchants,
@@ -980,7 +1049,7 @@ function paintUnknowns(hitFn) {
 function paintDeletionRequests() {
   const box = document.getElementById("deletion-requests");
   const deletionmsg = document.getElementById("deletionmsg");
-  if (!box || !me || !me.is_head) return;
+  if (!box || !me || !canPerm(me, "admin_deletions")) return;
   if (!deletionRows.length) {
     box.innerHTML = '<p class="meta">No pending deletion requests.</p>';
     return;
@@ -1005,12 +1074,18 @@ function paintDeletionRequests() {
 }
 
 async function render() {
-  if (me.is_head) {
+  await loadAccountPermissions();
+  if (canPerm(me, "admin_review", "admin_deletions", "admin_unknowns")) {
+    const skip = data => Promise.resolve({ ok: true, data });
     const [r, unk, del] = await Promise.all([
-      callFn("review-signup", { action: "list" }),
-      callFn("manage-unknown", { action: "list" }),
-      callFn("account-deletion", { action: "list" })
+      canPerm(me, "admin_review") ? callFn("review-signup", { action: "list" }) : skip({ accounts: [], awaiting_links: [], ready_for_review: [] }),
+      canPerm(me, "admin_unknowns") ? callFn("manage-unknown", { action: "list" }) : skip({ unknowns: [] }),
+      canPerm(me, "admin_deletions") ? callFn("account-deletion", { action: "list" }) : skip({ requests: [] })
     ]);
+    if (!me.is_head) {
+      const { data: users } = await sb.from("profiles").select("*").order("username");
+      viewUsers = users || [];
+    }
     if (!r.ok) { setMsg(usermsg, r.message, "err"); }
     else {
       accounts = r.data.accounts;
@@ -1066,7 +1141,8 @@ async function render() {
     unknownRows = [];
   }
 
-  const [{ data: shops }, { data: listings }] = await Promise.all([
+  const needShops = me.is_head || me.is_admin || grantedPerm(me, ...ADMIN_TAB_PERMISSIONS.accounts);
+  const [{ data: shops }, { data: listings }] = !needShops ? [{ data: [] }, { data: [] }] : await Promise.all([
     sb.from("shops").select("id, owner_id, name, city, nation, profiles!shops_owner_id_fkey(username, mc_username), listings(id, updated_at, in_stock, timed_out)").order("created_at", { ascending: false }),
     sb.from("listings").select("*, shops(name)").order("id")
   ]);
@@ -1133,6 +1209,7 @@ function openAccountEditor(id) {
       <input id="edit-pw" type="text" maxlength="72" autocomplete="new-password"${lock} placeholder="${editable ? "Leave blank to keep the current password" : "Can't be shown"}" value="">
       <div class="msg" id="acct-edit-msg"></div>
       <div class="ui-modal-actions row">
+        ${permissionsButton(a)}
         <button type="button" class="small" data-ui-cancel>${editable ? "Cancel" : "Close"}</button>
         ${editable ? '<button type="submit" class="primary small" data-ui-save>Save</button>' : ""}
       </div>
@@ -1251,7 +1328,7 @@ document.querySelector("main").addEventListener("click", async e => {
   let r;
 
   if (act === "del-unknown") {
-    if (!me.is_head) { setMsg(document.getElementById("unknownmsg"), "Only the head admin can delete unknown listings.", "err"); return; }
+    if (!canPerm(me, "admin_unknowns")) { setMsg(document.getElementById("unknownmsg"), "You don't have permission to delete unknown listings.", "err"); return; }
     const id = btn.dataset.id || btn.closest("[data-unknown-id]")?.dataset.unknownId;
     const row = unknownRows.find(u => String(u.id) === String(id));
     const label = row
@@ -1271,7 +1348,7 @@ document.querySelector("main").addEventListener("click", async e => {
   }
 
   if (act === "transfer") {
-    if (!me.is_head) { setMsg(msg, "Only the head admin can transfer shops.", "err"); return; }
+    if (!canPerm(me, "admin_transfer_shops")) { setMsg(msg, "You don't have permission to transfer shops.", "err"); return; }
     const shopId = btn.dataset.id || btn.closest("[data-id]")?.dataset.id;
     const shop = shopRows.find(s => String(s.id) === String(shopId));
     if (!shop) return;
@@ -1319,8 +1396,15 @@ document.querySelector("main").addEventListener("click", async e => {
     render();
     return;
   }
+  if (act === "del-listing") {
+    if (!await confirmModal({ title: "Delete listing", body: "Delete this listing? This can't be undone.", confirmLabel: "Delete listing", danger: true })) return;
+    const { error } = await sb.from("listings").delete().eq("id", btn.dataset.id);
+    if (error) { setMsg(usermsg, error.message, "err"); return; }
+    render();
+    return;
+  }
   if (act === "impersonate") {
-    const a = accounts.find(x => x.id === btn.dataset.id);
+    const a = accountById(btn.dataset.id);
     const name = a ? userName(a) : "this user";
     setMsg(usermsg, "Switching to " + name + "...");
     r = await logIntoUser(btn.dataset.id);
@@ -1354,7 +1438,7 @@ document.querySelector("main").addEventListener("click", async e => {
     return;
   }
   if (act === "delete-account") {
-    const a = accounts.find(x => x.id === btn.dataset.id);
+    const a = accountById(btn.dataset.id);
     if (!await confirmModal({
       title: "Delete account",
       body: "Delete " + (a ? userName(a) : "this account") + " and EVERYTHING they made (shops, listings, comments, reviews)? This can't be undone.",
@@ -1607,7 +1691,8 @@ function adminPageAvailable(id) {
   const el = adminPageEl(id);
   if (!el) return false;
   if (el.style.display === "none") return false;
-  if ((id === "money" || id === "analytics" || id === "api" || id === "compare") && !me?.is_head) return false;
+  if (me && !me.is_head && !me.is_admin && !grantedPerm(me, ...(ADMIN_TAB_PERMISSIONS[id] || []))) return false;
+  if ((id === "money" || id === "analytics" || id === "api" || id === "compare") && !canPerm(me, "admin_" + id)) return false;
   return true;
 }
 
@@ -1661,7 +1746,7 @@ function moneyAmt(n) {
 
 async function loadMoneyPage() {
   const msgEl = document.getElementById("moneymsg");
-  if (!me?.is_head) return;
+  if (!canPerm(me, "admin_money")) return;
   setMsg(msgEl, "Loading money…");
   const r = await callFn("deliveries", { action: "admin_money" });
   if (!r.ok) { setMsg(msgEl, r.message, "err"); return; }
@@ -1861,7 +1946,7 @@ function paintAnalyticsGraph() {
 }
 async function loadAnalyticsPage(quiet) {
   const msgEl = document.getElementById("analyticsmsg");
-  if (!me?.is_head) return;
+  if (!canPerm(me, "admin_analytics")) return;
   if (!quiet) setMsg(msgEl, "Loading analytics…");
   const { data, error } = await sb.rpc("admin_analytics");
   if (error) { setMsg(msgEl, error.message || "Could not load analytics.", "err"); return; }
@@ -1950,7 +2035,7 @@ async function loadApiPage() {
   const body = document.getElementById("api-keys");
   const base = document.getElementById("api-base");
   if (base && typeof SUPABASE_URL !== "undefined") base.textContent = SUPABASE_URL + "/functions/v1/civshops-api";
-  if (!me?.is_head || !body) return;
+  if (!canPerm(me, "admin_api") || !body) return;
   const r = await callFn("civshops-api", { action: "keys_list" });
   if (!r.ok) { setMsg(msgEl, r.message, "err"); return; }
   const keys = r.data.keys || [];

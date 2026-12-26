@@ -21,6 +21,7 @@ function profileIdentity(p) {
 function canEditDirectoryAds(p, head) {
   if (head) return true;
   if (p && (p.is_admin || p.is_head)) return true;
+  if (typeof grantedPerm === "function" && grantedPerm(p, "ads")) return true;
   const id = profileIdentity(p);
   const blob = [id.username, id.login, id.mc, id.display, id.email, p && p.discord_username]
     .filter(Boolean)
@@ -613,7 +614,7 @@ async function bootDirectoryAdsPage() {
     return;
   }
   const note = document.getElementById("ads-access-note");
-  if (note && !head && !profileIsHead(me)) {
+  if (note && !head && !profileIsHead(me) && !grantedPerm(me, "ads")) {
     note.textContent = "Saving may require head admin in the database; the editor is always available here.";
   }
   setupDirectoryAdsUi();
