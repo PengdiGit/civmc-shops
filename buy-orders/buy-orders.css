@@ -71,3 +71,10 @@
  .bo-entry.bo-reply { margin-left:12px; }
  .bo-top { flex-wrap:wrap; }
 }
+.bo-receive-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.bo-receive-options .bo-payment { align-items:center; }
+.bo-receive-panel { display:grid; gap:12px; margin-top:14px; min-width:0; }
+.bo-coords { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+@media(max-width:520px) {
+ .bo-receive-options { grid-template-columns:minmax(0,1fr); gap:8px; }
+}

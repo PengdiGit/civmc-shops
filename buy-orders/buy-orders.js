@@ -130,7 +130,7 @@
     const sort = document.getElementById("bo-sort").value;
     const rows = s.orders.filter(b => {
       const hay = [b.title, b.description, b.city, ...b.items.flatMap(x => [x.item, x.notes])].join(" ").toLowerCase();
-      return (!q || q.split(/\s+/).every(w => hay.includes(w))) && (!city || b.city === city) && (!payment || b.payment_method === payment);
+      return (!q || q.split(/\s+/).every(w => hay.includes(w))) && (!city || b.city === city || (b.receive_method === "meetup" && b.receive_details?.meetup === "anywhere")) && (!payment || b.payment_method === payment);
     });
     if (sort !== "new") rows.sort((a, b) => {
       if (a.price == null) return b.price == null ? 0 : 1;
@@ -150,7 +150,7 @@
           <ul class="bo-items">${b.items.slice(0, 4).map(x => `<li>${itemIcon(x.item)}<div>${esc(qty(x.quantity))} × ${esc(x.item)}${x.notes ? `<div class="meta">${esc(x.notes)}</div>` : ""}</div></li>`).join("")}</ul>
           ${b.items.length > 4 ? `<div class="meta">+ ${b.items.length - 4} more items</div>` : ""}
           ${mine.length ? `<div class="meta">Your offers: ${mine.map(o => `${esc(dia(o.price))} ${tag(o.status)}`).join(" ")}</div>` : ""}
-          <div class="meta">${esc(b.city || "Any city")} · ${person(b.buyer_id)}</div>
+          <div class="meta">${b.receive_method ? `${esc(receiveName(b.receive_method))} · ` : ""}${esc(b.city || (b.receive_method === "meetup" && b.receive_details?.meetup === "anywhere" ? "Anywhere" : "Any city"))} · ${person(b.buyer_id)}</div>
           <div class="bo-foot"><span class="meta">${progress[b.id]?.comments || 0} comment${progress[b.id]?.comments === 1 ? "" : "s"} · ${esc(date(b.created_at))}</span>
           <a class="primary small" href="${esc(url({ id: b.id }))}">View buy order</a></div>
         </article>`;
@@ -170,6 +170,31 @@
       <button type="button" class="small bo-remove" data-act="remove-item">Remove</button>
       <div class="bo-field bo-wide"><label>Enchantments or other details (optional)<input type="text" data-f="notes" maxlength="200" value="${esc(x.notes || "")}" placeholder="e.g. Protection IV, Unbreaking III"></label></div>
     </div>`;
+  }
+
+  function coordInputs(prefix, d = {}) {
+    d = d || {};
+    return `<div class="bo-coords">${["x","y","z"].map(axis => `<div class="bo-field">
+      <label for="bo-${prefix}-${axis}">${axis.toUpperCase()}${axis === "y" ? " (optional)" : ""}</label>
+      <input id="bo-${prefix}-${axis}" name="${prefix}_${axis}" type="number" step="1" min="-30000000" max="30000000" value="${esc(d[axis])}"></div>`).join("")}</div>`;
+  }
+
+  function receiveName(method) {
+    return { delivered: "Delivered", meetup: "Meet-up", other: "Other" }[method] || "";
+  }
+
+  function receiveHtml(b) {
+    const d = b.receive_details || {};
+    let location = "";
+    if (b.receive_method === "delivered" || (b.receive_method === "meetup" && d.meetup === "location")) {
+      location = d.y == null ? coordsHtml(d.x, d.z)
+        : `<a class="maplink" href="${esc(mapUrl(d.x, d.z))}" target="_blank" rel="noopener" title="Open on CivInfo map">X ${esc(d.x)}, Y ${esc(d.y)}, Z ${esc(d.z)}</a>`;
+    } else if (b.receive_method === "meetup" && d.meetup === "anywhere") {
+      location = "Anywhere";
+    }
+    return `<div><b>${esc(receiveName(b.receive_method))}</b></div>
+      ${location ? `<div>${b.receive_method === "delivered" ? "Box: " : ""}${location}</div>` : ""}
+      ${d.notes ? `<div class="bo-text">${esc(d.notes)}</div>` : ""}`;
   }
 
   async function renderEditor(editId) {
@@ -199,10 +224,34 @@
           <label class="bo-payment"><input type="radio" name="payment_method" value="wallet" required ${v.payment_method === "wallet" ? "checked" : ""}><span><b>Wallet</b><span class="meta">When an offer is accepted, your diamonds are held in escrow. The seller receives them when you confirm receipt.</span></span></label>
           <label class="bo-payment"><input type="radio" name="payment_method" value="physical" required ${v.payment_method === "physical" ? "checked" : ""}><span><b>Physical diamonds</b><span class="meta">You pay the seller with diamonds in game.</span></span></label>
         </div></fieldset>
-        <div class="bo-two">
-          <div class="bo-field"><label for="bo-city">City (optional)</label><input id="bo-city" name="city" maxlength="80" value="${esc(v.city)}" placeholder="Any city"></div>
-          <div class="bo-field"><label for="bo-handover">Handover (optional)</label><input id="bo-handover" name="handover" maxlength="300" value="${esc(v.handover)}" placeholder="e.g. Meet in town, or deliver to my mailbox"></div>
-        </div>
+        <fieldset class="bo-fieldset"><legend>How will you receive the items?</legend>
+          <div class="bo-receive-options">
+            ${[["delivered","Delivered"],["meetup","Meet-up"],["other","Other"]].map(([key,label]) => `
+              <label class="bo-payment"><input type="radio" name="receive_method" value="${key}" required ${v.receive_method === key ? "checked" : ""}><span><b>${label}</b></span></label>`).join("")}
+          </div>
+          ${b && !b.receive_method && b.handover ? `<p class="meta">Previous handover: ${esc(b.handover)}</p>` : ""}
+          <div id="bo-receive-delivered" class="bo-receive-panel" hidden>
+            <b>Location of your box</b>
+            <div data-city-slot="delivered"></div>
+            ${coordInputs("delivered", v.receive_method === "delivered" ? v.receive_details : !b ? { x: profile.default_dropoff_x, y: profile.default_dropoff_y, z: profile.default_dropoff_z } : {})}
+            <div class="bo-field"><label for="bo-box-notes">Box details (optional)<input id="bo-box-notes" name="box_notes" maxlength="300" value="${esc(v.receive_method === "delivered" ? v.receive_details?.notes || "" : !b ? profile.default_dropoff_label || "" : "")}" placeholder="e.g. Mailbox next to the town hall"></label></div>
+          </div>
+          <div id="bo-receive-meetup" class="bo-receive-panel" hidden>
+            <div class="bo-payments">
+              <label class="bo-payment"><input type="radio" name="meetup" value="location" required ${v.receive_details?.meetup === "location" ? "checked" : ""}><span><b>Specific location</b></span></label>
+              <label class="bo-payment"><input type="radio" name="meetup" value="anywhere" required ${v.receive_details?.meetup === "anywhere" ? "checked" : ""}><span><b>Anywhere</b></span></label>
+            </div>
+            <div id="bo-meetup-location" class="bo-receive-panel" hidden>
+              <div data-city-slot="meetup"></div>
+              ${coordInputs("meetup", v.receive_method === "meetup" ? v.receive_details : {})}
+            </div>
+          </div>
+          <div id="bo-receive-other" class="bo-receive-panel" hidden>
+            <div class="bo-field"><label for="bo-other-notes">How will you receive the items?<input id="bo-other-notes" name="other_notes" maxlength="300" value="${esc(v.receive_method === "other" ? v.receive_details?.notes || "" : b && !b.receive_method ? b.handover || "" : "")}" placeholder="Describe how the seller should give you the items"></label></div>
+            <div data-city-slot="other"></div>
+          </div>
+          <div class="bo-field" id="bo-city-field" hidden><label for="bo-city" id="bo-city-label">City (optional)</label><input id="bo-city" name="city" maxlength="80" value="${esc(v.city)}" placeholder="Any city"></div>
+        </fieldset>
         <div class="bo-field"><label for="bo-description">Description (optional)</label><textarea id="bo-description" name="description" maxlength="1500">${esc(v.description)}</textarea></div>
         <label class="bo-check"><input type="checkbox" name="allow_partial" ${v.allow_partial ? "checked" : ""}> Allow sellers to supply part of this order</label>
         ${b ? '<p class="meta">Saving changes declines pending offers. Sellers can send new offers for the updated order.</p>' : ""}
@@ -210,6 +259,43 @@
       </form>`;
     const city = document.getElementById("bo-city");
     if (window.bindSearchCombo) window.bindSearchCombo(city, () => (typeof CIVMC_PLACES !== "undefined" ? CIVMC_PLACES.cities : []));
+    const editor = document.getElementById("bo-editor");
+    function updateReceiving() {
+      const method = editor.elements.receive_method.value;
+      const meetup = editor.elements.meetup.value;
+      ["delivered","meetup","other"].forEach(key => {
+        const panel = document.getElementById("bo-receive-" + key);
+        panel.hidden = method !== key;
+      });
+      document.getElementById("bo-meetup-location").hidden = !(method === "meetup" && meetup === "location");
+      const cityField = document.getElementById("bo-city-field");
+      const showCity = method === "delivered" || method === "other" || (method === "meetup" && meetup === "location");
+      cityField.hidden = !showCity;
+      if (showCity) {
+        const slot = editor.querySelector(`[data-city-slot="${method}"]`);
+        if (cityField.parentElement !== slot) slot.appendChild(cityField);
+      }
+      city.disabled = !showCity;
+      city.required = method === "meetup" && meetup === "location";
+      city.placeholder = city.required ? "Choose a city" : "Any city";
+      document.getElementById("bo-city-label").textContent = city.required ? "City" : "City (optional)";
+      editor.querySelectorAll('[name="meetup"]').forEach(el => { el.disabled = method !== "meetup"; });
+      ["delivered","meetup"].forEach(prefix => {
+        const active = prefix === "delivered" ? method === "delivered" : method === "meetup" && meetup === "location";
+        ["x","y","z"].forEach(axis => {
+          const input = editor.elements[prefix + "_" + axis];
+          input.disabled = !active;
+          input.required = active && axis !== "y";
+        });
+      });
+      editor.elements.box_notes.disabled = method !== "delivered";
+      editor.elements.other_notes.disabled = method !== "other";
+      editor.elements.other_notes.required = method === "other";
+    }
+    editor.addEventListener("change", e => {
+      if (e.target.name === "receive_method" || e.target.name === "meetup") updateReceiving();
+    });
+    updateReceiving();
     document.getElementById("bo-editor").addEventListener("submit", async e => {
       e.preventDefault();
       const f = e.target;
@@ -221,9 +307,32 @@
           if (!Number.isInteger(q) || total < 1 || total > 10000000) throw new Error("Enter a quantity from 1 to 10,000,000 items.");
           return { item: r.querySelector('[data-f="item"]').value.trim(), quantity: total, notes: r.querySelector('[data-f="notes"]').value.trim() };
         });
+        const method = f.elements.receive_method.value;
+        const meetup = f.elements.meetup.value;
+        let receiveDetails = {};
+        if (method === "delivered" || (method === "meetup" && meetup === "location")) {
+          ["x","y","z"].forEach(axis => {
+            const value = f.elements[method + "_" + axis].value.trim();
+            if (value === "" && axis === "y") receiveDetails[axis] = null;
+            else {
+              const n = Number(value);
+              if (value === "" || !Number.isInteger(n) || Math.abs(n) > 30000000) throw new Error("Enter whole numbers for the location coordinates.");
+              receiveDetails[axis] = n;
+            }
+          });
+        }
+        if (method === "delivered") receiveDetails.notes = f.elements.box_notes.value.trim();
+        if (method === "meetup") receiveDetails.meetup = meetup;
+        if (method === "other") {
+          receiveDetails.notes = f.elements.other_notes.value.trim();
+          if (!receiveDetails.notes) throw new Error("Describe how you will receive the items.");
+        }
+        const cityValue = method === "meetup" && meetup === "anywhere" ? "" : f.elements.city.value.trim();
+        if (method === "meetup" && meetup === "location" && !cityValue) throw new Error("Enter the city for the meet-up.");
         const data = {
           title: f.elements.title.value.trim(), items, price: f.elements.price.value,
-          city: f.elements.city.value.trim(), handover: f.elements.handover.value.trim(),
+          city: cityValue, handover: "",
+          receive_method: method, receive_details: receiveDetails,
           description: f.elements.description.value.trim(),
           payment_method: f.elements.payment_method.value,
           allow_partial: f.elements.allow_partial.checked
@@ -369,6 +478,7 @@
         <div class="bo-detail-main">
           <section class="card bo-panel"><h2>Items needed</h2>${itemsHtml(b)}
             <dl class="bo-facts"><dt>Buyer</dt><dd>${person(b.buyer_id)}</dd>
+            ${b.receive_method ? `<dt>Receiving items</dt><dd>${receiveHtml(b)}</dd>` : ""}
             <dt>City</dt><dd>${esc(b.city || "Any city")}</dd>
             ${b.handover ? `<dt>Handover</dt><dd>${esc(b.handover)}</dd>` : ""}
             <dt>Payment</dt><dd>${b.payment_method === "wallet" ? "Wallet. Diamonds are held when an offer is accepted and paid when the buyer confirms receipt." : "Physical diamonds, paid in game."}</dd>
