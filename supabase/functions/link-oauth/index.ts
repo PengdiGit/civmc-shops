@@ -1,6 +1,10 @@
 // Link Discord to the signed-in account. Minecraft is a typed Java username.
+// Also handles logged-out Discord sign-up and log-in, using the same Discord app
+// and the same /verify/ redirect that Connect Discord already uses.
 // start  → Discord authorize URL + signed state
 // finish → exchange Discord code, write identity onto profiles
+// login_start / login_finish → Discord sign-up or log-in with no session yet
+// set_credentials / dismiss_credentials → one-time screen after Discord signup
 // confirm_mc_name → look up the Java username and store mc_uuid
 // Deploy: supabase functions deploy link-oauth --no-verify-jwt
 // Secrets: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, OAUTH_STATE_SECRET
@@ -209,7 +213,159 @@ async function finishDiscord(code: string, redirectUri: string) {
   // Prefer Discord handle (username), not display name (global_name).
   let username = String(me.username || me.id);
   if (me.discriminator && me.discriminator !== "0") username += "#" + me.discriminator;
-  return { discord_id: String(me.id), discord_username: username.slice(0, 40) };
+  return { discord_id: String(me.id), discord_username: username.slice(0, 40), login_source: String(me.username || "") };
+}
+
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const FAKE_DOMAIN = "@civmc.local";
+
+async function makeLoginState(redirectUri: string): Promise<string> {
+  const body = b64urlJson({
+    r: redirectUri,
+    e: Date.now() + 15 * 60 * 1000,
+    n: crypto.randomUUID(),
+  });
+  const sig = await hmacSign(body);
+  return `${body}.${sig}`;
+}
+
+async function readLoginState(state: string): Promise<{ r: string } | null> {
+  const [body, sig] = String(state || "").split(".");
+  if (!body || !sig) return null;
+  const expect = await hmacSign(body);
+  if (expect !== sig) return null;
+  try {
+    const raw = JSON.parse(new TextDecoder().decode(fromB64url(body)));
+    if (!raw?.r || typeof raw.e !== "number" || raw.e < Date.now()) return null;
+    return { r: String(raw.r) };
+  } catch {
+    return null;
+  }
+}
+
+function loginBaseFromDiscord(discordUsername: string): string {
+  let base = String(discordUsername || "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (base.length > 20) base = base.slice(0, 20);
+  if (base.length < 3) base = (base + "user").replace(/[^a-z0-9_]/g, "").slice(0, 20);
+  if (base.length < 3) base = "user";
+  return base;
+}
+
+async function usernameTaken(admin: Admin, username: string): Promise<boolean> {
+  const { data } = await admin.from("profiles").select("id").eq("username", username).maybeSingle();
+  return !!data;
+}
+
+async function allocateUsername(admin: Admin, discordUsername: string): Promise<string> {
+  const base = loginBaseFromDiscord(discordUsername);
+  if (!(await usernameTaken(admin, base))) return base;
+  for (let n = 2; n < 10000; n++) {
+    const suffix = String(n);
+    const stem = base.slice(0, Math.max(1, 20 - suffix.length));
+    const candidate = (stem + suffix).slice(0, 20);
+    if (USERNAME_RE.test(candidate) && !(await usernameTaken(admin, candidate))) return candidate;
+  }
+  throw new Error("Could not pick a free login username.");
+}
+
+function randomPassword(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+async function mintSession(admin: Admin, userId: string) {
+  const { data: authUser, error: uErr } = await admin.auth.admin.getUserById(userId);
+  if (uErr || !authUser?.user?.email) throw new Error(uErr?.message || "No such account.");
+  const { data: link, error: lErr } = await admin.auth.admin.generateLink({
+    type: "magiclink",
+    email: authUser.user.email,
+  });
+  if (lErr || !link?.properties?.hashed_token) {
+    throw new Error(lErr?.message || "Could not start the Discord login.");
+  }
+  return link.properties.hashed_token;
+}
+
+async function profileByDiscord(admin: Admin, discordId: string) {
+  const { data } = await admin
+    .from("profiles")
+    .select("id, username, timed_out, timed_out_until, discord_credentials_pending")
+    .eq("discord_id", discordId)
+    .maybeSingle();
+  return data;
+}
+
+function stillTimedOut(p: { timed_out?: boolean | null; timed_out_until?: string | null }) {
+  if (!p?.timed_out) return false;
+  if (!p.timed_out_until) return true;
+  return new Date(p.timed_out_until).getTime() > Date.now();
+}
+
+async function signInExisting(admin: Admin, profile: { id: string; username: string | null; timed_out?: boolean | null; timed_out_until?: string | null; discord_credentials_pending?: boolean | null }) {
+  if (stillTimedOut(profile)) {
+    return json({ error: "This account is timed out. Ask a mod or admin." }, 403);
+  }
+  const token_hash = await mintSession(admin, profile.id);
+  return json({
+    ok: true,
+    created: false,
+    token_hash,
+    username: profile.username,
+    credentials_pending: !!profile.discord_credentials_pending,
+  });
+}
+
+async function createDiscordAccount(admin: Admin, discord: { discord_id: string; discord_username: string; login_source: string }, attempt = 0): Promise<Response> {
+  const username = await allocateUsername(admin, discord.login_source || discord.discord_username);
+  const password = randomPassword();
+  const { data: created, error } = await admin.auth.admin.createUser({
+    email: username + FAKE_DOMAIN,
+    password,
+    email_confirm: true,
+  });
+  if (error || !created?.user) {
+    const taken = /already|registered|exists/i.test(error?.message || "");
+    if (taken && attempt < 5) return createDiscordAccount(admin, discord, attempt + 1);
+    if (taken) return json({ error: "That login username is taken." }, 400);
+    return json({ error: error?.message || "Could not create the account." }, 400);
+  }
+
+  const now = new Date().toISOString();
+  const { error: pErr } = await admin.from("profiles").insert({
+    id: created.user.id,
+    username,
+    mc_username: null,
+    discord_id: discord.discord_id,
+    discord_username: discord.discord_username,
+    discord_linked_at: now,
+    verified_at: null,
+    must_change_password: false,
+    discord_credentials_pending: true,
+  });
+  if (pErr) {
+    await admin.auth.admin.deleteUser(created.user.id);
+    const raced = await profileByDiscord(admin, discord.discord_id);
+    if (raced) return signInExisting(admin, raced);
+    const taken = /duplicate|unique/i.test(pErr.message);
+    return json({ error: taken ? "That Discord account or login username is already in use." : pErr.message }, 400);
+  }
+
+  const sent = await sendWelcomeDm(discord.discord_id);
+  if (sent) {
+    await admin.from("profiles").update({ welcome_dm_sent_at: new Date().toISOString() }).eq("id", created.user.id);
+  }
+
+  const token_hash = await mintSession(admin, created.user.id);
+  return json({
+    ok: true,
+    created: true,
+    token_hash,
+    username,
+    password,
+    credentials_pending: true,
+  });
 }
 
 function xerrMessage(xerr: unknown): string | null {
@@ -387,6 +543,113 @@ Deno.serve(async (req) => {
     return json({ error: "Bad JSON." }, 400);
   }
   const action = String(body.action || "");
+
+  if (action === "login_start") {
+    const redirectUri = normalizeRedirect(String(body.redirect_uri || ""));
+    if (!redirectUri) return json({ error: "That redirect URL is not allowed." }, 400);
+    const id = Deno.env.get("DISCORD_CLIENT_ID");
+    if (!id) return json({ error: "Discord OAuth is not configured yet. Ask the head admin to add the Discord app secrets." }, 503);
+    const state = await makeLoginState(redirectUri);
+    const url = new URL("https://discord.com/api/oauth2/authorize");
+    url.searchParams.set("client_id", id);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("scope", "identify");
+    url.searchParams.set("redirect_uri", redirectUri);
+    url.searchParams.set("state", `discordauth.${state}`);
+    url.searchParams.set("prompt", "consent");
+    return json({ ok: true, url: url.toString() });
+  }
+
+  if (action === "login_finish") {
+    const code = String(body.code || "");
+    const stateRaw = String(body.state || "");
+    const redirectUri = normalizeRedirect(String(body.redirect_uri || ""));
+    if (!code || !stateRaw || !redirectUri) return json({ error: "Missing code, state, or redirect." }, 400);
+    const dot = stateRaw.indexOf(".");
+    if (dot < 0 || stateRaw.slice(0, dot) !== "discordauth") return json({ error: "Bad state." }, 400);
+    const parsed = await readLoginState(stateRaw.slice(dot + 1));
+    if (!parsed || parsed.r !== redirectUri) {
+      return json({ error: "OAuth state expired or mismatched. Try again." }, 400);
+    }
+    try {
+      const discord = await finishDiscord(code, redirectUri);
+      const existing = await profileByDiscord(admin, discord.discord_id);
+      if (existing) return await signInExisting(admin, existing);
+      return await createDiscordAccount(admin, discord);
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : "Discord login failed." }, 400);
+    }
+  }
+
+  if (action === "set_credentials" || action === "dismiss_credentials") {
+    const user = await bearerUser(admin, req);
+    if (!user) return json({ error: "Not logged in." }, 401);
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("id, username, discord_credentials_pending, timed_out, timed_out_until")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (!profile) return json({ error: "No profile." }, 400);
+    if (stillTimedOut(profile)) return json({ error: "This account is timed out. Ask a mod or admin." }, 403);
+    if (!profile.discord_credentials_pending) {
+      return json({ error: "That login screen is already finished." }, 400);
+    }
+
+    if (action === "dismiss_credentials") {
+      const { error } = await admin.from("profiles").update({ discord_credentials_pending: false }).eq("id", user.id);
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true, username: profile.username });
+    }
+
+    const nextUsername = body.username == null ? "" : String(body.username).trim().toLowerCase();
+    const nextPassword = body.password == null ? "" : String(body.password);
+    const usernameChanged = !!nextUsername && nextUsername !== String(profile.username || "");
+    const passwordChanged = !!nextPassword;
+    if (!usernameChanged && !passwordChanged) {
+      return json({ error: "Change the username, the password, or both. Or skip." }, 400);
+    }
+    if (usernameChanged && !USERNAME_RE.test(nextUsername)) {
+      return json({ error: "Login username: 3-20 letters, numbers or _." }, 400);
+    }
+    if (passwordChanged && (nextPassword.length < 8 || nextPassword.length > 72)) {
+      return json({ error: "Password needs 8-72 characters." }, 400);
+    }
+    if (usernameChanged && await usernameTaken(admin, nextUsername)) {
+      return json({ error: "That login username is taken." }, 400);
+    }
+
+    if (usernameChanged) {
+      const { error: pErr } = await admin.from("profiles").update({ username: nextUsername }).eq("id", user.id);
+      if (pErr) {
+        const taken = /duplicate|unique/i.test(pErr.message);
+        return json({ error: taken ? "That login username is taken." : pErr.message }, 400);
+      }
+    }
+
+    const authPatch: Record<string, unknown> = {};
+    if (usernameChanged) {
+      authPatch.email = nextUsername + FAKE_DOMAIN;
+      authPatch.email_confirm = true;
+    }
+    if (passwordChanged) authPatch.password = nextPassword;
+    if (Object.keys(authPatch).length) {
+      const { error: aErr } = await admin.auth.admin.updateUserById(user.id, authPatch);
+      if (aErr) {
+        if (usernameChanged) {
+          await admin.from("profiles").update({ username: profile.username }).eq("id", user.id);
+        }
+        const taken = /already|registered|exists/i.test(aErr.message);
+        return json({ error: taken ? "That login username is taken." : aErr.message }, 400);
+      }
+    }
+
+    const { error: doneErr } = await admin.from("profiles").update({
+      discord_credentials_pending: false,
+      ...(usernameChanged ? { username: nextUsername } : {}),
+    }).eq("id", user.id);
+    if (doneErr) return json({ error: doneErr.message }, 400);
+    return json({ ok: true, username: usernameChanged ? nextUsername : profile.username });
+  }
 
   if (action === "start") {
     const user = await bearerUser(admin, req);

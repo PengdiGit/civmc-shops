@@ -37,7 +37,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=107"></script>
+<script src="../app.js?v=108"></script>
 <script>
 (function () {
   const q = new URLSearchParams(location.search);
@@ -73,7 +73,7 @@ async function bootSignup() {
     history.replaceState({}, "", pageHref("signup"));
   } else if (code && state) {
     setMsg(msg, "Finishing Discord sign up...");
-    const r = await finishDiscordAuth(code, state, "signup");
+    const r = await finishDiscordAuth(code, state);
     history.replaceState({}, "", pageHref("signup"));
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }
     goAfterDiscordAuth(r.data);
@@ -91,7 +91,7 @@ document.getElementById("discord-signup").onclick = async function () {
   const msg = document.getElementById("msg");
   setMsg(msg, "Opening Discord...");
   this.disabled = true;
-  const r = await startDiscordAuth("signup");
+  const r = await startDiscordAuth();
   if (!r.ok) {
     setMsg(msg, r.message, "err");
     this.disabled = false;

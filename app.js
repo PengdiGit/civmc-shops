@@ -3289,11 +3289,9 @@ async function finishOAuthLink(code, state) {
 const DISCORD_CREDS_KEY = "civshops_discord_creds";
 const DISCORD_NEXT_KEY = "civshops_discord_next";
 
-/** Login or signup URL Discord returns to. Must match the Discord app redirect list. */
-function oauthAuthRedirectUri(page) {
-  const slug = page === "signup" ? "signup" : "login";
-  const path = pageHref(slug);
-  return location.origin + (path.startsWith("/") ? path : "/" + path);
+/** Discord login returns to the same /verify/ URL Connect Discord already uses. */
+function oauthAuthRedirectUri() {
+  return oauthVerifyRedirectUri();
 }
 
 function rememberDiscordNext() {
@@ -3340,17 +3338,17 @@ function clearDiscordCreds() {
   try { sessionStorage.removeItem(DISCORD_CREDS_KEY); } catch (e) {}
 }
 
-async function startDiscordAuth(page) {
+async function startDiscordAuth() {
   rememberDiscordNext();
-  return callFn("discord-auth", { action: "start", redirect_uri: oauthAuthRedirectUri(page) });
+  return callFn("link-oauth", { action: "login_start", redirect_uri: oauthAuthRedirectUri() });
 }
 
-async function finishDiscordAuth(code, state, page) {
-  const r = await callFn("discord-auth", {
-    action: "finish",
+async function finishDiscordAuth(code, state) {
+  const r = await callFn("link-oauth", {
+    action: "login_finish",
     code,
     state,
-    redirect_uri: oauthAuthRedirectUri(page),
+    redirect_uri: oauthAuthRedirectUri(),
   });
   if (!r.ok) return r;
   if (USE_MOCK) return r;
