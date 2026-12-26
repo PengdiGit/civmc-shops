@@ -37,7 +37,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=107"></script>
+<script src="../app.js?v=108"></script>
 <script>
 if (location.search.includes("timedout")) {
   setMsg(document.getElementById("msg"), "You were logged out. If your account was timed out, ask a mod or admin.", "err");
@@ -88,7 +88,7 @@ async function bootLogin() {
     history.replaceState({}, "", pageHref("login"));
   } else if (code && state) {
     setMsg(msg, "Finishing Discord login...");
-    const r = await finishDiscordAuth(code, state, "login");
+    const r = await finishDiscordAuth(code, state);
     history.replaceState({}, "", pageHref("login"));
     if (!r.ok) { setMsg(msg, r.message, "err"); return; }
     if (addingAccount) await rememberCurrentAccount({ force: true });
@@ -108,7 +108,7 @@ document.getElementById("discord-login").onclick = async function () {
   setMsg(msg, "Opening Discord...");
   this.disabled = true;
   if (addingAccount) await rememberCurrentAccount({ force: true });
-  const r = await startDiscordAuth("login");
+  const r = await startDiscordAuth();
   if (!r.ok) {
     setMsg(msg, r.message, "err");
     this.disabled = false;

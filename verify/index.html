@@ -8,7 +8,7 @@
 <title>Verify account - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=87">
+<link rel="stylesheet" href="../style.css?v=88">
 </head>
 <body class="verify-page auth-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -56,7 +56,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=108"></script>
 <script>
 (function () {
   const login = document.getElementById("verify-login");
@@ -132,11 +132,27 @@ async function startLink(provider, btn) {
   const code = q.get("code");
   const state = q.get("state");
 
-  const session = await getSession();
+  let session = await getSession();
+  if (code && state && String(state).startsWith("discordauth.")) {
+    status.hidden = false;
+    setMsg(status, "Finishing Discord login…");
+    const r = await finishDiscordAuth(code, state);
+    history.replaceState({}, "", pageHref("verify"));
+    if (!r.ok) {
+      setMsg(status, r.message, "err");
+      document.getElementById("btn-discord").disabled = true;
+      document.getElementById("btn-mc-confirm").disabled = true;
+      document.getElementById("mc-name").disabled = true;
+      return;
+    }
+    goAfterDiscordAuth(r.data);
+    return;
+  }
   if (!session) {
     status.hidden = false;
     status.className = "msg";
-    status.innerHTML = `You're not logged in. <a href="${esc(loginHref())}">Log in</a> first, then connect Discord and Minecraft.`;
+    if (oauthErr) setMsg(status, oauthErr, "err");
+    else status.innerHTML = `You're not logged in. <a href="${esc(loginHref())}">Log in</a> first, then connect Discord and Minecraft.`;
     document.getElementById("btn-discord").disabled = true;
     document.getElementById("btn-mc-confirm").disabled = true;
     document.getElementById("mc-name").disabled = true;
