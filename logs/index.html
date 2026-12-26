@@ -195,7 +195,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 (function () {
 const msg = document.getElementById("msg");
@@ -828,7 +828,7 @@ document.getElementById("delivery-detail").addEventListener("click", async e => 
 });
 
 (async function init() {
-  const ctx = await requireLogin("head");
+  const ctx = await requireLogin("logs");
   if (!ctx) return;
   await loadPlayers();
   const params = new URLSearchParams(location.search);

@@ -1,6 +1,7 @@
 // Private CivShops API. Callers need a key created by the head admin.
 // Deploy: supabase functions deploy civshops-api
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -120,7 +121,8 @@ async function headFromRequest(admin: Admin, req: Request) {
     .select("id, username, is_head, timed_out")
     .eq("id", caller.user.id)
     .maybeSingle();
-  if (!profile || profile.timed_out || !profile.is_head) return null;
+  if (!profile || profile.timed_out) return null;
+  if (!profile.is_head && !(await grantedPermissions(admin, profile.id)).includes("admin_api")) return null;
   return profile;
 }
 
@@ -130,10 +132,22 @@ async function keyFromRequest(admin: Admin, req: Request) {
   const hash = await sha256Hex(raw);
   const { data } = await admin
     .from("api_keys")
-    .select("id, name, scopes, revoked_at")
+    .select("id, name, scopes, revoked_at, created_by")
     .eq("key_hash", hash)
     .maybeSingle();
   if (!data || data.revoked_at) return null;
+  if (data.created_by) {
+    const { data: creator, error: creatorError } = await admin
+      .from("profiles")
+      .select("is_head, timed_out")
+      .eq("id", data.created_by)
+      .maybeSingle();
+    if (creatorError) return null;
+    if (!creator?.is_head) {
+      if (!creator || creator.timed_out) return null;
+      if (!(await grantedPermissions(admin, data.created_by)).includes("admin_api")) return null;
+    }
+  }
   await admin.from("api_keys").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
   return { id: data.id, name: data.name, scopes: data.scopes || [] } as ApiKey;
 }

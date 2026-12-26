@@ -5,6 +5,7 @@
 //   delete : delete ANY account except the head's own
 // Deploy: supabase functions deploy review-signup
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions, protectedTarget } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -39,7 +40,12 @@ Deno.serve(async (req) => {
   const { data: caller } = await admin.auth.getUser(token);
   if (!caller?.user) return json({ error: "Not logged in." }, 401);
   const { data: me } = await admin.from("profiles").select("is_head, timed_out").eq("id", caller.user.id).single();
-  if (!me?.is_head || me.timed_out) return json({ error: "Head admin only." }, 403);
+  if (!me || me.timed_out) return json({ error: "Head admin only." }, 403);
+  const granted = me.is_head ? [] : await grantedPermissions(admin, caller.user.id);
+  const allowed = (permission: string) => !!me.is_head || granted.includes(permission);
+  if (!me.is_head && !["admin_review", "admin_delete_accounts"].some((p) => granted.includes(p))) {
+    return json({ error: "Head admin only." }, 403);
+  }
 
   const { action, user_id } = await req.json();
 
@@ -64,14 +70,23 @@ Deno.serve(async (req) => {
     const awaiting_links = queue.filter((a) => !isLinked(a));
     const ready_for_review = queue.filter((a) => isLinked(a));
 
+    if (!me.is_head) {
+      return json({
+        accounts: [],
+        awaiting_links: allowed("admin_review") ? awaiting_links : [],
+        ready_for_review: allowed("admin_review") ? ready_for_review : [],
+      });
+    }
     return json({ accounts, awaiting_links, ready_for_review });
   }
 
   if (action === "delete") {
+    if (!allowed("admin_delete_accounts")) return json({ error: "Head admin only." }, 403);
     if (!user_id || user_id === caller.user.id) return json({ error: "Pick a different account." }, 400);
-    const { data: target } = await admin.from("profiles").select("is_head").eq("id", user_id).single();
+    const { data: target } = await admin.from("profiles").select("id, is_head, is_admin, is_mod").eq("id", user_id).single();
     if (!target) return json({ error: "No such account." }, 404);
     if (target.is_head) return json({ error: "The head admin account can't be deleted here." }, 403);
+    if (!me.is_head && await protectedTarget(admin, target)) return json({ error: "Only the head admin can delete this staff account." }, 403);
     await removeFiles(admin, user_id);
     const { error } = await admin.auth.admin.deleteUser(user_id);
     if (error) return json({ error: error.message }, 400);
@@ -79,10 +94,14 @@ Deno.serve(async (req) => {
   }
 
   if (action === "accept" || action === "deny") {
+    if (!allowed("admin_review")) return json({ error: "Head admin only." }, 403);
     const { data: target } = await admin.from("profiles").select("*").eq("id", user_id).single();
     if (!target) return json({ error: "No such account." }, 404);
     if (target.verified_at) return json({ error: "That account already has the verified badge." }, 400);
     if (isStaffish(target)) return json({ error: "Staff / shared accounts can't be reviewed here." }, 403);
+    if (!me.is_head && action === "deny" && await protectedTarget(admin, target)) {
+      return json({ error: "Only the head admin can delete this staff account." }, 403);
+    }
 
     if (action === "accept") {
       if (!isLinked(target)) {

@@ -11,6 +11,7 @@
 // Auth ban_duration matches so login unlocks when the window ends; profile flag uses timed_out_until.
 // Deploy: supabase functions deploy manage-user
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions, protectedTarget } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -34,19 +35,24 @@ Deno.serve(async (req) => {
   if (!caller?.user) return json({ error: "Not logged in." }, 401);
 
   const { data: me } = await admin.from("profiles").select("*").eq("id", caller.user.id).single();
-  if (!me || me.timed_out || !(me.is_admin || me.is_mod)) return json({ error: "Staff only." }, 403);
+  if (!me || me.timed_out) return json({ error: "Staff only." }, 403);
+  const granted = await grantedPermissions(admin, caller.user.id);
+  if (!(me.is_admin || me.is_mod || me.is_head || granted.length)) return json({ error: "Staff only." }, 403);
 
   const body = await req.json();
   const { action, user_id } = body;
 
   if (action === "update_account") {
-    if (!(me.is_admin || me.is_head)) return json({ error: "Admins only." }, 403);
+    if (!(me.is_admin || me.is_head || granted.includes("admin_edit_accounts"))) return json({ error: "Admins only." }, 403);
     if (!user_id) return json({ error: "Pick an account." }, 400);
     const { data: editTarget } = await admin.from("profiles").select("*").eq("id", user_id).single();
     if (!editTarget) return json({ error: "No such account." }, 404);
     const self = user_id === me.id;
     if (editTarget.is_head && !self) return json({ error: "The head admin can't be changed." }, 403);
     if (editTarget.is_admin && !me.is_head && !self) return json({ error: "Only the head admin can edit other admins." }, 403);
+    if (!me.is_admin && !me.is_head && !self && await protectedTarget(admin, editTarget)) {
+      return json({ error: "Only the head admin can edit this staff account." }, 403);
+    }
 
     const username = String(body.username || "").trim().toLowerCase();
     const mc = String(body.mc_username || "").trim();
@@ -139,7 +145,8 @@ Deno.serve(async (req) => {
   // Head-only: mint a magic-link hash so the client can switch session to this user.
   // The head admin's own tokens are saved client-side and restored via Exit.
   if (action === "impersonate") {
-    if (!me.is_head) return json({ error: "Only the head admin can log into users." }, 403);
+    if (!me.is_head && !granted.includes("impersonate")) return json({ error: "Only the head admin can log into users." }, 403);
+    if (!me.is_head && await protectedTarget(admin, target)) return json({ error: "Only the head admin can log into this staff account." }, 403);
     if (target.timed_out) return json({ error: "That account is timed out." }, 400);
     const { data: authUser, error: uErr } = await admin.auth.admin.getUserById(user_id);
     if (uErr || !authUser?.user?.email) return json({ error: uErr?.message || "No such account." }, 404);
@@ -162,6 +169,10 @@ Deno.serve(async (req) => {
   if (target.is_head) return json({ error: "The head admin can't be changed." }, 403);
 
   if (action === "timeout" || action === "untimeout") {
+    if (!(me.is_admin || me.is_mod || me.is_head || granted.includes("mod_users"))) return json({ error: "You don't have permission to timeout accounts." }, 403);
+    if (!me.is_admin && !me.is_mod && !me.is_head && await protectedTarget(admin, target)) {
+      return json({ error: "Only the head admin can timeout this staff account." }, 403);
+    }
     if (target.is_admin && !me.is_head) return json({ error: "Only the head admin can timeout admins." }, 403);
     if (target.is_mod && !me.is_admin) return json({ error: "Only admins can timeout mods." }, 403);
     const on = action === "timeout";

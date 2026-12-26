@@ -2743,7 +2743,7 @@ async function startImpersonation(userId) {
   const session = await getSession();
   if (!session) return { ok: false, message: "Not logged in." };
   const me = await getProfile(session.user.id);
-  if (!me || !me.is_head || me.timed_out) return { ok: false, message: "Only the head admin can log into users." };
+  if (!me || !canPerm(me, "impersonate") || me.timed_out) return { ok: false, message: "Only the head admin can log into users." };
   if (userId === me.id) return { ok: false, message: "Pick a different account." };
 
   const r = await callFn("manage-user", { action: "impersonate", user_id: userId });
@@ -2918,11 +2918,50 @@ async function getProfile(uid) {
   // so edits made right after still re-read fresh data).
   const hit = _profileInflight[uid];
   if (hit && Date.now() - hit.at < 1500) return hit.p;
-  const p = Promise.resolve(sb.from("profiles").select("*").eq("id", uid).single()).then(r => r.data);
+  const perms = (async () => {
+    try {
+      const { data, error } = await sb.from("account_permissions").select("permissions").eq("user_id", uid).maybeSingle();
+      return !error && data && Array.isArray(data.permissions) ? data.permissions : [];
+    } catch (e) {
+      return [];
+    }
+  })();
+  const p = Promise.all([
+    Promise.resolve(sb.from("profiles").select("*").eq("id", uid).single()),
+    perms
+  ]).then(([r, permissions]) => r.data ? { ...r.data, custom_permissions: permissions } : r.data);
   _profileInflight[uid] = { at: Date.now(), p };
   return p;
 }
 const isStaff = p => !!(p && (p.is_admin || p.is_mod) && !stillTimedOut(p));
+const ADMIN_TAB_PERMISSIONS = {
+  review: ["admin_review", "admin_deletions"],
+  accounts: ["admin_accounts", "admin_edit_accounts", "admin_delete_accounts", "admin_delete_shops", "admin_transfer_shops", "impersonate"],
+  create: ["admin_create", "admin_create_shared", "admin_alias"],
+  deliveries: ["admin_deliveries"],
+  sales: ["admin_sales"],
+  analytics: ["admin_analytics"],
+  compare: ["admin_compare"],
+  money: ["admin_money"],
+  api: ["admin_api"],
+  unknowns: ["admin_unknowns"]
+};
+const MODERATION_PERMISSIONS = ["mod_reports", "mod_users", "mod_shops", "mod_listings", "mod_comments", "mod_tips", "mod_delete_comments"];
+function grantedPerm(p, ...permissions) {
+  return !!(p && !stillTimedOut(p) && Array.isArray(p.custom_permissions) && permissions.some(x => p.custom_permissions.includes(x)));
+}
+function canPerm(p, ...permissions) {
+  return !!(p && !stillTimedOut(p) && (p.is_head || grantedPerm(p, ...permissions)));
+}
+function canModerate(p, permission) {
+  return isStaff(p) || canPerm(p, permission);
+}
+function canOpenAdmin(p) {
+  return !!(p && !stillTimedOut(p) && (p.is_admin || p.is_head || grantedPerm(p, ...Object.values(ADMIN_TAB_PERMISSIONS).flat())));
+}
+function canOpenModeration(p) {
+  return isStaff(p) || canPerm(p, ...MODERATION_PERMISSIONS);
+}
 /** Public verified badge only (head admin Accept). Prefer hasAccountAccess for permissions. */
 const isVerified = p => !!(p && p.verified_at && !stillTimedOut(p));
 
@@ -3099,7 +3138,10 @@ async function requireLogin(need = null) {
     need === null ||
     (need === "head" && profile && profile.is_head && !stillTimedOut(profile)) ||
     ((need === "admin" || need === true) && profile && profile.is_admin && !stillTimedOut(profile)) ||
-    (need === "staff" && isStaff(profile));
+    (need === "staff" && isStaff(profile)) ||
+    (need === "admin-any" && canOpenAdmin(profile)) ||
+    (need === "moderation" && canOpenModeration(profile)) ||
+    (need === "logs" && canPerm(profile, "logs"));
   if (!ok) { location.href = pageHref("home"); return null; }
   return { session, profile };
 }
@@ -3155,16 +3197,24 @@ async function renderNav() {
     if (needsVerification(profile)) {
       drawer += navDrawerLink(pageHref("verify"), "Verify account", "link", "nav-drawer-primary");
     }
-    if (isStaff(profile) || (profile && (profile.is_admin || profile.is_head))) {
+    if (canOpenModeration(profile) || canOpenAdmin(profile) || grantedPerm(profile, "ads", "logs", "wallet", "delivery_override", "mod_downloads")) {
       drawer += navDrawerSep();
       drawer += navDrawerSection("Staff");
-      if (isStaff(profile)) drawer += navDrawerLink(pageHref("moderation"), "Moderation", "shield");
-      if (profile && (profile.is_admin || profile.is_head)) {
+      if (canOpenModeration(profile)) drawer += navDrawerLink(pageHref("moderation"), "Moderation", "shield");
+      if (canOpenAdmin(profile)) {
         drawer += navDrawerLink(pageHref("admin"), "Admin", "columns");
+      }
+      if (profile && (profile.is_admin || profile.is_head || grantedPerm(profile, "ads"))) {
         drawer += navDrawerLink(pageHref("ads"), "Directory ads", "bookmark");
       }
-      if (profile && profile.is_head) {
+      if (canPerm(profile, "logs")) {
         drawer += navDrawerLink(pageHref("logs"), "Logs", "shield");
+      }
+      if (grantedPerm(profile, "delivery_override")) {
+        drawer += navDrawerLink(pageHref("deliveries"), "Deliveries", "shield");
+      }
+      if (grantedPerm(profile, "mod_downloads")) {
+        drawer += navDrawerLink(pageHref("mod"), "Mod downloads", "bookmark");
       }
     }
     drawer += navDrawerSep();

@@ -133,7 +133,7 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -291,7 +291,7 @@
     const jobs = [];
     jobs.push(sb.rpc("promo_status"));
     if (isLinked(me) || me.is_head || me.is_business || me.is_nation) jobs.push(callFn("deliveries", { action: "wallet_summary" }));
-    if (me && me.is_head) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
+    if (canPerm(me, "wallet")) jobs.push(callFn("deliveries", { action: "wallet_queue" }));
     const results = await Promise.all(jobs);
     const promo = results.find(r => r && r.data && Array.isArray(r.data.tasks));
     if (promo && !promo.error) paintPromo(promo.data);
@@ -426,7 +426,7 @@
     }
     const linked = isLinked(me);
     const sharedWallet = !!(me.is_business || me.is_nation);
-    if (!linked && !me.is_head && !sharedWallet) {
+    if (!linked && !canPerm(me, "wallet") && !sharedWallet) {
       document.getElementById("gate").hidden = false;
       document.getElementById("gate-text").innerHTML = `Link your Discord and Minecraft accounts to use the wallet. <a href="${pageHref("verify")}">Verify account</a>`;
       if (typeof pageReady === "function") pageReady();
@@ -438,10 +438,10 @@
       document.getElementById("requests-panel").hidden = true;
       document.getElementById("history-panel").hidden = true;
     }
-    if (me.is_head) {
+    if (canPerm(me, "wallet")) {
       document.getElementById("staff").hidden = false;
       const sub = document.getElementById("wallet-sub");
-      if (sub && !sub.dataset.pfaNote) {
+      if (me.is_head && sub && !sub.dataset.pfaNote) {
         sub.dataset.pfaNote = "1";
         sub.textContent = "This is the same PFA wallet. " + sub.textContent;
       }

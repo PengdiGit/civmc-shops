@@ -4,6 +4,7 @@
 // Business needs username and password only. Nation also needs the nation it belongs to.
 // Deploy: supabase functions deploy create-user
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { grantedPermissions, protectedTarget } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -29,7 +30,9 @@ Deno.serve(async (req) => {
   if (!caller?.user) return json({ error: "Not logged in." }, 401);
 
   const { data: prof } = await admin.from("profiles").select("is_admin, is_head, timed_out").eq("id", caller.user.id).single();
-  if (!prof?.is_admin || prof.timed_out) return json({ error: "Admins only." }, 403);
+  if (!prof || prof.timed_out) return json({ error: "Admins only." }, 403);
+  const granted = await grantedPermissions(admin, caller.user.id);
+  if (!(prof.is_admin || prof.is_head || granted.includes("admin_create") || granted.includes("admin_create_shared"))) return json({ error: "Admins only." }, 403);
 
   const body = await req.json();
   const username = String(body.username || "").trim().toLowerCase();
@@ -39,7 +42,11 @@ Deno.serve(async (req) => {
   const discord_username = String(body.discord_username || "").trim();
 
   if (!["user", "mod", "admin", "business", "nation"].includes(role)) return json({ error: "Bad account type." }, 400);
-  if (role !== "user" && !prof.is_head) {
+  const delegatedShared = (role === "business" || role === "nation") && granted.includes("admin_create_shared");
+  if (role === "user" && !(prof.is_admin || prof.is_head || granted.includes("admin_create"))) {
+    return json({ error: "You don't have permission to create user accounts." }, 403);
+  }
+  if (role !== "user" && !prof.is_head && !delegatedShared) {
     const headOnly: Record<string, string> = {
       business: "Only the head admin can create business accounts.",
       nation: "Only the head admin can create nation accounts.",

@@ -92,7 +92,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // /shops/?id=1 · /shops/pfa-exchange-42/ · /shops/pfa-exchange-42/listing/25/ · legacy slug
@@ -277,7 +277,7 @@ function paintListings(staff, isOwner) {
     if (canUseDeliveries(me) && isLinked(me) && typeof basketQtyControlHtml === "function") {
       end += basketQtyControlHtml(l.id, l, shop);
     }
-    if (staff) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
+    if (staff || grantedPerm(me, "mod_listings")) end += iconBtn("clock", { cls: "btn-timeout", title: l.timed_out ? "Remove timeout" : "Timeout listing", attrs: `data-act="listing-timeout" data-id="${l.id}" data-to="${l.timed_out ? 0 : 1}"` });
     if (!isOwner) end += iconBtn("flag", { cls: "btn-report", title: "Report listing", attrs: `data-act="report" data-type="listing" data-id="${l.id}"` });
     end += `</span>`;
     const hl = isFindHighlight(l);
@@ -423,7 +423,7 @@ async function load() {
 
   const isOwner = !!(s && userOwnsShop(s, me && me.id));
   const hidden = s && (s.timed_out || s.archived || s.is_open === false || (s.profiles && s.profiles.timed_out));
-  if (error || !s || (hidden && !staff && !isOwner)) {
+  if (error || !s || (hidden && !staff && !isOwner && !grantedPerm(me, "mod_reports", "mod_shops", "mod_listings", "mod_comments", "mod_tips", "mod_delete_comments", "admin_accounts", "admin_delete_shops", "admin_transfer_shops", "admin_alias"))) {
     document.getElementById("name").textContent = "Shop not found";
     ["glance", "banner", "shop-mod-actions", "offers", "reviews", "rform", "comments", "cform", "rating", "shopicon", "desc"].forEach(id => document.getElementById(id).innerHTML = "");
     setMsg(msg, "That shop doesn't exist or isn't available.", "err");
@@ -492,9 +492,9 @@ async function load() {
   if (p.timed_out) banner += `<div class="banner"><span class="tag bad">owner account timed out</span> Hidden because the owner is timed out.</div>`;
   if (shopSaleActive(s)) banner += `<div class="banner"><span class="tag sale">(${esc(shopSaleLabel(s))}) sale!</span> ${s.sale_percent != null ? esc(s.sale_percent + "% off diamond prices") : "Special sale prices"}.</div>`;
   let btns = "";
-  if (staff) btns += iconBtn("clock", { cls: "btn-timeout", title: s.timed_out ? "Remove shop timeout" : "Timeout shop", attrs: `data-act="shop-timeout" data-to="${s.timed_out ? 0 : 1}"` });
+  if (staff || grantedPerm(me, "mod_shops")) btns += iconBtn("clock", { cls: "btn-timeout", title: s.timed_out ? "Remove shop timeout" : "Timeout shop", attrs: `data-act="shop-timeout" data-to="${s.timed_out ? 0 : 1}"` });
   if (!isOwner) btns += iconBtn("flag", { cls: "btn-report", title: "Report shop", attrs: `data-act="report" data-type="shop" data-id="${s.id}"` });
-  if (me && me.is_head && !isImpersonating() && s.owner_id && s.owner_id !== me.id && !p.is_head && !p.timed_out) {
+  if (me && canPerm(me, "impersonate") && !isImpersonating() && s.owner_id && s.owner_id !== me.id && !p.is_head && !p.timed_out) {
     btns += ` <button type="button" class="head-mini" data-act="head-login" data-id="${esc(s.owner_id)}">Log into owner</button>`;
   }
   if (me && me.is_head && s.owner_id) {
@@ -570,8 +570,8 @@ function paintReviewList(staff, isOwner) {
         : iconBtn("reply", { title: "Reply", attrs: `data-act="review-reply" data-id="${r.id}"` });
     }
     if (!mine) b += iconBtn("flag", { cls: "btn-report", title: "Report review", attrs: `data-act="report" data-type="review" data-id="${r.id}"` });
-    if (staff) b += iconBtn(r.timed_out ? "eye" : "eyeOff", { cls: "btn-timeout", title: r.timed_out ? "Unhide review" : "Hide review", attrs: `data-act="review-timeout" data-id="${r.id}" data-to="${r.timed_out ? 0 : 1}"` });
-    if (me && (me.is_admin || mine)) b += iconBtn("trash", { danger: true, title: "Delete review", attrs: `data-act="review-delete" data-id="${r.id}"` });
+    if (staff || grantedPerm(me, "mod_comments")) b += iconBtn(r.timed_out ? "eye" : "eyeOff", { cls: "btn-timeout", title: r.timed_out ? "Unhide review" : "Hide review", attrs: `data-act="review-timeout" data-id="${r.id}" data-to="${r.timed_out ? 0 : 1}"` });
+    if (me && (me.is_admin || mine || grantedPerm(me, "mod_delete_comments"))) b += iconBtn("trash", { danger: true, title: "Delete review", attrs: `data-act="review-delete" data-id="${r.id}"` });
     const pr = r.profiles;
     return `
       <div class="review" id="review-${r.id}">
@@ -646,8 +646,8 @@ function commentHtml(c, rootId, staff) {
   let b = "";
   if (hasAccountAccess(me) && !sharedAccount(me)) b += iconBtn("reply", { title: "Reply", attrs: `data-act="reply" data-root="${rootId}" data-name="${esc(userName(pr))}"` });
   if (!mine) b += iconBtn("flag", { cls: "btn-report", title: "Report comment", attrs: `data-act="report" data-type="comment" data-id="${c.id}"` });
-  if (staff) b += iconBtn(c.timed_out ? "eye" : "eyeOff", { cls: "btn-timeout", title: c.timed_out ? "Unhide comment" : "Hide comment", attrs: `data-act="comment-timeout" data-id="${c.id}" data-to="${c.timed_out ? 0 : 1}"` });
-  if (me && (me.is_admin || mine)) b += iconBtn("trash", { danger: true, title: "Delete comment", attrs: `data-act="comment-delete" data-id="${c.id}" data-path="${esc(c.image_path || "")}"` });
+  if (staff || grantedPerm(me, "mod_comments")) b += iconBtn(c.timed_out ? "eye" : "eyeOff", { cls: "btn-timeout", title: c.timed_out ? "Unhide comment" : "Hide comment", attrs: `data-act="comment-timeout" data-id="${c.id}" data-to="${c.timed_out ? 0 : 1}"` });
+  if (me && (me.is_admin || mine || grantedPerm(me, "mod_delete_comments"))) b += iconBtn("trash", { danger: true, title: "Delete comment", attrs: `data-act="comment-delete" data-id="${c.id}" data-path="${esc(c.image_path || "")}"` });
   const img = c.image_path ? `<a href="${esc(publicUrl(c.image_path))}" target="_blank" rel="noopener"><img class="cimg" src="${esc(publicUrl(c.image_path))}" alt="picture in comment"></a>` : "";
   return `
     <div class="comment" id="comment-${c.id}">

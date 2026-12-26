@@ -126,7 +126,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 const params = new URLSearchParams(location.search);
 let id = params.get("id");
@@ -483,9 +483,9 @@ async function load() {
 
   let act = "";
   if (!own && myId) act += `<button class="small btn-report" id="rep">${org ? "Report account" : "Report user"}</button>`;
-  const canLogInto = !!(myProfile && myProfile.is_head && !own && !p.is_head && !p.timed_out && !isImpersonating());
+  const canLogInto = !!(myProfile && canPerm(myProfile, "impersonate") && !own && !p.is_head && !p.timed_out && !isImpersonating() && (myProfile.is_head || (!p.is_admin && !p.is_mod)));
   if (canLogInto) act += `<button type="button" class="head-mini" id="head-login">Log into user</button>`;
-  if (myProfile && myProfile.is_head) act += `<a class="head-mini" href="${esc(pageHref("logs", "courier=" + encodeURIComponent(p.id)))}">Logs</a>`;
+  if (myProfile && canPerm(myProfile, "logs")) act += `<a class="head-mini" href="${esc(pageHref("logs", "courier=" + encodeURIComponent(p.id)))}">Logs</a>`;
   const actionsEl = document.getElementById("actions");
   actionsEl.innerHTML = act;
   actionsEl.hidden = !act;
@@ -567,8 +567,9 @@ async function load() {
     .select("id, owner_id, name, styled_name, icon_item, icon_path, city, nation, x, z, timed_out, archived, is_open, sale_name, sale_percent, sale_label, sale_starts_at, sale_ends_at, sale_active, listings(id, updated_at), reviews(rating, traded, timed_out)")
     .eq("owner_id", p.id).order("name");
   const full = (shopsFull || []).filter(s => {
-    if ((s.archived || s.is_open === false) && !own && !isStaff(myProfile)) return false;
-    return !s.timed_out || own || isStaff(myProfile);
+    const delegated = grantedPerm(myProfile, "mod_reports", "mod_shops", "mod_listings", "mod_comments", "mod_tips", "mod_delete_comments", "admin_accounts", "admin_delete_shops", "admin_transfer_shops", "admin_alias");
+    if ((s.archived || s.is_open === false) && !own && !isStaff(myProfile) && !delegated) return false;
+    return !s.timed_out || own || isStaff(myProfile) || delegated;
   });
 
   full.forEach(s => {

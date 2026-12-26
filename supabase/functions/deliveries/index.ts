@@ -4,6 +4,7 @@
 // Optional: CIVSHOPS_BOT_SECRET. If unset, the Discord bot secret is read from discord_bot_settings.
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildOpenJobMessage, shopIdsForJob } from "./job-message.ts";
+import { grantedPermissions } from "../_shared/permissions.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -1558,9 +1559,40 @@ Deno.serve(async (req) => {
   }
   if (!me || me.timed_out) return json({ error: "Account unavailable." }, 403);
 
+  let granted: string[] = [];
+  const deliveryPermissionActions: Record<string, string> = {
+    admin_money: "admin_money",
+    list_po_boxes: "admin_deliveries",
+    list: "admin_deliveries",
+    get: "admin_deliveries",
+    list_applications: "admin_deliveries",
+    review_application: "admin_deliveries",
+    list_couriers: "admin_deliveries",
+    set_courier: "admin_deliveries",
+    upsert_po_box: "admin_deliveries",
+    admin_warnings: "admin_deliveries",
+    resolve_warning: "admin_deliveries",
+    tick: "admin_deliveries",
+    seed_beta: "delivery_seed",
+    mark_ready: "delivery_override",
+    claim: "delivery_override",
+    start: "delivery_override",
+    finish: "delivery_override",
+    cancel: "delivery_override",
+    track: "delivery_override",
+    wallet_queue: "wallet",
+    wallet_credit: "wallet",
+    wallet_mark_paid: "wallet",
+    wallet_reject: "wallet"
+  };
+  if (!botSecret && !me.is_head && (Object.prototype.hasOwnProperty.call(deliveryPermissionActions, action) || action.startsWith("logs_"))) {
+    granted = await grantedPermissions(admin, me.id);
+  }
+  const can = (permission: string) => !!me.is_head || granted.includes(permission);
+
   try {
     if (action === "admin_money") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_money")) return json({ error: "Head admin only." }, 403);
       const { data: accounts } = await admin
         .from("monument_accounts")
         .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system");
@@ -2422,7 +2454,7 @@ Deno.serve(async (req) => {
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.status !== "PENDING_DROP") return json({ error: "Not awaiting drop-off." }, 400);
       const allowed =
-        me.is_head ||
+        can("delivery_override") ||
         d.sender_id === me.id ||
         (d.type === "STORE_DROP" && d.seller_id === me.id);
       if (!allowed) return json({ error: "Only the sender/seller can mark ready." }, 403);
@@ -2444,13 +2476,13 @@ Deno.serve(async (req) => {
       if (error || !d) return json({ error: "Delivery not found." }, 404);
       if (d.status !== "OPEN_FOR_CLAIM") return json({ error: "Job is not open for claim." }, 400);
       const sellerSelf = !!d.self_delivery && d.seller_id === me.id;
-      if (!me.is_courier && !me.is_head && !sellerSelf) {
+      if (!me.is_courier && !can("delivery_override") && !sellerSelf) {
         return json({ error: "Couriers only." }, 403);
       }
-      if (d.self_delivery && !sellerSelf && !me.is_head) {
+      if (d.self_delivery && !sellerSelf && !can("delivery_override")) {
         return json({ error: "This job is for the shop owner only." }, 403);
       }
-      if (!me.is_head && !modOnline(me.last_mod_heartbeat_at)) return modRequiredResponse();
+      if (!can("delivery_override") && !modOnline(me.last_mod_heartbeat_at)) return modRequiredResponse();
       // Never claim a job you placed / are receiving / are selling (unless self-delivery owner).
       if (
         !sellerSelf &&
@@ -2505,7 +2537,7 @@ Deno.serve(async (req) => {
 
     // Legacy "start" used to mark pickup without checking location. Only head can do that now.
     if (action === "start") {
-      if (!me.is_head) {
+      if (!can("delivery_override")) {
         return json({ error: "Reach the pickup in game with the CivShops mod running." }, 403);
       }
       const id = String(body.delivery_id || "");
@@ -2522,8 +2554,8 @@ Deno.serve(async (req) => {
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
-      if (d.courier_id !== me.id && !me.is_head) return json({ error: "Not your job." }, 403);
-      if (!me.is_courier && !me.is_head && !(d.self_delivery && d.seller_id === me.id)) {
+      if (d.courier_id !== me.id && !can("delivery_override")) return json({ error: "Not your job." }, 403);
+      if (!me.is_courier && !can("delivery_override") && !(d.self_delivery && d.seller_id === me.id)) {
         return json({ error: "Couriers only." }, 403);
       }
       if (!["CLAIMED", "IN_TRANSIT"].includes(d.status)) {
@@ -2532,7 +2564,7 @@ Deno.serve(async (req) => {
 
       // Stage 3 gate: pickup AND drop-off in game, including shop-owner self-delivery.
       // The courier or delivering owner must also have the mod running. Head force skips both.
-      const headForce = !!me.is_head && body.force === true;
+      const headForce = can("delivery_override") && body.force === true;
       if (!headForce && !(d.pickup_arrived_at && d.dropoff_arrived_at)) {
         const missing = !d.pickup_arrived_at ? "the pickup" : "the drop-off";
         return json({
@@ -2859,7 +2891,7 @@ Deno.serve(async (req) => {
       const id = String(body.delivery_id || "");
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Delivery not found." }, 404);
-      if (!(me.is_head || d.sender_id === me.id)) return json({ error: "Cannot cancel." }, 403);
+      if (!(can("delivery_override") || d.sender_id === me.id)) return json({ error: "Cannot cancel." }, 403);
       // Store orders (courier or shop-owner self-delivery) are not cancellable/refundable by the buyer.
       if (d.type === "STORE_BUY" || d.type === "STORE_DROP" || d.self_delivery) {
         return json({ error: "Store deliveries can’t be cancelled or refunded." }, 400);
@@ -2899,7 +2931,7 @@ Deno.serve(async (req) => {
         }
         q = q.eq("courier_id", me.id);
       } else if (scope === "admin") {
-        if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+        if (!can("admin_deliveries") && !can("delivery_override") && !me.is_admin) return json({ error: "Admin only." }, 403);
       } else {
         // mine: sender, receiver, seller
         const { data, error } = await admin
@@ -2925,7 +2957,9 @@ Deno.serve(async (req) => {
         .single();
       if (error || !d) return json({ error: "Not found." }, 404);
       const allowed =
-        me.is_head ||
+        can("admin_deliveries") ||
+        can("delivery_override") ||
+        can("logs") ||
         me.is_admin ||
         d.sender_id === me.id ||
         d.receiver_id === me.id ||
@@ -2944,7 +2978,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "list_applications") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_deliveries")) return json({ error: "Head admin only." }, 403);
       const { data, error } = await admin
         .from("courier_applications")
         .select("*, profiles!courier_applications_applicant_id_fkey(username, mc_username, discord_username)")
@@ -2955,7 +2989,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "review_application") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_deliveries")) return json({ error: "Head admin only." }, 403);
       const id = String(body.application_id || "");
       const decision = String(body.decision || "");
       if (!["accepted", "denied"].includes(decision)) return json({ error: "Bad decision." }, 400);
@@ -2983,7 +3017,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "list_couriers") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_deliveries")) return json({ error: "Head admin only." }, 403);
       const { data, error } = await admin
         .from("profiles")
         .select("id, username, mc_username, discord_username, courier_rating, courier_strikes, timed_out")
@@ -2994,7 +3028,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "set_courier") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_deliveries")) return json({ error: "Head admin only." }, 403);
       const username = String(body.username || "").trim().toLowerCase();
       const make = !!body.make;
       const { data: target } = await admin.from("profiles").select("id").eq("username", username).maybeSingle();
@@ -3012,7 +3046,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "upsert_po_box") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("admin_deliveries")) return json({ error: "Head admin only." }, 403);
       const settings = await getSettings(admin);
       const kind = String(body.kind || "");
       if (!["PICKUP", "DROPOFF"].includes(kind)) return json({ error: "kind must be PICKUP or DROPOFF." }, 400);
@@ -3216,7 +3250,7 @@ Deno.serve(async (req) => {
       const { data: d, error } = await admin.from("deliveries").select("*").eq("id", id).single();
       if (error || !d) return json({ error: "Not found." }, 404);
       const allowed =
-        me.is_head ||
+        can("delivery_override") ||
         me.is_admin ||
         d.sender_id === me.id ||
         d.receiver_id === me.id ||
@@ -3235,7 +3269,7 @@ Deno.serve(async (req) => {
 
     // ---- Head-admin logs page ----
     if (action === "logs_deliveries") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const { data, error } = await admin
         .from("deliveries")
         .select("id, type, status, sender_id, receiver_id, seller_id, courier_id, shop_id, pickup_label, pickup_city, dropoff_city, items_summary, item_cost, total_charged, created_at, delivered_at, self_delivery")
@@ -3277,7 +3311,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_delivery") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const id = String(body.delivery_id || "");
       if (!id) return json({ error: "delivery_id required." }, 400);
       const { data: d, error } = await admin.from("deliveries").select("*, delivery_items(*)").eq("id", id).maybeSingle();
@@ -3335,7 +3369,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_summary") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const { data: rows, error: sErr } = await admin.rpc("courier_log_summary");
       if (sErr) return json({ error: sErr.message }, 400);
       const list = (rows || []) as Array<Record<string, unknown>>;
@@ -3359,7 +3393,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_events") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const courierId = String(body.courier_id || "");
       if (!courierId) return json({ error: "courier_id required." }, 400);
       const allowed = new Set(["PING", "INVENTORY_DIFF", "ITEM_DROP", "JOB"]);
@@ -3404,7 +3438,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_visits") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const settings = await getSettings(admin);
       const toIso = body.to ? String(body.to) : new Date().toISOString();
       const fromIso = body.from ? String(body.from) : new Date(Date.parse(toIso) - 7 * 86400_000).toISOString();
@@ -3418,7 +3452,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_search") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const settings = await getSettings(admin);
       const radius = pickupRadius(settings);
       const courierId = body.courier_id ? String(body.courier_id) : null;
@@ -3514,7 +3548,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "logs_other") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("logs")) return json({ error: "Head admin only." }, 403);
       const kind = String(body.kind || "warnings");
       if (kind === "unmodded") {
         const { data, error: uErr } = await admin
@@ -3541,7 +3575,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "admin_warnings") {
-      if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+      if (!can("admin_deliveries") && !me.is_admin) return json({ error: "Admin only." }, 403);
       const { data, error } = await admin
         .from("admin_warnings")
         .select("*")
@@ -3553,14 +3587,14 @@ Deno.serve(async (req) => {
     }
 
     if (action === "resolve_warning") {
-      if (!me.is_head && !me.is_admin) return json({ error: "Admin only." }, 403);
+      if (!can("admin_deliveries") && !me.is_admin) return json({ error: "Admin only." }, 403);
       await admin.from("admin_warnings").update({ resolved: true }).eq("id", String(body.warning_id || ""));
       return json({ ok: true });
     }
 
     if (action === "tick") {
       // Couriers/bot/head can invoke; service does the work
-      if (!me.is_head && !me.is_courier && !me.is_admin) {
+      if (!can("admin_deliveries") && !me.is_courier && !me.is_admin) {
         return json({ error: "Forbidden." }, 403);
       }
       const result = await runTick(admin);
@@ -3568,7 +3602,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "seed_beta") {
-      if (!me.is_head) return json({ error: "Head admin only." }, 403);
+      if (!can("delivery_seed")) return json({ error: "Head admin only." }, 403);
       const result = await seedBeta(admin, me);
       return json(result);
     }
@@ -3645,7 +3679,7 @@ Deno.serve(async (req) => {
     if (action.startsWith("wallet_") || action === "deposit_request" || action === "withdraw_request" || action === "cancel_wallet_request" || action === "wallet_transfer") {
       if (!canUseDeliveries(me)) return json({ error: "Log in to use the wallet." }, 403);
       const staffOnly = new Set(["wallet_queue", "wallet_credit", "wallet_mark_paid", "wallet_reject"]);
-      if (staffOnly.has(action) && !me.is_head) return json({ error: "Head admin only." }, 403);
+      if (staffOnly.has(action) && !can("wallet")) return json({ error: "Head admin only." }, 403);
       const linked = !!(me.discord_id && me.mc_uuid);
       const sharedWallet = !!(me.is_business || me.is_nation);
       if (!staffOnly.has(action) && !linked && !sharedWallet && !me.is_head) {

@@ -7,7 +7,7 @@
 <title>Moderation - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=87">
+<link rel="stylesheet" href="../style.css?v=89">
 </head>
 <body class="mod-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -108,7 +108,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 const msg = document.getElementById("msg");
 const filter = document.getElementById("filter");
@@ -117,7 +117,7 @@ let me = null;
 let data = { users: [], shops: [], listings: [], comments: [], reviews: [], reports: [], tipVotes: [] };
 
 async function load() {
-  const ctx = await requireLogin("staff");
+  const ctx = await requireLogin("moderation");
   if (!ctx) return;
   me = ctx.profile;
   const [u, s, l, c, r, rv, tv] = await Promise.all([
@@ -133,7 +133,7 @@ async function load() {
   render();
 }
 
-const canTimeoutUser = u => !u.is_head && (!u.is_admin || me.is_head) && (!u.is_mod || me.is_admin);
+const canTimeoutUser = u => canModerate(me, "mod_users") && !u.is_head && (!u.is_admin || me.is_head) && (!u.is_mod || me.is_admin);
 const tbtn = (kind, id, on) =>
   `<button class="small ico-label btn-timeout" data-kind="${kind}" data-id="${id}" data-to="${on ? 1 : 0}">${uiIcon("clock")} ${on ? "Timeout" : "Remove timeout"}</button>`;
 const listingText = l => `${l.want_amount}${l.want_unit ? " " + l.want_unit.toUpperCase() : ""} ${l.want_item} \u2192 ${l.sell_amount}${l.sell_unit ? " " + l.sell_unit.toUpperCase() : ""} ${l.sell_item}`;
@@ -163,6 +163,29 @@ function targetInfo(r) {
 }
 
 function render() {
+  const sections = {
+    reports: canModerate(me, "mod_reports"),
+    tips: canModerate(me, "mod_tips"),
+    accounts: canModerate(me, "mod_users"),
+    shops: canModerate(me, "mod_shops"),
+    listings: canModerate(me, "mod_listings")
+  };
+  Object.entries(sections).forEach(([name, visible]) => {
+    const el = document.querySelector(`section[data-collapse="${name}"]`);
+    if (el) el.style.display = visible ? "" : "none";
+  });
+  const tools = document.querySelector(".mod-tools");
+  if (tools) tools.style.display = sections.accounts || sections.shops || sections.listings ? "" : "none";
+  let extra = document.getElementById("mod-comments-section");
+  const showComments = !isStaff(me) && !me.is_head && grantedPerm(me, "mod_comments", "mod_delete_comments");
+  if (showComments && !extra) {
+    extra = document.createElement("section");
+    extra.id = "mod-comments-section";
+    extra.className = "mod-section";
+    extra.innerHTML = '<div class="mod-section-head"><h2>Comments and reviews</h2></div><div class="mod-list" id="mod-comments"></div>';
+    document.querySelector("main").appendChild(extra);
+  }
+
   const f = norm(filter.value);
   const hit = (...parts) => !f || parts.some(p => String(p ?? "").toLowerCase().includes(f));
 
@@ -170,7 +193,8 @@ function render() {
   document.getElementById("reports").innerHTML = open.map(r => {
     const t = targetInfo(r);
     const who = data.users.find(u => u.id === r.reporter_id);
-    const canT = t && !t.noTimeout && !t.out && (t.user ? t.canTimeout : true);
+    const contentPerm = { shops: "mod_shops", listings: "mod_listings", comments: "mod_comments", reviews: "mod_comments" };
+    const canT = t && !t.noTimeout && !t.out && (t.user ? t.canTimeout : canModerate(me, contentPerm[t.table]));
     const href = t ? `href="${esc(t.href)}"` : "";
     const parsed = parseReportReason(r);
     return `<div class="card mod-report-card">
@@ -202,7 +226,7 @@ function render() {
       : shop ? `<a href="${shopPath(shop)}" style="color:var(--accent)">${esc(shop.name)}</a>` : "";
     let acts = "";
     if (u && canTimeoutUser(u) && !stillTimedOut(u)) acts += `<button class="small ico-label btn-timeout" data-kind="user" data-id="${u.id}" data-to="1">${uiIcon("clock")} Timeout account</button>`;
-    if (l && !stillTimedOut(l)) acts += tbtn("listing", l.id, true);
+    if (l && !stillTimedOut(l) && canModerate(me, "mod_listings")) acts += tbtn("listing", l.id, true);
     if (l) acts += `<button class="small btn-report" data-tipclear="${l.id}">Clear tip votes</button>`;
     if (u) acts += `<button class="small btn-report" data-tipclear-user="${u.id}">Clear their tip votes</button>`;
     return `<div class="card">
@@ -239,6 +263,23 @@ function render() {
         ${stillTimedOut(l) ? `<span class="tag bad">timed out</span> <span class="meta">${esc(timeoutUntilLabel(l))}</span>` : ""}</div>
       ${tbtn("listing", l.id, !stillTimedOut(l))}
     </div>`).join("") || '<p class="meta">None.</p>';
+
+  if (showComments) {
+    const rows = [
+      ...data.comments.map(c => ({ ...c, table: "comments", kind: "Comment" })),
+      ...data.reviews.map(c => ({ ...c, table: "reviews", kind: "Review" }))
+    ];
+    document.getElementById("mod-comments").innerHTML = rows
+      .filter(c => hit(c.body, c.profiles && userName(c.profiles)))
+      .map(c => `<div class="listing">
+        <div><b>${c.kind}</b> by ${esc(c.profiles ? userName(c.profiles) : "?")}: ${esc(c.body || "")}
+          ${stillTimedOut(c) ? '<span class="tag bad">hidden</span>' : ""}</div>
+        <div class="inline-actions">
+          ${canModerate(me, "mod_comments") ? `<button class="small" data-comment-act="timeout" data-table="${c.table}" data-id="${esc(c.id)}">${stillTimedOut(c) ? "Restore" : "Hide"}</button>` : ""}
+          ${canPerm(me, "mod_delete_comments") ? `<button class="small btn-report" data-comment-act="delete" data-table="${c.table}" data-id="${esc(c.id)}">Delete</button>` : ""}
+        </div>
+      </div>`).join("") || '<p class="meta">None.</p>';
+  }
 }
 
 filter.addEventListener("input", render);
@@ -246,6 +287,28 @@ filter.addEventListener("input", render);
 async function resolveReport(id) {
   await sb.from("reports").update({ status: "resolved" }).eq("id", id);
 }
+
+document.querySelector("main").addEventListener("click", async e => {
+  const cb = e.target.closest("button[data-comment-act]");
+  if (!cb) return;
+  const table = cb.dataset.table;
+  if (table !== "comments" && table !== "reviews") return;
+  const id = cb.dataset.id;
+  const row = data[table].find(x => same(x.id, id));
+  if (!row) return;
+  let err = null;
+  if (cb.dataset.commentAct === "delete") {
+    if (!await confirmModal({ title: "Delete", body: "Permanently delete this " + (table === "reviews" ? "review" : "comment") + "?", confirmLabel: "Delete", danger: true })) return;
+    const res = await sb.from(table).delete().eq("id", id);
+    err = res.error ? res.error.message : null;
+  } else {
+    err = await applyContentTimeout(table, id, !stillTimedOut(row));
+    if (err === "") return;
+  }
+  if (err) { setMsg(msg, err, "err"); return; }
+  setMsg(msg, "");
+  load();
+});
 
 document.querySelector("main").addEventListener("click", async e => {
   const clearL = e.target.closest("button[data-tipclear]");
