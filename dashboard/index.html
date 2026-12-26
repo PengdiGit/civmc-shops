@@ -134,7 +134,7 @@
 <script src="../item-picker.js"></script>
 <script src="../places.js"></script>
 <script src="../place-picker.js"></script>
-<script src="../app.js?v=113"></script>
+<script src="../app.js?v=114"></script>
 <script>
 let me = null;
 let shopsData = {};                 // shop id -> shop (with listings), from the last load
@@ -724,7 +724,8 @@ function dashGroupCollapseId(shopId, groupKey) {
 function dashGroupHeadHtml(shop, groupKey, label) {
   const hasIcon = !!groupIconEntry(shop, groupKey);
   const renameBtn = groupKey
-    ? iconBtn("pen", { title: "Rename group", attrs: `data-act="rename-group" data-group="${esc(groupKey)}"` })
+    ? iconBtn("pen", { title: "Rename group",
+      suggestions: "groups", attrs: `data-act="rename-group" data-group="${esc(groupKey)}"` })
     : "";
   const dragHandle = groupKey
     ? `<div class="dash-group-drag-handle" draggable="true" role="button" tabindex="0" aria-label="Drag to reorder group" title="Drag to reorder group">
@@ -1447,6 +1448,7 @@ document.getElementById("shops").addEventListener("click", async e => {
     const shop = shopsData[shopElEarly.dataset.shop];
     const name = await promptModal({
       title: "New group",
+      suggestions: "groups",
       body: "Section label on your public shop page (sidebar + headings).",
       label: "Group name",
       maxLength: 60,

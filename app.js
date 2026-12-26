@@ -1755,6 +1755,7 @@ function openBundleContentsEditor(initial) {
         amount = Math.min(64, amount);
         const ench = await promptModal({
           title: "Slot enchants (optional)",
+          suggestions: "enchants",
           label: "e.g. Protection IV, Unbreaking III",
           defaultValue: cur && cur.item === name ? (cur.enchants || "") : "",
           maxLength: 300,
@@ -3844,9 +3845,10 @@ function promptModal(opts) {
         <button type="button" class="primary small" data-ui-ok>${esc(o.confirmLabel || "OK")}</button>
       </div>
     </div>`;
+    const input = root.querySelector("#" + inputId);
+    if (o.suggestions) window.bindSuggestions(input, o.suggestions);
     document.body.appendChild(root);
     document.body.classList.add("ui-modal-open");
-    const input = root.querySelector("#" + inputId);
     const done = v => { closeUiModal(); resolve(v); };
     root.querySelector("[data-ui-cancel]").onclick = () => done(null);
     root.querySelector("[data-ui-ok]").onclick = () => done(input.value);
@@ -5391,3 +5393,441 @@ function startSiteAnalytics() {
   });
 }
 startSiteAnalytics();
+
+// ---- Shared suggestions for fields backed by a known list ----
+// Use data-suggestions="items|cities|nations|places|users|users-login|shops|enchants|mixed"
+// or registerSuggestionSource() for a new list. Use data-suggestions="off" to disable.
+(function () {
+  const custom = new Map();
+  const cache = new Map();
+  const scripts = new Map();
+  let input = null, box = null, choices = [], highlighted = -1, seq = 0, segment = null;
+  let guideTitles = null;
+
+  const normalize = s => String(s ?? "").toLowerCase().replace(/_/g, " ").trim();
+
+  function loadScript(file, ready) {
+    if (ready()) return Promise.resolve();
+    if (!scripts.has(file)) {
+      scripts.set(file, new Promise(resolve => {
+        const script = document.createElement("script");
+        script.src = siteBase() + "/" + file;
+        script.onload = () => resolve();
+        script.onerror = () => { scripts.delete(file); script.remove(); resolve(); };
+        document.head.appendChild(script);
+      }));
+    }
+    return scripts.get(file);
+  }
+
+  function cached(key, load) {
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.promise;
+    const promise = Promise.resolve().then(load).catch(() => {
+      cache.delete(key);
+      return [];
+    });
+    cache.set(key, { at: Date.now(), promise });
+    return promise;
+  }
+
+  async function rows(table, columns) {
+    if (typeof sb === "undefined" || !sb) return [];
+    const all = [];
+    for (let from = 0; from < 5000; from += 1000) {
+      const { data, error } = await sb.from(table).select(columns).range(from, from + 999);
+      if (error) throw new Error(error.message || "Could not load suggestions.");
+      all.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return all;
+  }
+
+  async function items() {
+    await loadScript("items.js?v=2", () => typeof ITEMS !== "undefined");
+    return typeof ITEMS !== "undefined" ? ITEMS : [];
+  }
+  async function places() {
+    await loadScript("places.js", () => typeof CIVMC_PLACES !== "undefined");
+    return typeof CIVMC_PLACES !== "undefined" ? CIVMC_PLACES : { cities: [], nations: [] };
+  }
+  const users = () => cached("users", () => rows("profiles", "username,mc_username"));
+  const shops = () => cached("shops", () => rows("shops", "name"));
+  const enchants = () => cached("enchants", () => loadEnchantCatalog());
+
+  const sources = {
+    items,
+    "item-list": items,
+    cities: async () => (await places()).cities || [],
+    nations: async () => (await places()).nations || [],
+    places: async () => { const p = await places(); return [...(p.cities || []), ...(p.nations || [])]; },
+    users: async () => (await users()).flatMap(p => [p.username, p.mc_username]),
+    "users-login": async () => (await users()).map(p => p.username),
+    shops: async () => (await shops()).map(s => s.name),
+    enchants,
+    "enchants-optional": enchants,
+    mixed: async () => {
+      const lists = await Promise.all([items(), sources.places(), sources.users(), sources.shops()]);
+      return lists.flat();
+    },
+    "shop-listings": async () => {
+      if (typeof shop !== "undefined" && shop && Array.isArray(shop.listings)) {
+        return shop.listings.flatMap(l => [l.sell_item, l.want_item, l.group_name]);
+      }
+      return items();
+    },
+    groups: async el => {
+      if (typeof shopsData === "undefined") return [];
+      const card = el.closest("[data-shop]");
+      const entries = Object.values(shopsData || {});
+      const selected = card ? entries.filter(s => String(s.id) === String(card.dataset.shop)) : entries;
+      return (selected.length ? selected : entries).flatMap(s => [
+        ...(Array.isArray(s.group_order) ? s.group_order : []),
+        ...(s.listings || []).map(l => l.group_name)
+      ]);
+    },
+    "buy-orders": async () => {
+      const orders = await cached("buy-orders", () => rows("buy_orders", "title"));
+      return [...orders.map(o => o.title), ...(await items())];
+    },
+    "message-users": async (el, query) => {
+      const { data, error } = await sb.rpc("chat", { p_action: "search", p_data: { q: query } });
+      return error ? [] : (data?.people || []).map(p => p.username);
+    },
+    conversations: async () => {
+      const { data, error } = await sb.rpc("chat", { p_action: "inbox", p_data: {} });
+      return error ? [] : (data?.conversations || []).flatMap(c => [c.person?.username, c.person?.mc_username]);
+    },
+    guides: async () => {
+      const links = [...document.querySelectorAll("#guide-index a, noscript a")];
+      const found = links.map(a => (a.querySelector("h2,h3,h4,strong,b") || a).textContent.trim()).filter(Boolean);
+      if (!guideTitles || found.length > guideTitles.length) guideTitles = found;
+      return guideTitles;
+    }
+  };
+
+  window.registerSuggestionSource = function (name, getOptions) {
+    sources[name] = getOptions;
+  };
+  window.bindSuggestions = function (el, source) {
+    if (!el) return;
+    if (typeof source === "function") {
+      custom.set(el, source);
+      el.dataset.suggestions = "custom";
+    } else {
+      custom.delete(el);
+      el.dataset.suggestions = source;
+    }
+  };
+
+  function detect(el) {
+    if (!el || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return null;
+    if (el.disabled || el.readOnly) return null;
+    if (el instanceof HTMLInputElement && !["text", "search"].includes(el.type)) return null;
+    if (el.dataset.suggestions === "off") return null;
+    if (custom.has(el)) return "custom";
+    if (el.dataset.suggestions) return el.dataset.suggestions;
+    const page = currentPageSlug();
+    const id = el.id || "";
+    if ((page === "home" && id === "q") || el.closest(".place-combo") || (el.getAttribute("role") === "combobox" && !el.hasAttribute("data-shared-suggestions"))) return null;
+
+    const list = el.getAttribute("list");
+    if (list) {
+      el.dataset.suggestionList = list;
+      el.removeAttribute("list");
+    }
+    if (el.dataset.suggestionList) return "datalist";
+
+    const specific = {
+      admin: { "alias-to": "places", "po-owner": "users-login", "courier-user": "users-login", filter: "mixed" },
+      moderation: { filter: "mixed" },
+      market: { filter: "items" },
+      shops: { lq: "shop-listings" },
+      home: { "f-enchant": "enchants" },
+      logs: { "player-filter": "users", "q-contains": "items", "q-quick": "log-query", "delivery-filter": "mixed" },
+      settings: { "head-login-user": "users-login" },
+      wallet: { "tf-user": "users-login" },
+      "buy-orders": { "bo-q": "buy-orders" },
+      messages: { "chat-search": "message-users", "chat-filter": "conversations" },
+      deliveries: { "items-summary": "item-list" },
+      guides: { "guide-q": "guides" }
+    };
+    if (specific[page]?.[id]) return specific[page][id];
+    if (el.matches(".dash-enchants")) return "enchants";
+    if (el.matches(".b-group")) return "groups";
+    if (page === "buy-orders" && el.dataset.f === "item") return "items";
+    if (page === "buy-orders" && el.dataset.f === "notes") return "enchants-optional";
+
+    // Recognize common names used by newly added fields.
+    if (el instanceof HTMLTextAreaElement) return null;
+    if (["login", "signup", "forgot", "welcome", "verify"].includes(page)) return null;
+    const key = [id, el.name, el.dataset.f, el.dataset.field].filter(Boolean).join("-")
+      .replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+    const tokens = key.split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.some(t => ["password", "pw", "description", "notes", "note", "message", "title", "id", "uuid"].includes(t))) return null;
+    if (tokens.some(t => ["city", "cities", "town"].includes(t))) return "cities";
+    if (tokens.some(t => ["nation", "nations"].includes(t))) return "nations";
+    if (tokens.some(t => ["item", "items", "material", "materials"].includes(t))) return "items";
+    if (tokens.some(t => ["enchant", "enchants", "enchantment", "enchantments"].includes(t))) return "enchants";
+    return null;
+  }
+
+  function close() {
+    seq++;
+    if (box) box.hidden = true;
+    if (input) {
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+    choices = [];
+    highlighted = -1;
+  }
+
+  function position() {
+    if (!box || box.hidden || !input) return;
+    if (!input.isConnected) { close(); return; }
+    const r = input.getBoundingClientRect();
+    const width = Math.min(Math.max(r.width, 200), window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    box.style.left = left + "px";
+    box.style.width = width + "px";
+    box.style.boxSizing = "border-box";
+    if (below < 160 && above > below) {
+      box.style.top = "auto";
+      box.style.bottom = (window.innerHeight - r.top + 4) + "px";
+      box.style.maxHeight = Math.max(80, Math.min(280, above)) + "px";
+    } else {
+      box.style.bottom = "auto";
+      box.style.top = (r.bottom + 4) + "px";
+      box.style.maxHeight = Math.max(80, Math.min(280, below)) + "px";
+    }
+  }
+
+  function getSegment(el, type) {
+    const value = el.value;
+    const cursor = el.selectionStart == null ? value.length : el.selectionStart;
+    let start = 0, end = value.length;
+    if (["enchants", "enchants-optional", "item-list"].includes(type)) {
+      const re = /[,;\n]/g;
+      let m;
+      while ((m = re.exec(value))) {
+        if (m.index < cursor) start = m.index + 1;
+        else { end = m.index; break; }
+      }
+    } else if (type === "log-query") {
+      const re = /\b(type|time|contains|player|min|exact)\s*:/ig;
+      let m, last = null;
+      while ((m = re.exec(value))) {
+        if (m.index < cursor) last = { key: m[1].toLowerCase(), end: re.lastIndex };
+        else { end = m.index; break; }
+      }
+      if (!last) return { start: 0, end: value.length, query: "", type: null };
+      start = last.end;
+      type = last.key === "contains" ? "items" : last.key === "player" ? "users" : null;
+    }
+    let raw = value.slice(start, end);
+    const leading = raw.length - raw.trimStart().length;
+    start += leading;
+    raw = value.slice(start, end);
+    if (type === "item-list") {
+      const quantity = raw.match(/^\d+(?:\s*(?:x|×|stacks?|stacks? of|cs|ci))?\s+/i);
+      if (quantity) start += quantity[0].length;
+    }
+    return { start, end, query: value.slice(start, end).trim(), type };
+  }
+
+  function rank(list, query) {
+    const q = normalize(query);
+    const alias = typeof PLACE_ALIASES !== "undefined" ? normalize(PLACE_ALIASES[q] || "") : "";
+    const seen = new Set();
+    const out = [];
+    for (const raw of list || []) {
+      if (raw == null) continue;
+      const value = String(raw).trim();
+      const n = normalize(value);
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      let score = -1;
+      if (!q) score = 3;
+      else if (n === q) score = 0;
+      else if (n.startsWith(q)) score = 1;
+      else if (n.split(/\s+/).some(w => w.startsWith(q))) score = 2;
+      else if (n.includes(q) || q.split(/\s+/).every(w => n.includes(w))) score = 3;
+      else if (alias && n === alias) score = 1;
+      else {
+        const singular = q.split(/\s+/).map(w => w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);
+        if (singular.every(w => n.includes(w))) score = 4;
+      }
+      if (score >= 0) out.push({ value, score, order: out.length });
+    }
+    out.sort((a, b) => a.score - b.score || a.order - b.order);
+    return out.slice(0, 8).map(x => x.value);
+  }
+
+  function paintHighlight() {
+    if (!box) return;
+    [...box.children].forEach((el, i) => {
+      el.classList.toggle("on", i === highlighted);
+      el.setAttribute("aria-selected", String(i === highlighted));
+    });
+    if (highlighted >= 0 && box.children[highlighted]) {
+      input.setAttribute("aria-activedescendant", box.children[highlighted].id);
+      box.children[highlighted].scrollIntoView({ block: "nearest" });
+    } else if (input) input.removeAttribute("aria-activedescendant");
+  }
+
+  function accept(index) {
+    if (!input || !segment || choices[index] == null) return;
+    const el = input;
+    const value = choices[index];
+    const suffix = el.value.slice(segment.end);
+    const trailing = el.value.slice(segment.start, segment.end).match(/\s*$/)[0];
+    const next = el.value.slice(0, segment.start) + value + (suffix ? trailing : "") + suffix;
+    if (el.maxLength >= 0 && next.length > el.maxLength) { close(); return; }
+    const cursor = segment.start + value.length;
+    el.value = next;
+    close();
+    el.focus({ preventScroll: true });
+    try { el.setSelectionRange(cursor, cursor); } catch (_) {}
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    close();
+  }
+
+  let accepting = false;
+  function choose(index) {
+    accepting = true;
+    try { accept(index); } finally { accepting = false; }
+  }
+
+  async function refresh(el, focused = false) {
+    if (accepting) return;
+    const type = detect(el);
+    if (!type) {
+      if (input && input !== el) close();
+      return;
+    }
+    if (input && input !== el) close();
+    input = el;
+    const request = ++seq;
+    const part = getSegment(el, type);
+    segment = part;
+    if (!part.type || (["enchants-optional", "item-list"].includes(type) && !part.query)) {
+      close();
+      return;
+    }
+    try {
+      let list;
+      if (part.type === "custom") list = await custom.get(el)(el, part.query);
+      else if (part.type === "datalist") {
+        const dl = document.getElementById(el.dataset.suggestionList);
+        list = dl ? [...dl.options].filter(o => !o.disabled).map(o => o.value || o.textContent) : [];
+        if (!list.length) {
+          const key = (el.id + " " + el.name + " " + el.dataset.suggestionList).toLowerCase();
+          if (/city|cities/.test(key)) list = await sources.cities();
+          else if (/nation/.test(key)) list = await sources.nations();
+          else if (/item/.test(key)) list = await sources.items();
+        }
+      } else if (sources[part.type]) {
+        list = await sources[part.type](el, part.query);
+      } else list = [];
+
+      if (request !== seq || input !== el || document.activeElement !== el || !el.isConnected) return;
+      let found = rank(list, part.query);
+      if (type === "enchants" || type === "enchants-optional") {
+        const existing = el.value.split(/[,;\n]/).map(normalize);
+        found = found.filter(v => !existing.includes(normalize(v)));
+      }
+      if (found.length === 1 && normalize(found[0]) === normalize(part.query)) found = [];
+      if (!found.length) { close(); return; }
+
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "shared-suggestions";
+        box.className = "ac-box";
+        box.setAttribute("role", "listbox");
+        box.hidden = true;
+        const style = document.createElement("style");
+        style.textContent = "#shared-suggestions{z-index:10000;overscroll-behavior:contain}#shared-suggestions .ac-item{overflow-wrap:anywhere;margin:0}#shared-suggestions[hidden]{display:none!important}";
+        document.head.appendChild(style);
+      }
+      const parent = el.closest("dialog") || document.body;
+      if (box.parentNode !== parent) parent.appendChild(box);
+      choices = found;
+      highlighted = -1;
+      box.replaceChildren(...found.map((value, i) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "ac-item";
+        option.id = "shared-suggestion-" + i;
+        option.tabIndex = -1;
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        option.textContent = value;
+        option.addEventListener("pointerdown", e => e.preventDefault());
+        option.addEventListener("mousedown", e => e.preventDefault());
+        option.addEventListener("click", e => {
+          e.preventDefault();
+          e.stopPropagation();
+          choose(i);
+        });
+        return option;
+      }));
+      el.setAttribute("data-shared-suggestions", "");
+      el.setAttribute("role", "combobox");
+      el.setAttribute("aria-autocomplete", "list");
+      el.setAttribute("aria-controls", box.id);
+      el.setAttribute("aria-expanded", "true");
+      if (!el.hasAttribute("autocomplete")) el.setAttribute("autocomplete", "off");
+      box.hidden = false;
+      position();
+    } catch (_) {
+      if (request === seq) close();
+    }
+  }
+
+  document.addEventListener("focusin", e => { refresh(e.target, true); });
+  document.addEventListener("input", e => {
+    if (accepting || e.isComposing) return;
+    refresh(e.target);
+  });
+  document.addEventListener("focusout", e => {
+    if (e.target === input) close();
+  });
+  document.addEventListener("pointerdown", e => {
+    if (box && !box.hidden && e.target !== input && !box.contains(e.target)) close();
+  });
+  document.addEventListener("keydown", e => {
+    if (!input || e.target !== input || e.isComposing) return;
+    if (!box || box.hidden) {
+      if (e.key === "ArrowDown" && detect(input)) {
+        e.preventDefault();
+        refresh(input);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "ArrowDown") highlighted = (highlighted + 1) % choices.length;
+      else highlighted = highlighted <= 0 ? choices.length - 1 : highlighted - 1;
+      paintHighlight();
+    } else if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && highlighted >= 0) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      choose(highlighted);
+    } else if (e.key === "Enter") {
+      close();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    }
+  }, true);
+  window.addEventListener("resize", position);
+  window.addEventListener("scroll", e => {
+    if (box && e.target !== box) position();
+  }, true);
+})();
