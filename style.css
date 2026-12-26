@@ -4855,6 +4855,8 @@ html[data-theme="light"] [data-tone="red"] { --guide-tone: #a34438; }
   #economy-wrap .economy-mode { max-width: none; }
 }
 
+#economy-wrap .economy-grid.economy-single { grid-template-columns: minmax(0, 1fr); }
+
 .ui-modal.permissions-modal { width: min(900px, calc(100vw - 24px)); max-width: 900px; max-height: calc(100vh - 24px); overflow: auto; box-sizing: border-box; }
 .permissions-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-height: 60vh; overflow: auto; }
 .permissions-group { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0; min-width: 0; }

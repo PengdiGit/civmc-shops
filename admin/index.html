@@ -410,21 +410,22 @@
 
   <section class="mod-section" id="economy-wrap" data-admin-page="compare" hidden>
     <div class="mod-section-head">
-      <h2>Economy comparison</h2>
+      <h2>Economy reports</h2>
     </div>
-    <p class="meta">Collect the shop and market data for two places into a prompt that asks Gemini to write a full comparison.</p>
+    <p class="meta">Collect the shop and market data for one place, or compare two places, in a prompt that asks Gemini to write a full document.</p>
     <form id="economy-form">
       <div class="economy-mode">
-        <label for="economy-mode">Compare</label>
+        <label for="economy-mode">Report type</label>
         <select id="economy-mode">
           <option value="city">Two cities</option>
           <option value="nation">Two nations</option>
           <option value="mixed">A city and a nation</option>
+          <option value="single">Single city or nation</option>
         </select>
       </div>
-      <div class="economy-grid">
+      <div class="economy-grid" id="economy-places">
       <fieldset class="economy-side">
-        <legend>First place</legend>
+        <legend id="economy-first-legend">First place</legend>
         <select id="economy-type-1" hidden aria-label="First place type">
           <option value="city">City</option>
           <option value="nation">Nation</option>
@@ -433,7 +434,7 @@
         <input id="economy-name-1" type="text" list="economy-list-1" maxlength="100" autocomplete="off" required>
         <datalist id="economy-list-1"></datalist>
       </fieldset>
-      <fieldset class="economy-side">
+      <fieldset class="economy-side" data-economy-second>
         <legend>Second place</legend>
         <select id="economy-type-2" hidden aria-label="Second place type">
           <option value="city">City</option>
@@ -483,13 +484,13 @@
         </div>
         <div class="economy-grid">
           <fieldset class="economy-side">
-            <legend>Additional location for first place</legend>
+            <legend id="economy-first-location">Additional location for first place</legend>
             <div class="economy-coords">
               <label>X <input id="economy-x-1" type="number" step="any"></label>
               <label>Z <input id="economy-z-1" type="number" step="any"></label>
             </div>
           </fieldset>
-          <fieldset class="economy-side">
+          <fieldset class="economy-side" data-economy-second>
             <legend>Additional location for second place</legend>
             <div class="economy-coords">
               <label>X <input id="economy-x-2" type="number" step="any"></label>
@@ -628,7 +629,7 @@ POST /wallets/transfer           {"from":"a","to":"b","amount":5}</pre>
 <script src="../place-picker.js"></script>
 <script src="../app.js?v=107"></script>
 <script src="../directory-ads-admin.js?v=38"></script>
-<script src="economy-compare.js?v=5"></script>
+<script src="economy-compare.js?v=6"></script>
 <script src="permissions.js?v=1"></script>
 <script>
 const msg = document.getElementById("msg");
@@ -1669,7 +1670,7 @@ const ADMIN_PAGES = [
   ["deliveries", "Deliveries"],
   ["sales", "Sales"],
   ["analytics", "Analytics"],
-  ["compare", "Economy comparison"],
+  ["compare", "Economy reports"],
   ["money", "Money"],
   ["api", "API"],
   ["unknowns", "Unknowns"],
