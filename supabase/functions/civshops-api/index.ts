@@ -190,7 +190,7 @@ async function walletView(admin: Admin, username: string) {
   const accountId = await ensureAccount(admin, profile);
   const { data: account, error } = await admin
     .from("monument_accounts")
-    .select("balance_diamonds, promo_diamonds")
+    .select("balance_diamonds, promo_diamonds, test_diamonds")
     .eq("id", accountId)
     .single();
   if (error || !account) throw new Error("Wallet account not found.");
@@ -200,7 +200,8 @@ async function walletView(admin: Admin, username: string) {
     username: profile.username,
     balance: round2(balance),
     credit: round2(credit),
-    withdrawable: round2(Math.max(0, balance - credit)),
+    test_money: round2(Number(account.test_diamonds) || 0),
+    withdrawable: round2(Math.max(0, balance - credit - (Number(account.test_diamonds) || 0))),
   };
 }
 
@@ -475,7 +476,7 @@ async function handleWallet(admin: Admin, req: Request, parts: string[], body: R
   if (req.method === "GET" && parts[0] === "wallets" && parts.length === 1) {
     const { data, error } = await admin
       .from("monument_accounts")
-      .select("balance_diamonds, promo_diamonds, owner_profile_id, label, external_ref, is_system")
+      .select("balance_diamonds, promo_diamonds, test_diamonds, owner_profile_id, label, external_ref, is_system")
       .order("label")
       .limit(limit);
     if (error) throw new Error(error.message);
@@ -495,7 +496,8 @@ async function handleWallet(admin: Admin, req: Request, parts: string[], body: R
           system: !!row.is_system,
           balance: round2(balance),
           credit: round2(credit),
-          withdrawable: round2(Math.max(0, balance - credit)),
+          test_money: round2(Number(row.test_diamonds) || 0),
+          withdrawable: round2(Math.max(0, balance - credit - (Number(row.test_diamonds) || 0))),
         };
       }),
     };
@@ -507,7 +509,7 @@ async function handleWallet(admin: Admin, req: Request, parts: string[], body: R
     const accountId = await ensureAccount(admin, profile);
     const { data, error } = await admin
       .from("monument_transactions")
-      .select("id, amount, memo, kind, delivery_id, created_at, from_account_id, to_account_id")
+      .select("id, amount, memo, kind, delivery_id, created_at, from_account_id, to_account_id, test_amount")
       .or(`from_account_id.eq.${accountId},to_account_id.eq.${accountId}`)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -517,6 +519,7 @@ async function handleWallet(admin: Admin, req: Request, parts: string[], body: R
       history: (data || []).map((tx) => ({
         id: tx.id,
         amount: Number(tx.amount),
+        test_amount: Number(tx.test_amount || 0),
         direction: tx.to_account_id === accountId ? "in" : "out",
         kind: tx.kind,
         memo: tx.memo,

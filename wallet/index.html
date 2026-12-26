@@ -64,6 +64,12 @@
             <p class="wallet-balance" id="balance"><span class="wallet-skel">Loading…</span></p>
           </div>
         </div>
+        <div id="test-money-total" hidden>
+          <p class="meta" style="margin:0">Test money</p>
+          <div class="wallet-hero-bal">
+            <p class="wallet-balance" id="test-money"><span class="wallet-skel">Loading…</span></p>
+          </div>
+        </div>
         <div id="credit-total" hidden>
           <p class="meta" style="margin:0">Credit</p>
           <div class="wallet-hero-bal">
@@ -154,6 +160,7 @@
     if (kind === "deposit") return "Deposit";
     if (kind === "withdraw") return h.direction === "out" ? "Withdrawal" : "Withdrawal returned";
     if (kind === "transfer") return h.direction === "out" ? "Transfer sent" : "Transfer received";
+    if (kind === "test_money") return "Test money added";
     if (kind === "test") return "Test funds";
     if (kind === "escrow") return "Delivery payment";
     if (kind === "payout") return "Delivery payout";
@@ -182,6 +189,8 @@
   }
 
   function paint(data) {
+    const testMoney = Number(data.test_diamonds || 0);
+    const hasTest = testMoney > 0;
     const credit = Number(data.promo_diamonds || 0);
     const diamonds = data.withdrawable != null ? Number(data.withdrawable) : Math.max(0, Number(data.balance || 0) - credit);
     const hasCredit = credit > 0;
@@ -189,6 +198,8 @@
     document.getElementById("credit").innerHTML = dia(credit);
     const creditTotal = document.getElementById("credit-total");
     if (creditTotal) creditTotal.hidden = !hasCredit;
+    document.getElementById("test-money-total").hidden = !hasTest;
+    document.getElementById("test-money").innerHTML = dia(feeAmount(testMoney));
     const sub = document.getElementById("wallet-sub");
     if (sub) sub.textContent = hasCredit
       ? "Credit pays for orders first and cannot be withdrawn. Diamonds can be spent or withdrawn. A head admin checks each deposit and withdrawal."
@@ -197,6 +208,11 @@
     if (hint) hint.innerHTML = `Withdrawals start at 5 diamonds. You can withdraw up to ${esc(String(diamonds))} diamonds.${hasCredit ? " Credit cannot be withdrawn." : ""} Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
     const transferHint = document.getElementById("tf-hint");
     if (transferHint) transferHint.textContent = `You can send up to ${diamonds} diamonds.${hasCredit ? " Credit cannot be transferred." : ""} Diamonds move to that wallet straight away.`;
+    if (hasTest) {
+      if (sub) sub.textContent = "Test money is spent first and stays test money when another wallet receives it. Test money cannot be withdrawn.";
+      if (hint) hint.innerHTML = `Withdrawals start at 5 diamonds. You can withdraw up to ${esc(String(diamonds))} diamonds. Test money and credit cannot be withdrawn. Filled from <a href="../settings/">settings</a> when you have saved one. If you have not, type the sort code here each time. The diamonds are held until a head admin sends them and marks the withdrawal paid.`;
+      if (transferHint) transferHint.textContent = `You can send up to ${feeAmount(diamonds + testMoney)} diamonds, including ${feeAmount(testMoney)} test money. Test money is sent first and stays test money.${hasCredit ? " Credit cannot be transferred." : ""}`;
+    }
     const reqs = data.requests || [];
     document.getElementById("requests").innerHTML = reqs.length ? reqs.map(r => {
       const pending = r.status === "pending";
@@ -226,6 +242,7 @@
           <div class="wallet-title">${esc(historyTitle(h))}</div>
           <div class="meta">${esc(h.memo || "")}</div>
           ${pfaFeeHtml(h)}
+          ${Number(h.test_amount) > 0 ? `<div class="meta">${Number(h.test_amount) === Number(h.amount) ? "Test money" : `${esc(feeAmount(h.test_amount))} of this was test money`}</div>` : ""}
           <div class="meta">${esc(when(h.created_at))}</div>
         </div>
         <div class="wallet-amt ${h.direction}">${sign}${dia(h.amount)}</div>`;
@@ -302,6 +319,19 @@
     const sum = results.find(r => r && r.data && "balance" in (r.data || {}));
     const queue = results.find(r => r && r.data && Array.isArray(r.data.requests) && !("balance" in r.data));
     if (sum && sum.ok) {
+      const test = await sb.rpc("wallet_test_summary");
+      if (test.error) {
+        setMsg(msg, "Could not load your wallet balance. Refresh the page to try again.", "err");
+        return;
+      }
+      const t = test.data || {};
+      if (t.balance != null) {
+        sum.data.balance = Number(t.balance);
+        sum.data.promo_diamonds = Number(t.promo_diamonds || 0);
+        sum.data.test_diamonds = Number(t.test_diamonds || 0);
+        sum.data.withdrawable = Math.round(Math.max(0, sum.data.balance - sum.data.promo_diamonds - sum.data.test_diamonds) * 10000) / 10000;
+        (sum.data.history || []).forEach(h => { h.test_amount = Number((t.transactions || {})[h.id] || 0); });
+      }
       paint(sum.data);
       const sortInput = document.getElementById("wd-sort");
       if (sortInput && !sortInput.value && sum.data.mb_sort_code) sortInput.value = sum.data.mb_sort_code;

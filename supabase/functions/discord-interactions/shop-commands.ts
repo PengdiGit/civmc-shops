@@ -1253,6 +1253,7 @@ async function renderWallet(admin: Admin, profile: Record<string, unknown> | nul
   return {
     embed: civEmbed(`Wallet · ${profile.username}`, data.mb_sort_code ? `Monument Bank sort code: **${data.mb_sort_code}**` : "Deposit, withdraw, or transfer from the buttons below.", site("/wallet/"), [
       { name: "Diamonds", value: diamonds(data.withdrawable), inline: true },
+      ...(Number(data.test_diamonds) > 0 ? [{ name: "Test money", value: diamonds(data.test_diamonds), inline: true }] : []),
       ...(Number(data.promo_diamonds) > 0 ? [{ name: "Credit", value: diamonds(data.promo_diamonds), inline: true }] : []),
       { name: "Waiting", value: pending.length ? pending.map((row: { kind: string; amount: number; reference: string }) => `${row.kind} ${diamonds(row.amount)} · ${row.reference}`).join("\n") : "No waiting requests." },
       { name: "Recent", value: history.length ? history.map((row: { direction: string; amount: number; memo?: string; kind?: string }) => `${row.direction === "in" ? "+" : "−"}${diamonds(row.amount)} · ${row.memo || row.kind || "Wallet"}`).join("\n") : "No wallet activity yet." },

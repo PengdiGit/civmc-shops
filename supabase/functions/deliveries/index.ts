@@ -1595,7 +1595,7 @@ Deno.serve(async (req) => {
       if (!can("admin_money")) return json({ error: "Head admin only." }, 403);
       const { data: accounts } = await admin
         .from("monument_accounts")
-        .select("id, label, external_ref, balance_diamonds, owner_profile_id, is_system");
+        .select("id, label, external_ref, balance_diamonds, promo_diamonds, test_diamonds, owner_profile_id, is_system");
       const ownerIds = [...new Set((accounts || []).map((a) => a.owner_profile_id).filter(Boolean))];
       const names: Record<string, string> = {};
       if (ownerIds.length) {
@@ -1613,7 +1613,7 @@ Deno.serve(async (req) => {
 
       const { data: txs } = await admin
         .from("monument_transactions")
-        .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at, promo_amount")
+        .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at, promo_amount, test_amount")
         .order("created_at", { ascending: false })
         .limit(300);
 
@@ -1661,6 +1661,7 @@ Deno.serve(async (req) => {
           id: a.id,
           label: a.owner_profile_id ? (names[a.owner_profile_id] || a.label) : a.label,
           balance: a.balance_diamonds,
+          test_diamonds: Number(a.test_diamonds || 0),
           system: !!a.is_system,
         })).sort((a, b) => {
           const diff = (Number(b.balance) || 0) - (Number(a.balance) || 0);
@@ -1672,6 +1673,7 @@ Deno.serve(async (req) => {
           created_at: tx.created_at,
           amount: tx.amount,
           promo_amount: tx.promo_amount,
+          test_amount: Number(tx.test_amount || 0),
           kind: tx.kind,
           memo: tx.memo,
           delivery_id: tx.delivery_id,
@@ -3689,10 +3691,10 @@ Deno.serve(async (req) => {
       if (action === "wallet_summary") {
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
         const [balRes, txRes, reqRes] = await Promise.all([
-          admin.from("monument_accounts").select("balance_diamonds, promo_diamonds").eq("id", acc).single(),
+          admin.from("monument_accounts").select("balance_diamonds, promo_diamonds, test_diamonds").eq("id", acc).single(),
           admin
             .from("monument_transactions")
-            .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at")
+            .select("id, from_account_id, to_account_id, amount, memo, kind, delivery_id, created_at, test_amount")
             .or(`from_account_id.eq.${acc},to_account_id.eq.${acc}`)
             .order("created_at", { ascending: false })
             .limit(40),
@@ -3733,6 +3735,7 @@ Deno.serve(async (req) => {
             direction: t.to_account_id === acc ? "in" : "out",
             kind: t.kind,
             memo: t.memo,
+            test_amount: Number(t.test_amount || 0),
             delivery_id: t.delivery_id,
             created_at: t.created_at,
             item_cost: fees ? fees.item_cost : null,
@@ -3748,10 +3751,12 @@ Deno.serve(async (req) => {
           .maybeSingle();
         const balance = Number(balRes.data?.balance_diamonds || 0);
         const credit = Number(balRes.data?.promo_diamonds || 0);
+        const testMoney = Number(balRes.data?.test_diamonds || 0);
         return json({
           balance,
           promo_diamonds: credit,
-          withdrawable: round4(Math.max(0, balance - credit)),
+          test_diamonds: testMoney,
+          withdrawable: round4(Math.max(0, balance - credit - testMoney)),
           sort_code: WALLET_SORT_CODE,
           mb_sort_code: walletPrefs?.mb_sort_code || "",
           history,
@@ -3795,12 +3800,12 @@ Deno.serve(async (req) => {
         const acc = await ensureMonumentAccount(admin, me, me.username || me.id);
         const { data: walletBal } = await admin
           .from("monument_accounts")
-          .select("balance_diamonds, promo_diamonds")
+          .select("balance_diamonds, promo_diamonds, test_diamonds")
           .eq("id", acc)
           .single();
-        const withdrawable = round4(Math.max(0, Number(walletBal?.balance_diamonds || 0) - Number(walletBal?.promo_diamonds || 0)));
+        const withdrawable = round4(Math.max(0, Number(walletBal?.balance_diamonds || 0) - Number(walletBal?.promo_diamonds || 0) - Number(walletBal?.test_diamonds || 0)));
         if (amount > withdrawable) {
-          return json({ error: `You can withdraw up to ${withdrawable} diamonds. Credit cannot be withdrawn.` }, 400);
+          return json({ error: `You can withdraw up to ${withdrawable} diamonds. ${Number(walletBal?.test_diamonds || 0) > 0 ? "Test money and credit cannot" : "Credit cannot"} be withdrawn.` }, 400);
         }
         const escrow = await getEscrowAccount(admin);
         const reference = await newWalletReference(admin);
