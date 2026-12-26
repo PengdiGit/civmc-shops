@@ -8,7 +8,7 @@
 <title>Sign up - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=87">
+<link rel="stylesheet" href="../style.css?v=88">
 </head>
 <body class="auth-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -17,7 +17,11 @@
     <span class="page-eyebrow">Account</span>
     <h1>Sign up</h1>
     <p class="sub">Already have an account? <a id="login-link" href="../login/">Log in</a>.</p>
-    <p class="meta" style="margin:0 0 14px">Pick a login and password. Then connect Discord and Minecraft to unlock shops, comments, and reviews. Until then you can browse, favourite, and report.</p>
+    <p class="meta" style="margin:0 0 14px">Continue with Discord, or pick a login and password. Then connect Minecraft to unlock shops, comments, and reviews. Until then you can browse, favourite, and report.</p>
+
+    <button type="button" class="discord-btn" id="discord-signup">Continue with Discord</button>
+    <p class="meta" style="margin:8px 0 0">Creates a login from your Discord username and a generated password. You can change them on the next screen.</p>
+    <div class="auth-or">or</div>
 
     <form class="stack" id="form">
       <label for="u">Login username</label>
@@ -33,7 +37,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 (function () {
   const q = new URLSearchParams(location.search);
@@ -43,7 +47,6 @@
     if (a) a.href = "../login/?next=" + encodeURIComponent(safe);
   }
 })();
-getSession().then(s => { if (s) goPostAuth(); });
 
 async function showSignupSuccess() {
   const wrap = document.getElementById("signup-wrap");
@@ -58,6 +61,44 @@ async function showSignupSuccess() {
     <p class="meta">Until then you can browse, favourite, and report like a guest.</p>`;
   renderNav().catch(() => {});
 }
+
+async function bootSignup() {
+  const msg = document.getElementById("msg");
+  const q = new URLSearchParams(location.search);
+  const oauthErr = q.get("error_description") || q.get("error");
+  const code = q.get("code");
+  const state = q.get("state");
+  if (oauthErr) {
+    setMsg(msg, oauthErr, "err");
+    history.replaceState({}, "", pageHref("signup"));
+  } else if (code && state) {
+    setMsg(msg, "Finishing Discord sign up...");
+    const r = await finishDiscordAuth(code, state, "signup");
+    history.replaceState({}, "", pageHref("signup"));
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    goAfterDiscordAuth(r.data);
+    return;
+  }
+  const session = await getSession();
+  if (session) {
+    if (await redirectIfDiscordCredsPending(session)) return;
+    goPostAuth();
+  }
+}
+bootSignup();
+
+document.getElementById("discord-signup").onclick = async function () {
+  const msg = document.getElementById("msg");
+  setMsg(msg, "Opening Discord...");
+  this.disabled = true;
+  const r = await startDiscordAuth("signup");
+  if (!r.ok) {
+    setMsg(msg, r.message, "err");
+    this.disabled = false;
+    return;
+  }
+  location.href = r.data.url;
+};
 
 document.getElementById("form").addEventListener("submit", async e => {
   e.preventDefault();

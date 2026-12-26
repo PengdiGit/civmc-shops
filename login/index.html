@@ -8,7 +8,7 @@
 <title>Log in - CivShops</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
-<link rel="stylesheet" href="../style.css?v=87">
+<link rel="stylesheet" href="../style.css?v=88">
 </head>
 <body class="auth-page">
 <nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
@@ -18,6 +18,10 @@
     <h1>Log in</h1>
     <p class="sub">No account yet? <a id="signup-link" href="../signup/">Sign up</a>.</p>
     <div id="saved-accounts" hidden></div>
+
+    <button type="button" class="discord-btn" id="discord-login">Continue with Discord</button>
+    <p class="meta" style="margin:8px 0 0">Uses the Discord already linked to your account. If that Discord is new here, CivShops creates a login for you.</p>
+    <div class="auth-or">or</div>
 
     <form class="stack" id="form">
       <label for="u">Username</label>
@@ -33,7 +37,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=106"></script>
+<script src="../app.js?v=107"></script>
 <script>
 if (location.search.includes("timedout")) {
   setMsg(document.getElementById("msg"), "You were logged out. If your account was timed out, ask a mod or admin.", "err");
@@ -68,11 +72,50 @@ function paintSavedAccounts() {
   });
 }
 paintSavedAccounts();
-getSession().then(s => { if (s && !addingAccount) goPostAuth(); });
 if (addingAccount) {
   const sub = document.querySelector(".sub");
   if (sub) sub.insertAdjacentHTML("beforebegin", `<p class="meta" id="add-account-note">Log in to another account. The current one stays saved so you can switch back.</p>`);
 }
+
+async function bootLogin() {
+  const msg = document.getElementById("msg");
+  const q = new URLSearchParams(location.search);
+  const oauthErr = q.get("error_description") || q.get("error");
+  const code = q.get("code");
+  const state = q.get("state");
+  if (oauthErr) {
+    setMsg(msg, oauthErr, "err");
+    history.replaceState({}, "", pageHref("login"));
+  } else if (code && state) {
+    setMsg(msg, "Finishing Discord login...");
+    const r = await finishDiscordAuth(code, state, "login");
+    history.replaceState({}, "", pageHref("login"));
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    if (addingAccount) await rememberCurrentAccount({ force: true });
+    goAfterDiscordAuth(r.data);
+    return;
+  }
+  const session = await getSession();
+  if (session && !addingAccount) {
+    if (await redirectIfDiscordCredsPending(session)) return;
+    goPostAuth();
+  }
+}
+bootLogin();
+
+document.getElementById("discord-login").onclick = async function () {
+  const msg = document.getElementById("msg");
+  setMsg(msg, "Opening Discord...");
+  this.disabled = true;
+  if (addingAccount) await rememberCurrentAccount({ force: true });
+  const r = await startDiscordAuth("login");
+  if (!r.ok) {
+    setMsg(msg, r.message, "err");
+    this.disabled = false;
+    return;
+  }
+  location.href = r.data.url;
+};
 
 document.getElementById("form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -90,6 +133,8 @@ document.getElementById("form").addEventListener("submit", async e => {
   let adding = addingAccount;
   try { adding = adding || sessionStorage.getItem(ADD_ACCOUNT_KEY) === "1"; sessionStorage.removeItem(ADD_ACCOUNT_KEY); } catch (e) {}
   if (adding) await rememberCurrentAccount({ force: true });
+  const session = await getSession();
+  if (await redirectIfDiscordCredsPending(session)) return;
   goPostAuth();
 });
 </script>

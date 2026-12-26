@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Your new CivShops login username and password.">
+<title>Your login - CivShops</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://isxjyehkrpyyupltbbna.supabase.co" crossorigin>
+<link rel="stylesheet" href="../style.css?v=88">
+</head>
+<body class="auth-page">
+<nav id="nav"></nav><script>try{var h=JSON.parse(localStorage.getItem("civshops_nav_hint")||"null");if(h&&h.uid)document.getElementById("nav").className="nav-logged"}catch(e){}</script>
+<main>
+  <div class="auth-wrap" id="welcome-wrap">
+    <span class="page-eyebrow">Account</span>
+    <h1>Here are your username and password</h1>
+    <p class="sub" id="welcome-lead">Save these if you want to log in with a username and password, including in the mod. You can also keep logging in with Discord.</p>
+    <div class="cred-list" id="cred-list"></div>
+    <p class="meta" id="cred-note" hidden></p>
+    <div class="msg" id="msg"></div>
+    <div class="welcome-actions" id="welcome-actions">
+      <button type="button" class="primary" id="btn-change">Change them</button>
+      <button type="button" id="btn-skip">Skip</button>
+    </div>
+    <form class="stack" id="change-form" hidden>
+      <label for="u">Login username</label>
+      <input id="u" type="text" autocomplete="username" required placeholder="3-20 letters, numbers or _">
+      <label for="p">New password</label>
+      <input id="p" type="password" autocomplete="new-password" minlength="8" placeholder="Leave blank to keep the current password">
+      <label for="p2">Repeat new password</label>
+      <input id="p2" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the new password">
+      <div class="msg" id="change-msg"></div>
+      <div class="welcome-actions">
+        <button class="primary" type="submit">Save and continue</button>
+        <button type="button" id="btn-cancel-change">Back</button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../config.js"></script>
+<script src="../app.js?v=107"></script>
+<script>
+function paintCreds(username, password) {
+  const list = document.getElementById("cred-list");
+  const note = document.getElementById("cred-note");
+  const userRow = `
+    <div class="cred-row">
+      <div><p class="meta">Username</p><b id="cred-user">${esc(username || "")}</b></div>
+      <button type="button" class="small" data-copy="cred-user">Copy</button>
+    </div>`;
+  const passRow = password ? `
+    <div class="cred-row">
+      <div><p class="meta">Password</p><b id="cred-pass">${esc(password)}</b></div>
+      <button type="button" class="small" data-copy="cred-pass">Copy</button>
+    </div>` : "";
+  list.innerHTML = userRow + passRow;
+  if (!password) {
+    note.hidden = false;
+    note.textContent = "The generated password is only shown once. Set a new password here, skip and keep logging in with Discord, or use Forgot password later.";
+  } else {
+    note.hidden = true;
+  }
+  list.querySelectorAll("[data-copy]").forEach(btn => {
+    btn.onclick = async () => {
+      const el = document.getElementById(btn.getAttribute("data-copy"));
+      const text = el ? el.textContent : "";
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+      } catch (e) {
+        setMsg(document.getElementById("msg"), "Could not copy. Select the text instead.", "err");
+      }
+    };
+  });
+}
+
+async function finishWelcome() {
+  clearDiscordCreds();
+  location.href = pageHref("verify");
+}
+
+(async function () {
+  const session = await getSession();
+  if (!session) {
+    location.href = loginHref();
+    return;
+  }
+  const profile = await getProfile(session.user.id);
+  if (!profile) {
+    setMsg(document.getElementById("msg"), "Couldn't load your profile.", "err");
+    return;
+  }
+  if (!profile.discord_credentials_pending) {
+    location.href = pageHref(profile.mc_uuid ? "home" : "verify");
+    return;
+  }
+
+  const saved = loadDiscordCreds() || {};
+  const username = saved.username || profile.username || "";
+  paintCreds(username, saved.password || "");
+  document.getElementById("u").value = username;
+
+  document.getElementById("btn-change").onclick = () => {
+    document.getElementById("welcome-actions").hidden = true;
+    document.getElementById("change-form").hidden = false;
+    document.getElementById("u").focus();
+  };
+  document.getElementById("btn-cancel-change").onclick = () => {
+    document.getElementById("change-form").hidden = true;
+    document.getElementById("welcome-actions").hidden = false;
+  };
+  document.getElementById("btn-skip").onclick = async function () {
+    const msg = document.getElementById("msg");
+    setMsg(msg, "Continuing...");
+    this.disabled = true;
+    const r = await callFn("discord-auth", { action: "dismiss_credentials" });
+    if (!r.ok) {
+      setMsg(msg, r.message, "err");
+      this.disabled = false;
+      return;
+    }
+    await finishWelcome();
+  };
+  document.getElementById("change-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const msg = document.getElementById("change-msg");
+    const usernameNext = document.getElementById("u").value.trim().toLowerCase();
+    const password = document.getElementById("p").value;
+    const password2 = document.getElementById("p2").value;
+    if (password || password2) {
+      if (password.length < 8) { setMsg(msg, "Password needs 8-72 characters.", "err"); return; }
+      if (password !== password2) { setMsg(msg, "Those passwords don't match.", "err"); return; }
+    }
+    setMsg(msg, "Saving...");
+    const body = { action: "set_credentials", username: usernameNext };
+    if (password) body.password = password;
+    const r = await callFn("discord-auth", body);
+    if (!r.ok) { setMsg(msg, r.message, "err"); return; }
+    if (password) {
+      const { error } = await sb.auth.signInWithPassword({
+        email: (r.data.username || usernameNext) + FAKE_DOMAIN,
+        password,
+      });
+      if (error) {
+        setMsg(msg, "Saved, but login needs the new password. Log in again.", "err");
+        return;
+      }
+    }
+    await finishWelcome();
+  });
+})();
+</script>
+</body>
+</html>

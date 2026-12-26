@@ -181,7 +181,7 @@ function pickTimeoutDuration(opts) {
 /** Clean folder URLs on GitHub Pages / custom domain (no *.html in the address bar). */
 const PAGE_SLUGS = new Set([
   "home", "market", "dashboard", "shops", "profile", "favourites",
-  "settings", "moderation", "admin", "ads", "login", "signup", "verify", "unknown",
+  "settings", "moderation", "admin", "ads", "login", "signup", "welcome", "verify", "unknown",
   "deliveries", "basket", "wallet", "logs", "notifications", "import", "mod", "guides"
 ]);
 const LEGACY_PAGE = {
@@ -2837,7 +2837,7 @@ function safeAuthReturn(raw) {
     if (base && !(u.pathname === base || u.pathname.startsWith(base + "/"))) return null;
     if (!base && u.pathname.startsWith("/civmc-shops")) return null;
     const slug = slugFromPathname(u.pathname);
-    if (!slug || slug === "login" || slug === "signup") return null;
+    if (!slug || slug === "login" || slug === "signup" || slug === "welcome") return null;
     return pageHref(slug, u.search, u.hash);
   } catch (e) {
     return null;
@@ -3284,6 +3284,104 @@ async function startOAuthLink(provider) {
 /** Finish OAuth after redirect back to /verify/?code=&state= */
 async function finishOAuthLink(code, state) {
   return callFn("link-oauth", { action: "finish", code, state, redirect_uri: oauthVerifyRedirectUri() });
+}
+
+const DISCORD_CREDS_KEY = "civshops_discord_creds";
+const DISCORD_NEXT_KEY = "civshops_discord_next";
+
+/** Login or signup URL Discord returns to. Must match the Discord app redirect list. */
+function oauthAuthRedirectUri(page) {
+  const slug = page === "signup" ? "signup" : "login";
+  const path = pageHref(slug);
+  return location.origin + (path.startsWith("/") ? path : "/" + path);
+}
+
+function rememberDiscordNext() {
+  const q = new URLSearchParams(location.search);
+  const safe = safeAuthReturn(q.get("next") || q.get("return") || q.get("redirect"));
+  try {
+    if (safe) sessionStorage.setItem(DISCORD_NEXT_KEY, safe);
+    else sessionStorage.removeItem(DISCORD_NEXT_KEY);
+  } catch (e) {}
+}
+
+function takeDiscordNext() {
+  try {
+    const n = sessionStorage.getItem(DISCORD_NEXT_KEY);
+    sessionStorage.removeItem(DISCORD_NEXT_KEY);
+    return safeAuthReturn(n);
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveDiscordCreds(username, password) {
+  try {
+    sessionStorage.setItem(DISCORD_CREDS_KEY, JSON.stringify({
+      username: username || "",
+      password: password || "",
+    }));
+  } catch (e) {}
+}
+
+function loadDiscordCreds() {
+  try {
+    const raw = sessionStorage.getItem(DISCORD_CREDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return { username: String(parsed.username || ""), password: String(parsed.password || "") };
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearDiscordCreds() {
+  try { sessionStorage.removeItem(DISCORD_CREDS_KEY); } catch (e) {}
+}
+
+async function startDiscordAuth(page) {
+  rememberDiscordNext();
+  return callFn("discord-auth", { action: "start", redirect_uri: oauthAuthRedirectUri(page) });
+}
+
+async function finishDiscordAuth(code, state, page) {
+  const r = await callFn("discord-auth", {
+    action: "finish",
+    code,
+    state,
+    redirect_uri: oauthAuthRedirectUri(page),
+  });
+  if (!r.ok) return r;
+  if (USE_MOCK) return r;
+  const { error } = await sb.auth.verifyOtp({
+    token_hash: r.data.token_hash,
+    type: "email",
+  });
+  if (error) return { ok: false, message: error.message || "Discord login failed." };
+  if (r.data.created && r.data.username && r.data.password) {
+    saveDiscordCreds(r.data.username, r.data.password);
+  }
+  return r;
+}
+
+function goAfterDiscordAuth(data) {
+  if (data && (data.created || data.credentials_pending)) {
+    location.href = pageHref("welcome");
+    return;
+  }
+  const next = takeDiscordNext();
+  location.href = next || pageHref("home");
+}
+
+async function redirectIfDiscordCredsPending(session) {
+  if (!session) return false;
+  const profile = await getProfile(session.user.id);
+  if (profile && profile.discord_credentials_pending) {
+    location.href = pageHref("welcome");
+    return true;
+  }
+  return false;
 }
 
 // every 20s: if the account got timed out while the page is open, log out

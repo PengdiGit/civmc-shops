@@ -78,13 +78,13 @@ const GUIDES = [
       </ul>
       <p>Favourites, reports, comments, reviews, the wallet, shops, and ordering ask you to log in first.</p>
       <h2 id="needs-account">What needs an account</h2>
-      <p>Create an account, then connect Discord and Minecraft. Until both are connected you can browse, favourite, and report. Shops, comments, reviews, the wallet, and ordering unlock after that.</p>
+      <p>Create an account with Discord, or with a login username and password. Then connect Minecraft. Discord signup already connects Discord. Until Discord and Minecraft are both connected you can browse, favourite, and report. Shops, comments, reviews, the wallet, and ordering unlock after that.</p>
       ${shot("verify.jpg", "CivShops verify page", "Connect Discord and save your Minecraft name before the wallet and ordering unlock.")}
       <div class="guide-note">The wallet page asks you to log in. After you log in, it still asks you to link Discord and Minecraft before you can deposit, withdraw, or pay for an order. You cannot order delivery without that account and wallet.</div>
       <h2 id="first-hour">A first hour on the site</h2>
       ${steps([
-        "Open <a href=\"../sign-up/\">Sign up</a> and create a login username and password.",
-        "Open <a href=\"../verify/\">Connect Discord and Minecraft</a> and finish both steps.",
+        "Open <a href=\"../sign-up/\">Sign up</a>. Continue with Discord, or create a login username and password.",
+        "Open <a href=\"../verify/\">Connect Discord and Minecraft</a>. If you signed up with Discord, Discord is already connected, so save your Minecraft name.",
         "If you want to buy, open <a href=\"../wallet/\">Wallet</a> and deposit diamonds. A head admin credits the deposit after the Monument Bank payment is checked.",
         "Search for the item on Find shops, open the shop, and add the listing to the basket.",
         "Choose the mailbox, read the quote, and place the order."
@@ -104,14 +104,22 @@ const GUIDES = [
     slug: "sign-up",
     group: "Start here",
     title: "Sign up",
-    blurb: "Create a CivShops login, then connect Discord and Minecraft.",
+    blurb: "Create a CivShops login with Discord, or with a username and password.",
     icon: "userPlus",
     cover: "signup.jpg",
     body: `
-      <p class="guide-lead">A CivShops account is the login you use on the website and in the mod. The login username is separate from your Minecraft name.</p>
-      ${shot("signup.jpg", "CivShops sign up form", "Pick a login username and a password, then create the account.")}
-      ${toc([["create", "Create the account"], ["after", "What you can do right after sign up"], ["next", "Next step"]])}
-      <h2 id="create">Create the account</h2>
+      <p class="guide-lead">A CivShops account is the login you use on the website and in the mod. The login username is separate from your Minecraft name. You can sign up with Discord, or with a username and password.</p>
+      ${shot("signup.jpg", "CivShops sign up form", "Continue with Discord, or pick a login username and a password.")}
+      ${toc([["discord", "Sign up with Discord"], ["create", "Create a username and password"], ["after", "What you can do right after sign up"], ["next", "Next step"]])}
+      <h2 id="discord">Sign up with Discord</h2>
+      ${steps([
+        "Open <a href=\"../../signup/\">Sign up</a>.",
+        "Press <b>Continue with Discord</b> and approve the Discord login.",
+        "On the next screen, copy the login username and generated password if you want them.",
+        "Press <b>Change them</b> to pick your own username or password, or press <b>Skip</b>."
+      ])}
+      <div class="guide-note">The login username starts from your Discord username. If that name is taken or does not fit the login rules, CivShops picks a free username and shows it on that screen. The generated password is shown once. Discord login still works if you skip, and Forgot password can send a reset to Discord later.</div>
+      <h2 id="create">Create a username and password</h2>
       ${steps([
         "Open <a href=\"../../signup/\">Sign up</a>.",
         "Choose a login username: 3 to 20 letters, numbers, or underscores.",
@@ -121,9 +129,9 @@ const GUIDES = [
       <div class="guide-note">Write the login username down. Log in, password reset, and the mod all use this username. Your Minecraft name is saved later, on the verify page.</div>
       <h2 id="after">What you can do right after sign up</h2>
       <p>You are logged in as soon as the account is created. Until Discord and Minecraft are connected, you can browse, favourite shops, and report a shop or listing. You cannot use the wallet, place an order, comment, review, or open a shop yet.</p>
-      <p>The site shows a banner asking you to connect those accounts. That banner stays until both are linked.</p>
+      <p>Discord signup connects Discord for you. The site still asks you to save your Minecraft name. Username and password signup asks you to connect both. That banner stays until both are linked.</p>
       <h2 id="next">Next step</h2>
-      ${shot("verify.jpg", "CivShops verify page", "After sign up, connect Discord and save your Minecraft Java username.")}
+      ${shot("verify.jpg", "CivShops verify page", "After sign up, connect Discord if needed and save your Minecraft Java username.")}
       <p>Open <a href="../verify/">Connect Discord and Minecraft</a>. If you already have an account, use <a href="../../login/">Log in</a> instead. If you forget the password later, see <a href="../password/">Log in and reset a password</a>.</p>`
   },
   {
@@ -134,7 +142,7 @@ const GUIDES = [
     icon: "check",
     cover: "verify.jpg",
     body: `
-      <p class="guide-lead">Open <a href="../../verify/">Verify</a> while logged in. Both steps are required before the wallet, ordering, comments, reviews, and shops unlock.</p>
+      <p class="guide-lead">Open <a href="../../verify/">Verify</a> while logged in. Both steps are required before the wallet, ordering, comments, reviews, and shops unlock. If you signed up with Discord, Discord is already connected.</p>
       ${shot("verify.jpg", "CivShops verify page", "Connect Discord, then save your Minecraft Java username.")}
       ${toc([["discord", "Connect Discord"], ["minecraft", "Save the Minecraft name"], ["unlocked", "When you are unlocked"], ["badge", "The verified badge"]])}
       <h2 id="discord">Connect Discord</h2>
@@ -160,20 +168,21 @@ const GUIDES = [
     slug: "password",
     group: "Start here",
     title: "Log in and reset a password",
-    blurb: "Log in with your CivShops username, or get a reset button in Discord.",
+    blurb: "Log in with Discord or your CivShops username, or get a reset button in Discord.",
     icon: "key",
     cover: "login.jpg",
     body: `
-      <p class="guide-lead">Open <a href="../../login/">Log in</a>. Use the CivShops login username from sign up, not your Minecraft name.</p>
-      ${shot("login.jpg", "CivShops log in form", "Log in with the CivShops username and password.")}
+      <p class="guide-lead">Open <a href="../../login/">Log in</a>. Continue with Discord, or use the CivShops login username from sign up, not your Minecraft name.</p>
+      ${shot("login.jpg", "CivShops log in form", "Log in with Discord, or with the CivShops username and password.")}
       ${toc([["login", "Log in"], ["forgot", "Forgot the password"], ["change", "Change a password while logged in"]])}
       <h2 id="login">Log in</h2>
       ${steps([
-        "Enter the login username.",
-        "Enter the password.",
-        "Press <b>Log in</b>."
+        "Press <b>Continue with Discord</b> if that Discord is linked to your account, or if you want a new account.",
+        "Or enter the login username and password.",
+        "Press <b>Log in</b> if you used the username form."
       ])}
-      <p>The same username and password log you into the CivShops mod. If the site says the username or password is wrong, check that you typed the login username and not the Minecraft name.</p>
+      <p>The same username and password log you into the CivShops mod. If the site says the username or password is wrong, check that you typed the login username and not the Minecraft name. Discord login on the website does not replace the mod login. Use the username and password shown after Discord signup, or the ones you chose later.</p>
+      <div class="guide-note">If that Discord is already linked, Continue with Discord opens the existing account and keeps its current username. It does not make a second account.</div>
       <h2 id="forgot">Forgot the password</h2>
       ${shot("forgot.jpg", "Forgot password form", "Enter the login username. The reset button is sent to Discord.")}
       ${steps([
@@ -1017,9 +1026,9 @@ const GUIDES = [
       ${toc([["start", "Start the account"], ["pages", "Account pages"], ["money", "Wallet and orders"], ["help", "If something is locked"]])}
       <h2 id="start">Start the account</h2>
       <ul>
-        <li><a href="../sign-up/">Sign up</a> creates the login username and password.</li>
+        <li><a href="../sign-up/">Sign up</a> creates the account with Discord, or with a login username and password.</li>
         <li><a href="../verify/">Connect Discord and Minecraft</a> unlocks shops, comments, reviews, the wallet, and ordering.</li>
-        <li><a href="../password/">Log in and reset a password</a> covers login and the Discord reset button.</li>
+        <li><a href="../password/">Log in and reset a password</a> covers Discord login, username login, and the Discord reset button.</li>
       </ul>
       <h2 id="pages">Account pages</h2>
       <ul>
@@ -1039,9 +1048,9 @@ const GUIDES = [
 
 const GUIDE_KEYWORDS = {
   "getting-started": ["new", "start", "begin", "account", "browse", "help", "overview"],
-  "sign-up": ["register", "create account", "username", "password", "join"],
+  "sign-up": ["register", "create account", "username", "password", "join", "discord"],
   "verify": ["link", "discord", "minecraft", "connect", "unlock", "java"],
-  "password": ["login", "log in", "forgot", "reset", "dm", "sign in"],
+  "password": ["login", "log in", "forgot", "reset", "dm", "sign in", "discord"],
   "find-shops": ["search", "directory", "selling", "buying", "coords", "item", "enchant"],
   "filters": ["sort", "stock", "nation", "city", "rating", "closest", "deal"],
   "compare": ["pin", "side by side", "tray", "versus"],
