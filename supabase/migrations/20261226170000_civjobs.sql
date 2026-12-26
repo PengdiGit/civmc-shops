@@ -451,9 +451,9 @@ begin
         from public.jobs x where x.poster_id = uid and x.status <> 'removed'
       ), '[]'::jsonb),
       'applications', coalesce((
-        select jsonb_agg(public.civjobs_application_json(x) || jsonb_build_object('job', public.civjobs_job_json(j, uid)) order by x.updated_at desc)
+        select jsonb_agg(public.civjobs_application_json(x) || jsonb_build_object('job', public.civjobs_job_json(posted_job, uid)) order by x.updated_at desc)
         from public.job_applications x
-        join public.jobs j on j.id = x.job_id
+        join public.jobs posted_job on posted_job.id = x.job_id
         where x.worker_id = uid
       ), '[]'::jsonb),
       'services', coalesce((
@@ -466,14 +466,14 @@ begin
   if p_action = 'saved' then
     return jsonb_build_object(
       'jobs', coalesce((
-        select jsonb_agg(public.civjobs_job_json(j, uid) order by s.created_at desc)
-        from public.job_saves s join public.jobs j on j.id = s.target_id
-        where s.user_id = uid and s.target_kind = 'job' and j.status <> 'removed'
+        select jsonb_agg(public.civjobs_job_json(saved_job, uid) order by saved.created_at desc)
+        from public.job_saves saved join public.jobs saved_job on saved_job.id = saved.target_id
+        where saved.user_id = uid and saved.target_kind = 'job' and saved_job.status <> 'removed'
       ), '[]'::jsonb),
       'services', coalesce((
-        select jsonb_agg(public.civjobs_service_json(v, uid) order by s.created_at desc)
-        from public.job_saves s join public.job_services v on v.id = s.target_id
-        where s.user_id = uid and s.target_kind = 'service' and v.status <> 'removed'
+        select jsonb_agg(public.civjobs_service_json(saved_service, uid) order by saved.created_at desc)
+        from public.job_saves saved join public.job_services saved_service on saved_service.id = saved.target_id
+        where saved.user_id = uid and saved.target_kind = 'service' and saved_service.status <> 'removed'
       ), '[]'::jsonb)
     );
   end if;
