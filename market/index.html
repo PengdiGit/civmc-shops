@@ -114,7 +114,7 @@
         <div class="find-filter-toggles">
           <label class="find-filter-check"><input type="checkbox" id="m-exclude-unknown"> Exclude unknown listings</label>
         </div>
-        <p class="meta" style="margin:8px 0 0">Unknown listings are included by default and may skew the rate. They apply server-wide, not to a nation or city. Today's graph point follows this filter. Earlier saved days stay as they were recorded.</p>
+        <p class="meta" id="market-unknown-help" style="margin:8px 0 0">Unknown listings are included by default and may skew the rate. They apply server-wide, not to a nation or city. Today's graph point follows this filter. Earlier saved days stay as they were recorded.</p>
       </div>
     </div>
     <div class="find-overlay-actions">
@@ -127,7 +127,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
 <script src="../items.js?v=2"></script>
-<script src="../app.js?v=116"></script>
+<script src="../app.js?v=117"></script>
 <script>
 const msg = document.getElementById("msg");
 const unitSel = document.getElementById("unit");
@@ -189,8 +189,14 @@ function applyMarketRows(rows) {
 }
 
 function fillPlaceOptions() {
-  const nations = [...new Set(allShops.map(s => (s.nation || "").trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
+  const expanded = marketLocalUnknownEnabled && typeof MARKET_PLACES !== "undefined";
+  const nationList = allShops.map(s => (s.nation || "").trim()).filter(Boolean);
+  if (expanded) {
+    for (const n of Object.keys(MARKET_PLACES.nations)) {
+      if (!nationList.some(x => placeEquals(x, n))) nationList.push(n);
+    }
+  }
+  const nations = [...new Set(nationList)].sort((a, b) => a.localeCompare(b));
   const curNation = nationEl.value;
   nationEl.innerHTML = '<option value="">All nations</option>' +
     nations.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
@@ -199,8 +205,15 @@ function fillPlaceOptions() {
   const scoped = nationEl.value.trim()
     ? allShops.filter(s => placeEquals(s.nation, nationEl.value))
     : allShops;
-  const cities = [...new Set(scoped.map(s => (s.city || "").trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
+  const cityList = scoped.map(s => (s.city || "").trim()).filter(Boolean);
+  if (expanded) {
+    for (const [c, entry] of Object.entries(MARKET_PLACES.cities)) {
+      if (!entry.listed) continue;
+      if (nationEl.value.trim() && !(entry.nations || []).some(n => placeEquals(n, nationEl.value))) continue;
+      if (!cityList.some(x => placeEquals(x, c))) cityList.push(c);
+    }
+  }
+  const cities = [...new Set(cityList)].sort((a, b) => a.localeCompare(b));
   const curCity = cityEl.value;
   cityEl.innerHTML = '<option value="">All cities</option>' +
     cities.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
@@ -225,8 +238,23 @@ function paintMarketScopeNote() {
       + " Pick a nation or city to see local market prices.";
     return;
   }
-  note.textContent = "Unenchanted rates from shops in " + bits.join(" \u00b7 ") + ". Item filter below only hides rows in this table."
-    + (includeUnknownMarket ? " Unknown listings are hidden while a place filter is active." : "");
+  let unknownNote = "";
+  if (includeUnknownMarket) {
+    unknownNote = " Unknown listings are hidden while a place filter is active.";
+    if (marketLocalUnknownEnabled && typeof MARKET_PLACES !== "undefined") {
+      const area = marketPlaceArea({ city, nation }, allShops);
+      if (!area.consistent) unknownNote = "";
+      else if (area.borders) unknownNote = " Includes unknown listings within the borders of " + area.name + ".";
+      else if (area.centers.length) unknownNote = " Includes unknown listings within " + area.radius.toLocaleString("en-US") + " blocks of " + area.name + ".";
+      else unknownNote = " No location is known for " + area.name + ", so unknown listings are not included.";
+    }
+  }
+  note.textContent = "Unenchanted rates from shops in " + bits.join(" \u00b7 ") + ". Item filter below only hides rows in this table." + unknownNote;
+}
+
+function marketUnknownsAvailable() {
+  const { nation, city } = marketPlaceFilter();
+  return includeUnknownMarket && ((!nation && !city) || marketLocalUnknownEnabled);
 }
 
 function marketScopeQuery() {
@@ -282,14 +310,12 @@ function itemListingsForMode(item) {
   });
 }
 
-/** Unknown listings for one item. Place filters hide them, same as the market table. */
 function unknownListingsForItemMode(item) {
-  if (!includeUnknownMarket) return [];
-  const { nation, city } = marketPlaceFilter();
-  if (nation || city) return [];
+  if (!marketUnknownsAvailable()) return [];
+  const inPlace = marketUnknownPlaceMatcher(marketPlaceFilter(), allShops);
   const mode = enchantModes.length ? currentEnchantMode() : null;
   return (allUnknown || []).map(mapUnknownListingForMarket).filter(l => {
-    if (!l || l.in_stock === false) return false;
+    if (!l || l.in_stock === false || !inPlace(l)) return false;
     if (isBundleItem(l.sell_item) || isBundleItem(l.want_item)) return false;
     if (!marketListingMatches(l, item)) return false;
     if (enchantModes.length) {
@@ -381,7 +407,7 @@ async function loadSparks() {
 function ensureMarketTables() {
   if (!marketTablesP) {
     marketTablesP = Promise.all([
-      sb.from("shops").select("id, name, nation, city, timed_out, archived, is_open, owner_id"),
+      sb.from("shops").select("id, name, nation, city, x, z, timed_out, archived, is_open, owner_id"),
       sb.from("listings").select("*"),
       sb.from("profiles").select("id, timed_out")
     ]).then(([shops, listings, profiles]) => {
@@ -403,10 +429,9 @@ function ensureUnknownListings() {
 }
 
 function marketComputeOpts() {
-  const { nation, city } = marketPlaceFilter();
-  const scoped = !!(nation || city);
-  const unk = includeUnknownMarket && !scoped
-    ? (allUnknown || []).map(mapUnknownListingForMarket).filter(Boolean)
+  const inPlace = marketUnknownPlaceMatcher(marketPlaceFilter(), allShops);
+  const unk = marketUnknownsAvailable()
+    ? (allUnknown || []).map(mapUnknownListingForMarket).filter(l => l && inPlace(l))
     : [];
   return { unknownListings: unk };
 }
@@ -423,7 +448,11 @@ async function recompute() {
   const { nation, city } = marketPlaceFilter();
   if (nation || city) {
     await ensureMarketTables();
-    applyMarketRows(computeMarketNow(allListings, allShops, allProfiles, marketPlaceFilter(), { unknownListings: [] }));
+    if (await prepareMarketLocalUnknown()) {
+      if (includeUnknownMarket) await ensureUnknownListings();
+      fillPlaceOptions();
+    }
+    applyMarketRows(computeMarketNow(allListings, allShops, allProfiles, marketPlaceFilter(), marketComputeOpts()));
   } else {
     await paintServerMarket();
   }
@@ -480,20 +509,39 @@ async function load() {
   const ps = new URLSearchParams(location.search);
   const urlNation = ps.get("nation") || "";
   const urlCity = ps.get("city") || "";
+  const applyUrlPlace = () => {
+    fillPlaceOptions();
+    const select = (el, value) => {
+      if (!value) return;
+      const option = [...el.options].find(o => o.value === value)
+        || [...el.options].find(o => o.value && placeEquals(o.value, value));
+      if (option) el.value = option.value;
+    };
+    select(nationEl, urlNation);
+    fillPlaceOptions();
+    select(cityEl, urlCity);
+  };
+  const updateUnknownHelp = () => {
+    if (!marketLocalUnknownEnabled) return;
+    document.getElementById("market-unknown-help").textContent =
+      "Unknown listings are included by default and may skew the rate. For a city or nation, they are included when they are inside its borders. Where borders are unavailable, cities include listings within 500 blocks and nations within 1,250 blocks. Today's graph point follows this filter. Earlier saved days stay as they were recorded.";
+  };
   try {
     if (urlNation || urlCity) {
-      await shopsP;
-      if (urlNation && allShops.some(s => placeEquals(s.nation, urlNation))) nationEl.value = urlNation;
-      fillPlaceOptions();
-      if (urlCity && allShops.some(s => placeFilterMatch(s, urlCity, nationEl.value))) cityEl.value = urlCity;
+      await Promise.all([shopsP, prepareMarketLocalUnknown()]);
+      updateUnknownHelp();
+      applyUrlPlace();
       await recompute();
     } else {
       await paintServerMarket();
       setMsg(msg, "");
       shopsP.then(() => {
-        if (urlNation && allShops.some(s => placeEquals(s.nation, urlNation))) nationEl.value = urlNation;
-        fillPlaceOptions();
-        if (urlCity && allShops.some(s => placeFilterMatch(s, urlCity, nationEl.value))) cityEl.value = urlCity;
+        applyUrlPlace();
+        prepareMarketLocalUnknown().then(enabled => {
+          if (!enabled) return;
+          updateUnknownHelp();
+          fillPlaceOptions();
+        }).catch(e => console.warn(e));
       }).catch(() => {});
     }
   } catch (e) {
@@ -650,7 +698,8 @@ async function openItem(item, opts) {
   d.scrollIntoView({ block: "nearest", behavior: "smooth" });
 
   await ensureMarketTables();
-  if (includeUnknownMarket && !marketPlaceFilter().nation && !marketPlaceFilter().city) await ensureUnknownListings();
+  if (marketPlaceFilter().nation || marketPlaceFilter().city) await prepareMarketLocalUnknown();
+  if (marketUnknownsAvailable()) await ensureUnknownListings();
   const { data, error } = await sb.from("market_history").select("*").eq("item", item).order("day", { ascending: true });
   if (error) { document.getElementById("chart").innerHTML = '<p class="meta">Couldn\'t load history.</p>'; return; }
   itemHistory = { sell: (data || []).filter(h => h.side === "sell"), buy: (data || []).filter(h => h.side === "buy") };
@@ -702,8 +751,10 @@ function listingsForCompare(item) {
       && marketListingMatches(l, item)
       && !isBundleItem(l.sell_item) && !isBundleItem(l.want_item)
       && !String(l.enchants || "").trim());
-    if (includeUnknownMarket && !nation && !city) {
+    if (marketUnknownsAvailable()) {
+      const inPlace = marketUnknownPlaceMatcher({ city, nation }, allShops);
       rows = rows.concat((allUnknown || []).map(mapUnknownListingForMarket).filter(l => l && l.in_stock !== false
+        && inPlace(l)
         && marketListingMatches(l, item)
         && !String(l.enchants || "").trim()));
     }
@@ -997,7 +1048,7 @@ document.getElementById("ranges").addEventListener("click", e => {
   if (e.target.closest("#d-compare-listings")) {
     if (chartSide === "both") chartSide = "sell";
     compareListings = !compareListings;
-    const ready = compareListings && includeUnknownMarket && !marketPlaceFilter().nation && !marketPlaceFilter().city
+    const ready = compareListings && marketUnknownsAvailable()
       ? ensureUnknownListings()
       : Promise.resolve();
     ready.then(() => renderDetail());
@@ -1051,7 +1102,7 @@ async function onMarketScopeChange() {
   syncMarketScopeUrl();
   await recompute();
   if (selected) {
-    if (includeUnknownMarket && !marketPlaceFilter().nation && !marketPlaceFilter().city) await ensureUnknownListings();
+    if (marketUnknownsAvailable()) await ensureUnknownListings();
     renderDetail();
   }
 }

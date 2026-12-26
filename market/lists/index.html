@@ -26,7 +26,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../../config.js"></script>
 <script src="../../items.js?v=2"></script>
-<script src="../../app.js?v=116"></script>
+<script src="../../app.js?v=117"></script>
 <script>
 const msg = document.getElementById("msg");
 const DAYMS = 86400000;
@@ -64,14 +64,23 @@ async function load() {
   let rows = [];
   if (scoped) {
     const [{ data: shops }, { data: listings }, { data: profiles }] = await Promise.all([
-      sb.from("shops").select("id, name, nation, city, timed_out, archived, is_open, owner_id"),
+      sb.from("shops").select("id, name, nation, city, x, z, timed_out, archived, is_open, owner_id"),
       sb.from("listings").select("*"),
       sb.from("profiles").select("id, timed_out")
     ]);
     allShops = shops || [];
     allListings = listings || [];
     allProfiles = profiles || [];
-    rows = computeMarketNow(allListings, allShops, allProfiles, place, { unknownListings: [] });
+    if (includeUnknown && await prepareMarketLocalUnknown()) {
+      const { data, error } = await fetchUnknownListingPages(
+        "id, want_item, want_amount, want_unit, sell_item, sell_amount, sell_unit, stock, in_stock, enchants, notes, x, y, z, updated_at"
+      );
+      if (error) console.warn("unknown_listings market", error);
+      allUnknown = data || [];
+    }
+    rows = computeMarketNow(allListings, allShops, allProfiles, place, {
+      unknownListings: allUnknown.map(mapUnknownListingForMarket).filter(Boolean)
+    });
   } else {
     const { data, error } = await sb.rpc("market_now", { include_unknown: includeUnknown });
     if (error) throw error;
