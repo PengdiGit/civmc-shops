@@ -8,74 +8,205 @@
     "Aika Nivella": [2773, 7456],
     "Alcantara": [-6760, 5601],
     "Amboise": [3525, -4275],
+    "Anor Londo X": [-2400, 6300],
     "Arx City": [-9430, 230],
+    "As'Kuyea": [2300, -9400],
     "Astrophile": [4400, -5100],
     "Aurilles": [-4864, -7854],
+    "Azarath": [2393, -9133],
     "Baile City": [2393, -9133],
+    "Basaltington": [-3900, -4560],
+    "Bloom City": [-4138, -5763],
+    "Blue Cove": [-9150, -420],
     "Brunsvik": [-7250, 4750],
+    "Bushberry": [-5123, -8106],
+    "Cape Meridian": [-4138, -5763],
+    "Carcosa": [8500, 2000],
+    "Casimir (Cultural)": [-6500, -1850],
+    "Chiyoda-ura": [7850, 5080],
+    "Chromatia": [9750, -500],
+    "City of England": [3775, -5941],
     "City of Westhelm": [4570, -5900],
+    "Cliffwick": [1625, 7134],
+    "Cluj-Napoca": [5344, 5627],
+    "Columbia City": [-1423, -3576],
+    "Comanche": [-3050, 7550],
+    "Commonwealth": [-4000, 0],
+    "Concord": [5000, 3070],
+    "Concordia": [-3488, -3296],
+    "Copper Creek": [-3488, -3296],
+    "Cortesia Del Mar": [2764, 4577],
+    "Cyania": [-1350, 7850],
     "Derne": [-7323, -1822],
+    "Dion": [0, -16700],
+    "Dirt": [2300, -5050],
     "Doom City": [3600, 3300],
+    "Duckworth": [9275, -3224],
+    "Elyras": [-3310, 8060],
+    "Esberg": [-1900, 7050],
+    "Esberg-Ostersund": [-1900, 7050],
     "FELINE": [-2800, 7700],
+    "Fairhill City": [-3488, -3296],
+    "Farmingrad": [6200, -6160],
+    "Fjallborg": [2393, -9133],
+    "Founder's Vale": [-3488, -3296],
+    "Freeport": [-3385, 4379],
+    "Goatia": [-3310, 8060],
+    "Godhaven": [-2300, 8500],
     "Grenada": [-5220, 4700],
+    "Griffin": [2300, -3900],
+    "Groveheart": [-5900, 5640],
     "Groveheart City": [-5964, 5664],
+    "Halifax": [2350, -1100],
     "Halland": [-2000, 7850],
+    "Haus": [8800, -750],
+    "Heikki": [2300, -800],
     "Hoshimachi": [7850, 5080],
+    "Hydris": [-5425, 7500],
+    "Icenia City": [-3863, -4345],
     "Imperia": [-3500, 6800],
+    "Kaltsburg": [-5430, -5295],
     "Karasu": [3400, 5800],
+    "Karydian Union": [-8000, 1400],
+    "Kasumi-gaoka": [7850, 5080],
+    "Kattegat": [-4138, -5763],
     "Kay'evenya": [7000, 3500],
+    "Kopernik": [-6672, -3032],
+    "Kopernik (Administrative)": [-5958, -2187],
     "Kronnstadt": [-5430, -5295],
+    "Kyanroja": [7500, 1600],
     "Käo": [2300, -800],
     "Königsburg": [9675, 340],
+    "Kōgyō-en": [7850, 5080],
+    "Lamb's Rest": [9500, 1100],
+    "Lambat City": [3900, -1350],
+    "Landshut": [-3310, 8060],
     "Libertea": [4100, 7800],
+    "Lilly": [-4138, -5763],
+    "Lugdunum": [2726, -6579],
     "Lusitania": [8000, 4000],
+    "Manisa (Financial)": [-5958, -2187],
+    "Meridionalis": [-2043, 9594],
+    "Meriecta": [-3310, 8060],
+    "Midgard": [-3310, 8060],
+    "Minerva": [-6672, -3032],
+    "Mooborough": [1770, 6923],
+    "Mordheim City": [3300, -9000],
     "Mosskow": [6000, -6200],
-    "Mount Augusta": [3000, 2000],
+    "Mount Augusta": [4600, -3000],
     "Nalora": [-3588, 7656],
+    "Nara": [3300, 4700],
+    "Nashburg": [1647, 7232],
+    "Nassau": [-4300, -8500],
     "Neo Sol": [4798, 3459],
+    "New Callisto": [-3310, 8060],
     "New Danzilona": [7300, 3300],
+    "New Haven": [-5425, 7500],
+    "New Yoahtl City": [7800, -150],
+    "Nordia": [2850, -500],
+    "Northfort": [3960, -7900],
     "Novosibirsk": [-2789, -8667],
+    "Old Lynxwood": [-4864, -7854],
+    "Orakuru": [3600, 7000],
+    "Overtown": [2393, -9133],
     "Pacem": [-5200, -1080],
-    "Piave": [8500, 2000],
+    "Pavia City": [725, -3039],
+    "Piave": [7631, 3235],
+    "Poblacion": [3900, -1350],
     "Point Hope": [-400, -6520],
+    "Port Elowen": [-9150, -420],
+    "Port Royal": [0, 0],
+    "Pridelands": [-2250, 9350],
+    "Rayos": [-500, 5200],
     "Regensburg": [-3500, 8900],
     "Regentsburgh": [-3500, 8900],
     "Rivia City": [5600, 1800],
     "Roma": [3000, -5500],
     "Rosewood": [9000, -3000],
+    "Rozzano": [1730, 9300],
+    "Ruby": [8515, 1996],
     "STONE": [5000, -5800],
+    "Saint Foog": [1615, 7253],
+    "Salerno": [-7250, 4750],
     "Selene": [5000, 0],
+    "Selsey": [-3920, -4274],
+    "Septentria": [3141, 6017],
     "Shiroyama": [3300, 4700],
+    "Shroom City": [0, 0],
+    "Shu'kar": [7760, -2400],
+    "Siobrán": [-7180, -3500],
     "Skandic City": [1572, 9796],
+    "Slothistan": [-2400, 6300],
+    "Sneedland": [-7300, -6200],
+    "Solara": [9000, -1700],
+    "Solis": [2485, -5313],
+    "Soraminato": [7850, 5080],
     "Soria": [4900, 3700],
+    "South America": [-3310, 8060],
     "Southshire": [-7000, -5200],
     "Strandbury": [2006, 7150],
+    "Stros M'Kai": [-3310, 8060],
+    "Suramir": [0, 0],
+    "Suðreyjar": [4400, -5100],
+    "Söderrike": [-2000, 9700],
+    "Temporal Isles": [-1800, -5800],
+    "Tenochtitlan": [2910, -7933],
+    "The Underground": [2250, -9050],
+    "Thorn": [6800, 6700],
+    "Thule": [-5230, 5875],
+    "Vanaheim": [-863, 7548],
+    "Velmara City": [-7800, -5100],
+    "Voldi": [-5700, 7900],
+    "Volterra": [-1072, -1217],
+    "Vouxia": [-2368, 6983],
+    "Waterside": [-3310, 8060],
+    "Winterbourne": [-50, -7585],
     "Wintercastle": [-50, -7585],
-    "Withervale": [-6556, 6900]
+    "Withervale": [-6556, 6900],
+    "Yumesshima": [7850, 5080],
+    "Zorweth": [0, -16700]
   },
   nations: {
+    "Aequoris": [6800, 6700],
     "Amboise": [3525, -4275],
+    "Anisso": [1730, 9300],
     "Arx City": [-9430, 230],
     "Aspasia": [4400, -5100],
     "Baile": [2393, -9133],
     "Bananaland and Soria": [4900, 3700],
+    "Bloom": [-4138, -5763],
+    "Chromatia": [9750, -500],
+    "Columbia": [-1423, -3576],
+    "Commonwealth": [-4000, 0],
     "Danzilona": [5355, 4325],
+    "Dirt": [2300, -5050],
     "Doom City": [3600, 3300],
     "Estalia": [0, 0],
+    "Fairhill": [-3488, -3296],
     "Fempire Union": [6000, -6200],
     "Gothia": [-400, -6520],
     "Griffin": [2300, -3900],
     "Groveheart": [-5964, 5664],
     "Heikki": [2300, -800],
+    "Icarus": [-9150, -420],
+    "Icenia": [-3920, -4274],
     "Ila'Kyavul": [7000, 3500],
+    "Imperial Federation": [-3310, 8060],
     "Kaiyaukuta": [2006, 7150],
+    "Kaltsburg": [-5430, -5295],
+    "Lambat": [3900, -1350],
     "Lusitania": [8000, 4000],
+    "Mairé": [-7180, -3500],
     "Melvera": [-4864, -7854],
-    "Mount Augusta": [3000, 2000],
+    "Mount Augusta": [4600, -3000],
     "Nara": [3300, 4700],
+    "Nassau": [-4300, -8500],
     "Neo Sol": [4798, 3459],
+    "Northfort": [3960, -7900],
     "Novosibirsk": [-2789, -8667],
+    "Orient": [5344, 5627],
     "Pacem": [-5200, -1080],
+    "Pavia": [725, -3039],
     "Rivia": [5600, 1800],
     "Ruby": [8500, 2000],
     "SPQR": [3000, -5500],
@@ -83,15 +214,77 @@
     "Salerno": [-7250, 4750],
     "Selene": [5000, 0],
     "Skandic": [1572, 9796],
+    "Solara": [9000, -1700],
     "Temporal Empire": [2773, 7456],
     "Themisara": [9000, -3000],
     "Union State": [-6672, -3032],
     "Valtoria": [9675, 340],
+    "Velmara": [-7800, -5100],
+    "Vinland": [3300, -9000],
+    "Volterra": [-1072, -1217],
     "Westhelm": [4570, -5900],
     "Whiskia": [4100, 7800],
     "Winterbourne": [-50, -7585],
     "Withervale": [-6556, 6900],
-    "Yumeshima": [7850, 5080]
+    "Woolhaven": [9500, 1100],
+    "Yoahtl": [7800, -150],
+    "Yumeshima": [7850, 5080],
+    "Zatoka": [-5958, -2187]
+  }
+  };
+
+  const APPROXIMATE_COORDS = {
+  cities: {
+    "Azarath": "Baile",
+    "Cape Meridian": "Bloom",
+    "Carcosa": "Ruby",
+    "Chiyoda-ura": "Yumeshima",
+    "Columbia City": "Apoland, Columbia",
+    "Concordia": "Fairhill",
+    "Copper Creek": "Fairhill",
+    "Dion": "Zorweth",
+    "Elyras": "Imperial Federation",
+    "Fjallborg": "Baile",
+    "Founder's Vale": "Fairhill",
+    "Goatia": "Imperial Federation",
+    "Kasumi-gaoka": "Yumeshima",
+    "Kattegat": "Bloom",
+    "Kopernik": "Union State",
+    "Kopernik (Administrative)": "Zatoka",
+    "Kōgyō-en": "Yumeshima",
+    "Lamb's Rest": "Woolhaven",
+    "Landshut": "Imperial Federation",
+    "Lilly": "Bloom",
+    "Manisa (Financial)": "Zatoka",
+    "Meriecta": "Imperial Federation",
+    "Midgard": "Imperial Federation",
+    "Minerva": "Union State",
+    "New Yoahtl City": "Yoahtl",
+    "Old Lynxwood": "Melvera",
+    "Overtown": "Baile",
+    "Port Elowen": "Icarus",
+    "Port Royal": "Estalia",
+    "Selsey": "Icenia",
+    "Shroom City": "Estalia",
+    "Siobrán": "Mairé",
+    "Soraminato": "Yumeshima",
+    "South America": "Imperial Federation",
+    "Stros M'Kai": "Imperial Federation",
+    "Suðreyjar": "Aspasia",
+    "Thorn": "Aequoris",
+    "Velmara City": "Velmara",
+    "Waterside": "Imperial Federation",
+    "Yumesshima": "Yumeshima"
+  },
+  nations: {
+    "Aequoris": "territorial map",
+    "Chromatia": "territorial map",
+    "Columbia": "Apoland, Columbia",
+    "Mairé": "former Xavos territory",
+    "Nassau": "territorial map",
+    "Solara": "Dunestone",
+    "Velmara": "territorial map",
+    "Woolhaven": "territorial map"
   }
   };
 
@@ -138,22 +331,56 @@
     return unique([...known, ...actual]);
   }
 
-  function anchors() {
+  function cityCoordinates(city) {
+    const entry = Object.entries(WIKI_COORDS.cities).find(([name]) => key(name) === key(city));
+    return entry ? entry[1] : null;
+  }
+
+  function lookupCoordinates(type, name) {
+    if (type === "city") return cityCoordinates(name);
+    const entry = Object.entries(WIKI_COORDS.nations).find(([nation]) => key(nation) === key(name));
+    return entry ? entry[1] : null;
+  }
+
+  function approximateReference(type, name) {
+    const entries = type === "city" ? APPROXIMATE_COORDS.cities : APPROXIMATE_COORDS.nations;
+    const entry = Object.entries(entries).find(([place]) => key(place) === key(name));
+    return entry ? entry[1] : "";
+  }
+
+  function anchors(selections = []) {
     const out = [];
+    const selected = new Set(selections.filter(s => s.type === "city").map(s => key(s.name)));
     const cities = unique([...(P.cities || []), ...Object.values(P.byNation || {}).flat(), ...Object.keys(WIKI_COORDS.cities)]);
     for (const city of cities) {
-      const c = lookup(WIKI_COORDS.cities, city)[0];
+      const c = cityCoordinates(city);
       if (!c) continue;
+      if (approximateReference("city", city) && !selected.has(key(city))) continue;
       const ns = unique(lookup(P.cityNations, city));
       out.push({ city, nation: ns.length === 1 ? ns[0] : null, x: c[0], z: c[1] });
     }
     for (const [nation, c] of Object.entries(WIKI_COORDS.nations)) {
       const cs = lookup(P.byNation, nation);
-      if (!cs.some(city => lookup(WIKI_COORDS.cities, city).length)) {
+      if (!cs.some(city => cityCoordinates(city) && !approximateReference("city", city))) {
         out.push({ city: cs.length === 1 ? cs[0] : null, nation, x: c[0], z: c[1] });
       }
     }
-    return out;
+    const groups = new Map();
+    for (const a of out) add(groups, a.x + "," + a.z, a);
+    const removed = new Set();
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const chosen = group.filter(a => selected.has(key(a.city)));
+      if (chosen.length === 1) {
+        for (const a of group) if (a !== chosen[0]) removed.add(a);
+      } else if (chosen.length === 0) {
+        const specific = group.filter(a => key(a.city) !== key(a.nation));
+        if (specific.length) {
+          for (const a of group) if (key(a.city) === key(a.nation)) removed.add(a);
+        }
+      }
+    }
+    return out.filter(a => !removed.has(a));
   }
 
   function cell(v) {
@@ -514,6 +741,11 @@
     for (const X of both) {
       const s = X.s;
       out.push(`## Details: ${cell(label(s))}`, "");
+      const reference = lookupCoordinates(s.type, s.name);
+      if (reference) {
+        const approx = approximateReference(s.type, s.name);
+        out.push(`Reference coordinates (X, Z): ${reference[0]}, ${reference[1]}.${approx ? ` Approximate location based on ${cell(approx)}; the exact location of this place is not recorded.` : ""}`, "");
+      }
       if (s.type === "nation") {
         const known = citiesOfNation(s.name);
         const cities = unique([...known, ...s.shops.map(x => x.city), ...s.scanned.map(x => x.city)]);
@@ -834,7 +1066,7 @@
       include_deliveries: $("economy-deliveries").checked,
       radius: includeScanned ? radius : 250,
       days: Number($("economy-days").value),
-      anchors: includeScanned ? anchors() : []
+      anchors: includeScanned ? anchors([first, second]) : []
     };
     const reportOptions = { detail: $("economy-detail").value, focus: $("economy-focus").value };
     const current = revision;
