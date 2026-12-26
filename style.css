@@ -2093,6 +2093,29 @@ body.find-page > main {
 .auth-wrap h1 { margin-bottom: 4px; }
 .auth-wrap .sub { margin-bottom: 18px; }
 .auth-wrap form.stack { max-width: none; }
+.auth-or {
+  display: flex; align-items: center; gap: 10px;
+  margin: 16px 0 14px; color: var(--dim); font-size: .85rem;
+}
+.auth-or::before, .auth-or::after {
+  content: ""; flex: 1; height: 1px; background: var(--line);
+}
+button.discord-btn, a.discord-btn {
+  display: block; width: 100%;
+  background: #5865f2; color: #fff; border-color: #4752c4; font-weight: 600;
+  text-align: center; text-decoration: none;
+}
+button.discord-btn:hover, a.discord-btn:hover {
+  background: #4752c4; border-color: #3c45a5; color: #fff;
+}
+.cred-list { display: grid; gap: 10px; margin: 0 0 16px; }
+.cred-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+  padding: 10px 12px; background: var(--slot); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.cred-row .meta { margin: 0 0 2px; }
+.cred-row b { font-size: 1.05rem; word-break: break-all; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 /* ---- profiles ---- */
 .profile-hero {
