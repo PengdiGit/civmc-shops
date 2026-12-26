@@ -3012,7 +3012,15 @@ function canSwitchAccounts(session) {
   return state.headUnlocked && state.accounts.some(a => a.id === session.user.id);
 }
 
-/** Keep the head admin's signed-in sessions so Switch account can restore them. */
+// Test accounts 435 and jeffbobtest can also switch between accounts saved in this browser.
+const SWITCH_TEST_ACCOUNT_IDS = [
+  "c1b50103-210b-4ddf-88ad-51c1f0ba2377",
+  "0356cb03-b7c0-4b8d-8a55-ae415124c0f2"
+];
+function isSwitchTestAccount(profile) {
+  return !!(profile && SWITCH_TEST_ACCOUNT_IDS.includes(profile.id) && !stillTimedOut(profile));
+}
+/** Keep signed-in sessions so Switch account can restore them. */
 async function rememberCurrentAccount(opts) {
   const force = !!(opts && opts.force);
   if (isImpersonating() || USE_MOCK) return;
@@ -3022,8 +3030,9 @@ async function rememberCurrentAccount(opts) {
   const state = loadSavedAccounts();
   const known = state.accounts.some(a => a.id === session.user.id);
   const head = !!(profile && profile.is_head && !stillTimedOut(profile));
-  if (!head && !known && !(force && state.headUnlocked)) return;
-  if (head) state.headUnlocked = true;
+  const enabled = head || isSwitchTestAccount(profile);
+  if (!enabled && !known && !(force && state.headUnlocked)) return;
+  if (enabled) state.headUnlocked = true;
   const entry = {
     id: session.user.id,
     username: profile ? userName(profile) : (session.user.email || "account").split("@")[0],
@@ -3072,7 +3081,10 @@ async function openSwitchAccount() {
   if (isImpersonating()) return;
   await rememberCurrentAccount({ force: true });
   const session = await getSession();
-  if (!canSwitchAccounts(session) && !(session && (await getProfile(session.user.id))?.is_head)) return;
+  if (!canSwitchAccounts(session)) {
+    const profile = session ? await getProfile(session.user.id) : null;
+    if (!profile?.is_head && !isSwitchTestAccount(profile)) return;
+  }
   const state = loadSavedAccounts();
   const currentId = session ? session.user.id : "";
   closeUiModal();
@@ -3241,7 +3253,7 @@ async function renderNav() {
     drawer += navDrawerSection("Help");
     drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
     drawer += navDrawerSep();
-    if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head))) {
+    if (!isImpersonating() && (canSwitchAccounts(session) || (profile && profile.is_head) || isSwitchTestAccount(profile))) {
       drawer += navDrawerBtn("Switch account", "userPlus", "", "switch-account");
     }
     if (isImpersonating()) {
