@@ -33,12 +33,17 @@
     <div class="mod-dl-actions">
       <a class="primary" id="hero-download" href="CivShops-1.1.8-1.21.11.jar" download>Download for CivMC 1.21.11</a>
       <a href="#versions">All versions</a>
+      <button type="button" class="primary" id="download-every" data-head-download hidden>Download every version</button>
     </div>
+    <p class="meta" id="download-status" hidden></p>
   </header>
 
   <section class="panel" id="versions">
-    <h2 style="margin-top:0">Download</h2>
-    <p class="meta">Pick your Minecraft version. One jar covers the range in its name. CivShops 1.1.8 is the current release.</p>
+    <div class="mod-dl-section-head">
+      <h2 style="margin-top:0">Download</h2>
+      <button type="button" class="small" data-head-download data-download-release="1.1.8" hidden>Download all 1.1.8 jars</button>
+    </div>
+    <p class="meta">Pick your Minecraft version. One jar covers the range in its name. CivShops 1.1.8 is the current release. Older releases are listed below.</p>
     <div class="mod-dl-pick">
       <label for="mc-version">Minecraft version
         <select id="mc-version"></select>
@@ -60,6 +65,8 @@
       </table>
     </div>
   </section>
+
+  <section id="older-versions"></section>
 
   <article class="mod-dl-copy">
     <h2>About</h2>
@@ -119,24 +126,50 @@
 <script src="../app.js?v=106"></script>
 <script>
 (function () {
-  const files = [
-    { label: "1.21.11", versions: ["1.21.11"], file: "CivShops-1.1.8-1.21.11.jar", java: 21 },
-    { label: "1.21-1.21.1", versions: ["1.21", "1.21.1"], file: "CivShops-1.1.8-1.21-1.21.1.jar", java: 21 },
-    { label: "1.21.2-1.21.4", versions: ["1.21.2", "1.21.3", "1.21.4"], file: "CivShops-1.1.8-1.21.2-1.21.4.jar", java: 21 },
-    { label: "1.21.5", versions: ["1.21.5"], file: "CivShops-1.1.8-1.21.5.jar", java: 21 },
-    { label: "1.21.6-1.21.8", versions: ["1.21.6", "1.21.7", "1.21.8"], file: "CivShops-1.1.8-1.21.6-1.21.8.jar", java: 21 },
-    { label: "1.21.9-1.21.10", versions: ["1.21.9", "1.21.10"], file: "CivShops-1.1.8-1.21.9-1.21.10.jar", java: 21 },
-    { label: "26.1-26.1.2", versions: ["26.1", "26.1.1", "26.1.2"], file: "CivShops-1.1.8-26.1-26.1.2.jar", java: 25 },
-    { label: "26.2", versions: ["26.2"], file: "CivShops-1.1.8-26.2.jar", java: 25 },
-    { label: "26.3", versions: ["26.3"], file: "CivShops-1.1.8-26.3.jar", java: 25 },
-    { label: "26.4-26.4.1", versions: ["26.4", "26.4.1"], file: "CivShops-1.1.8-26.4-26.4.1.jar", java: 25 }
+  const ranges = [
+    { label: "1.21.11", versions: ["1.21.11"], java: 21 },
+    { label: "1.21-1.21.1", versions: ["1.21", "1.21.1"], java: 21 },
+    { label: "1.21.2-1.21.4", versions: ["1.21.2", "1.21.3", "1.21.4"], java: 21 },
+    { label: "1.21.5", versions: ["1.21.5"], java: 21 },
+    { label: "1.21.6-1.21.8", versions: ["1.21.6", "1.21.7", "1.21.8"], java: 21 },
+    { label: "1.21.9-1.21.10", versions: ["1.21.9", "1.21.10"], java: 21 },
+    { label: "26.1-26.1.2", versions: ["26.1", "26.1.1", "26.1.2"], java: 25 },
+    { label: "26.2", versions: ["26.2"], java: 25 },
+    { label: "26.3", versions: ["26.3"], java: 25 },
+    { label: "26.4-26.4.1", versions: ["26.4", "26.4.1"], java: 25 }
   ];
-  const versions = files.flatMap(f => f.versions);
+  const releases = ["1.1.8", "1.1.7", "1.1.6", "1.1.5", "1.1.3", "1.1.2", "1.1.1", "1.1.0"];
+  const versions = ranges.flatMap(f => f.versions);
   const select = document.getElementById("mc-version");
-  const rows = document.getElementById("version-rows");
+  const status = document.getElementById("download-status");
 
-  function fileFor(mc) {
-    return files.find(f => f.versions.includes(mc)) || files[0];
+  function fileName(release, label) {
+    return "CivShops-" + release + "-" + label + ".jar";
+  }
+
+  function filesFor(release) {
+    return ranges.map(range => fileName(release, range.label));
+  }
+
+  function rangeFor(mc) {
+    return ranges.find(f => f.versions.includes(mc)) || ranges[0];
+  }
+
+  function fillTable(tbody, release) {
+    ranges.forEach(range => {
+      const file = fileName(release, range.label);
+      const tr = document.createElement("tr");
+      tr.dataset.file = file;
+      tr.dataset.label = range.label;
+      tr.innerHTML =
+        "<td>" + release + "</td>" +
+        "<td>" + range.label + "</td>" +
+        "<td>Fabric</td>" +
+        "<td>" + range.java + "</td>" +
+        "<td>" + file + "</td>" +
+        '<td><a class="primary small" href="' + file + '" download>Download</a></td>';
+      tbody.appendChild(tr);
+    });
   }
 
   versions.forEach(mc => {
@@ -146,22 +179,33 @@
     select.appendChild(opt);
   });
 
-  files.forEach(f => {
-    const tr = document.createElement("tr");
-    tr.dataset.file = f.file;
-    tr.innerHTML =
-      "<td>1.1.8</td>" +
-      "<td>" + f.label + "</td>" +
-      "<td>Fabric</td>" +
-      "<td>" + f.java + "</td>" +
-      "<td>" + f.file + "</td>" +
-      '<td><a class="primary small" href="' + f.file + '" download>Download</a></td>';
-    rows.appendChild(tr);
+  fillTable(document.getElementById("version-rows"), "1.1.8");
+
+  const older = document.getElementById("older-versions");
+  releases.slice(1).forEach(release => {
+    const panel = document.createElement("section");
+    panel.className = "panel";
+    panel.id = "release-" + release;
+    panel.innerHTML =
+      '<div class="mod-dl-section-head">' +
+        "<h2>CivShops " + release + "</h2>" +
+        '<button type="button" class="small" data-head-download data-download-release="' + release + '" hidden>Download all ' + release + " jars</button>" +
+      "</div>" +
+      '<p class="meta">Previous release. One jar covers the Minecraft range in its name.</p>' +
+      '<div class="scroll-x" style="margin-top:14px">' +
+        '<table class="tbl mod-dl-table"><thead><tr>' +
+          "<th>Version</th><th>Minecraft</th><th>Loader</th><th>Java</th><th>File</th><th></th>" +
+        "</tr></thead><tbody></tbody></table>" +
+      "</div>";
+    fillTable(panel.querySelector("tbody"), release);
+    older.appendChild(panel);
   });
 
   function paint() {
-    const file = fileFor(select.value);
-    rows.querySelectorAll("tr").forEach(tr => tr.classList.toggle("is-match", tr.dataset.file === file.file));
+    const label = rangeFor(select.value).label;
+    document.querySelectorAll(".mod-dl-table tbody tr").forEach(tr => {
+      tr.classList.toggle("is-match", tr.dataset.label === label);
+    });
   }
 
   const wanted = new URLSearchParams(location.search).get("mc");
@@ -173,6 +217,115 @@
     history.replaceState(null, "", url);
   });
   paint();
+
+  function crc32(bytes) {
+    let crc = ~0;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i];
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    return ~crc >>> 0;
+  }
+
+  function zipStore(entries) {
+    const encoder = new TextEncoder();
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    entries.forEach(entry => {
+      const name = encoder.encode(entry.name);
+      const crc = crc32(entry.bytes);
+      const local = new Uint8Array(30 + name.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, entry.bytes.length, true);
+      lv.setUint32(22, entry.bytes.length, true);
+      lv.setUint16(26, name.length, true);
+      local.set(name, 30);
+      const central = new Uint8Array(46 + name.length);
+      const cv = new DataView(central.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, entry.bytes.length, true);
+      cv.setUint32(24, entry.bytes.length, true);
+      cv.setUint16(28, name.length, true);
+      cv.setUint32(42, offset, true);
+      central.set(name, 46);
+      locals.push(local, entry.bytes);
+      centrals.push(central);
+      offset += local.length + entry.bytes.length;
+    });
+    const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+    const end = new Uint8Array(22);
+    const ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    return new Blob([...locals, ...centrals, end], { type: "application/zip" });
+  }
+
+  function setStatus(text) {
+    status.hidden = !text;
+    status.textContent = text || "";
+  }
+
+  let busy = false;
+  async function downloadZip(names, zipName) {
+    if (busy) return;
+    busy = true;
+    const buttons = document.querySelectorAll("[data-head-download]");
+    buttons.forEach(btn => { btn.disabled = true; });
+    try {
+      const entries = [];
+      for (let i = 0; i < names.length; i++) {
+        setStatus("Downloading " + (i + 1) + " of " + names.length + "…");
+        const res = await fetch(names[i]);
+        if (!res.ok) throw new Error(names[i] + " returned " + res.status);
+        entries.push({ name: names[i], bytes: new Uint8Array(await res.arrayBuffer()) });
+      }
+      const blob = zipStore(entries);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = zipName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setStatus("Downloaded " + zipName + ".");
+    } catch (err) {
+      setStatus(err && err.message ? err.message : "Download failed.");
+    } finally {
+      busy = false;
+      buttons.forEach(btn => { btn.disabled = false; });
+    }
+  }
+
+  document.getElementById("download-every").addEventListener("click", () => {
+    downloadZip(releases.flatMap(filesFor), "CivShops-all-versions.zip");
+  });
+  document.querySelectorAll("[data-download-release]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const release = btn.getAttribute("data-download-release");
+      downloadZip(filesFor(release), "CivShops-" + release + "-all.zip");
+    });
+  });
+
+  (async () => {
+    try {
+      const session = await getSession();
+      if (!session) return;
+      const profile = await getProfile(session.user.id);
+      if (!profile || !profile.is_head || stillTimedOut(profile)) return;
+      document.querySelectorAll("[data-head-download]").forEach(el => { el.hidden = false; });
+    } catch (e) {}
+  })();
 })();
 </script>
 </body>
