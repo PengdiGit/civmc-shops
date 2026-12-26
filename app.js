@@ -3343,6 +3343,9 @@ async function renderNav() {
       }
     }
     drawer += navDrawerSep();
+    drawer += navDrawerSection("Other sites");
+    drawer += navDrawerLink("https://civjobs.pengworld.net/home/", "CivJobs", "store");
+    drawer += navDrawerSep();
     drawer += navDrawerSection("Help");
     drawer += navDrawerLink(pageHref("guides"), "Guides", "book");
     drawer += navDrawerSep();
@@ -3357,6 +3360,9 @@ async function renderNav() {
   } else {
     drawer += navDrawerLink(pageHref("login"), "Log in", "logIn");
     drawer += navDrawerLink(pageHref("signup"), "Sign up", "userPlus", "nav-drawer-primary");
+    drawer += navDrawerSep();
+    drawer += navDrawerSection("Other sites");
+    drawer += navDrawerLink("https://civjobs.pengworld.net/home/", "CivJobs", "store");
     drawer += navDrawerSep();
     drawer += navDrawerSection("Help");
     drawer += navDrawerLink(pageHref("guides"), "Guides", "book");

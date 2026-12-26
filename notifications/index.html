@@ -47,7 +47,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="../config.js"></script>
-<script src="../app.js?v=115"></script>
+<script src="../app.js?v=118"></script>
 <script>
 (function () {
   const msg = document.getElementById("msg");
@@ -99,6 +99,10 @@
       title = esc(p.title || "New message");
       body = esc(p.body || "");
       if (p.conversation_id) actions += `<a class="small primary" href="${esc(pageHref("messages", "c=" + encodeURIComponent(p.conversation_id)))}" data-act="open" data-id="${n.id}">Open messages</a>`;
+    } else if (n.type === "civjob") {
+      title = esc(p.title || "CivJobs");
+      body = esc(p.body || "");
+      if (p.job_id) actions += `<a class="small primary" href="${esc("https://civjobs.pengworld.net/job/?id=" + encodeURIComponent(p.job_id))}" data-act="open" data-id="${n.id}">Open job</a>`;
     } else if (n.type === "buy_order") {
       title = esc(p.title || "Buy order");
       body = esc(p.body || "");
